@@ -4,8 +4,10 @@
 export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
   // Passerelle Cetas (tarif communiqué par l'utilisateur, 2026-11-28).
   'opencode-deepseek-v4.1': [0.036, 0.149],
-  // Local (llama.cpp via LiteLLM `local-test`) : 0 avéré, jamais null.
+  // Local llama.cpp (direct `llamacpp` ou via LiteLLM `local-test`) :
+  // 0 avéré, jamais null (clé en minuscules : recherche insensible).
   'local-test': [0, 0],
+  'qwen3.5-4b': [0, 0],
   // Modèles servis via opencode.ai (zen/go) : prix du catalogue officiel Go
   // (relevé 2026-11-28, https://opencode.ai/inference/go/v1/models).
   // `deepseek-flash` = famille deepseek-flash du catalogue (= v4.1-flash).
@@ -92,9 +94,10 @@ export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
 export function priceForModel(modelId: string): [number, number] | undefined {
   const id = modelId.toLowerCase();
   if (MODEL_PRICES_USD_PER_M[id]) return MODEL_PRICES_USD_PER_M[id];
-  // Suffix match for provider-prefixed ids ("openrouter/deepseek/..." etc.).
+  // Suffix match for provider-prefixed ids ("openrouter/deepseek/..." etc.),
+  // insensible à la casse (clés de table en minuscules).
   for (const [key, price] of Object.entries(MODEL_PRICES_USD_PER_M)) {
-    if (id.endsWith(key)) return price;
+    if (id.endsWith(key.toLowerCase())) return price;
   }
   return undefined;
 }

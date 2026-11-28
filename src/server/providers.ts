@@ -122,6 +122,20 @@ export const PROVIDER_DEFS: readonly ProviderDef[] = [
     envModels: 'CETAS_MODELS',
     fallback: ['auto'],
   },
+  {
+    // llama.cpp local en direct (sans LiteLLM) : même API OpenAI-compatible,
+    // budget zéro intermédiaire. Le nom du modèle est déclaratif — llama.cpp
+    // sert le GGUF branché quel qu'il soit (comme `local-test` côté
+    // LiteLLM). Garder LLAMACPP_MODELS synchrone avec l'alias servi
+    // (`GET :8080/v1/models`) ; la clé vit dans /etc/llama-server.apikey.
+    id: 'llamacpp',
+    label: 'llama.cpp local',
+    baseUrl: 'http://127.0.0.1:8080/v1',
+    envKey: 'LLAMACPP_API_KEY',
+    envBaseUrl: 'LLAMACPP_BASE_URL',
+    envModels: 'LLAMACPP_MODELS',
+    fallback: ['Qwen3.5-4B'],
+  },
 ];
 
 function splitList(value: string | undefined): string[] {

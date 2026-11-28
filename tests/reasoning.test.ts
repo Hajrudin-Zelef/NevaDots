@@ -244,8 +244,11 @@ it('tarifie les alias opencode sur base catalogue Go (relevé 2026-11-28)', () =
   expect(estimateCostUsd('nvidia/nemotron-3.5-lightning:free', 1000, 500)).toBe(
     0,
   );
-  // Local llama.cpp : gratuit, compté (le quota le voit).
+  // Local llama.cpp (direct ou via LiteLLM) : gratuit, compté,
+  // insensible à la casse (alias « Qwen3.5-4B » du serveur).
   expect(priceForModel('local-test')).toEqual([0, 0]);
+  expect(priceForModel('Qwen3.5-4B')).toEqual([0, 0]);
+  expect(priceForModel('qwen3.5-4B')).toEqual([0, 0]);
   expect(estimateCostUsd('local-test', 1000, 500)).toBe(0);
   // Routeurs à prix variable : inconnu assumé (jamais 0).
   expect(priceForModel('openrouter/auto')).toBeUndefined();

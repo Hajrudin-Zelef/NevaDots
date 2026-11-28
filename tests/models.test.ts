@@ -50,6 +50,8 @@ describe('provider registry (buildProviders)', () => {
       FREELLMAPI_MODELS: 'glm-5.2,kimi-k3',
       CETAS_API_KEY: 'ct',
       CETAS_MODELS: 'auto',
+      LLAMACPP_API_KEY: 'll',
+      LLAMACPP_MODELS: 'Qwen3.5-4B',
     });
     expect(providers.map((provider) => provider.id)).toEqual([
       'opencode',
@@ -58,6 +60,7 @@ describe('provider registry (buildProviders)', () => {
       'deepseek',
       'freellmapi',
       'cetas',
+      'llamacpp',
     ]);
     const opencode = findProvider(providers, 'opencode');
     expect(opencode?.baseUrl).toBe('http://127.0.0.1:4000/v1');
@@ -73,6 +76,10 @@ describe('provider registry (buildProviders)', () => {
     expect(cetas?.baseUrl).toBe('https://nevallm.neva-ci.pro/v1/byok');
     expect(cetas?.apiKey).toBe('ct');
     expect(cetas?.models).toEqual(['auto']);
+    const llamacpp = findProvider(providers, 'llamacpp');
+    expect(llamacpp?.baseUrl).toBe('http://127.0.0.1:8080/v1');
+    expect(llamacpp?.apiKey).toBe('ll');
+    expect(llamacpp?.models).toEqual(['Qwen3.5-4B']);
     expect(defaultProvider(providers)?.id).toBe('opencode');
   });
 
