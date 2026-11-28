@@ -195,6 +195,9 @@ export class DotAgent extends AbstractAgent {
       let iterationsExhausted = false;
       let finished = false;
       let configurationFailure = false;
+      // RUN_ERROR déjà poussé par l'interception (next) : l'erreur de flux
+      // qui suit ne doit pas le dupliquer.
+      let runErrorShown = false;
       let sessionNotesBefore: string | undefined;
       let assistantText = '';
       const assistantMessageIds = new Set<string>();
@@ -909,6 +912,59 @@ export class DotAgent extends AbstractAgent {
             .trim()
             .slice(0, 600);
         };
+        /** Loopback (llama.cpp local, LiteLLM local…) : distingue un backend
+         *  local en (re)chargement d'une vraie panne — le message dit
+         *  d'attendre au lieu d'accuser les identifiants. */
+        const isAbortLike = (
+          error: unknown,
+          signal?: AbortSignal | null,
+        ): boolean =>
+          Boolean(signal?.aborted) ||
+          (error instanceof Error && error.name === 'AbortError');
+        const isLoopbackTarget = (): boolean => {
+          try {
+            const host = new URL(effectiveTarget.baseUrl).hostname;
+            return (
+              host === 'localhost' || host === '127.0.0.1' || host === '::1'
+            );
+          } catch {
+            return false;
+          }
+        };
+        const localDownError = (status: number | null): Error =>
+          new Error(
+            status === 503
+              ? 'Le modèle local charge encore (changement de modèle ou redémarrage en cours ?). Attends une minute puis réessaie.'
+              : 'Le modèle local ne répond pas (éteint ou en redémarrage ?). Vérifie llama-server puis réessaie.',
+          );
+        /** Marque les erreurs déjà diagnostiquées (évite que le catch
+         *  ci-dessous ne les réinterprète comme des pannes réseau). */
+        const LOCAL_DOWN = Symbol.for('nevadots.localDown');
+        const markLocalDown = (error: Error): Error => {
+          (error as unknown as Record<symbol, boolean>)[LOCAL_DOWN] = true;
+          return error;
+        };
+        const isLocalDown = (error: unknown): boolean =>
+          !!(
+            error instanceof Error &&
+            (error as unknown as Record<symbol, boolean>)[LOCAL_DOWN]
+          );
+        /**
+         * Dernier échec constaté sur un appel modèle. L'adaptateur TanStack
+         * normalise tout échec fetch en « Connection error. » : on rejoue
+         * ici le diagnostic précis (loopback en panne) au lieu de laisser
+         * passer le message générique.
+         */
+        let lastModelFailure: { status: number | null } | null = null;
+        const mapLoopbackFailure = (chatError: unknown): Error | null => {
+          if (!isLoopbackTarget() || !lastModelFailure) return null;
+          if (
+            controller.signal.aborted ||
+            (chatError instanceof Error && chatError.name === 'AbortError')
+          )
+            return null;
+          return localDownError(lastModelFailure.status);
+        };
         // Classify provider/model HTTP failures into actionable messages while
         // preserving abort signals and non-model errors untouched.
         // Le wrapper est scopé au run via AsyncLocalStorage (voir
@@ -942,6 +998,7 @@ export class DotAgent extends AbstractAgent {
               requestInit,
             );
             if (isModelCall && !response.ok) {
+              lastModelFailure = { status: response.status };
               // Échec du provider : si le Dot a changé de modèle, on
               // rejoue la MÊME requête (même historique) sur le nouveau.
               const moved = shouldFailover(response.status)
@@ -954,8 +1011,12 @@ export class DotAgent extends AbstractAgent {
                   moved.init,
                 );
                 if (retried.ok) return retried;
+                if (isLoopbackTarget() && retried.status === 503)
+                  throw markLocalDown(localDownError(503));
                 throw new Error(await failureText(retried));
               }
+              if (isLoopbackTarget() && response.status === 503)
+                throw markLocalDown(localDownError(503));
               throw new Error(await failureText(response));
             }
             if (isModelCall && response.ok && ttftTimeoutMs > 0) {
@@ -977,11 +1038,16 @@ export class DotAgent extends AbstractAgent {
             }
             return response;
           } catch (requestError) {
+            // Déjà diagnostiquée (voir ci-dessus) : ne pas réinterpréter.
+            if (isLocalDown(requestError)) throw requestError;
             const aborted =
               Boolean(init?.signal?.aborted) ||
               (requestError instanceof Error &&
                 requestError.name === 'AbortError');
             if (!isModelCall || aborted) throw requestError;
+            // Échec réseau sans réponse : on note pour le diagnostic final
+            // (l'adaptateur aplatira tout en « Connection error. »).
+            lastModelFailure = { status: null };
             // Panne réseau (DNS, connexion refusée, flux coupé) : si le
             // Dot a changé de modèle, le nouveau provider est peut-être
             // joignable — on rejoue une fois avant d'abandonner.
@@ -991,11 +1057,20 @@ export class DotAgent extends AbstractAgent {
               try {
                 return await reasoningFetch(moved.url as never, moved.init);
               } catch (retryError) {
+                if (isLocalDown(retryError)) throw retryError;
+                if (
+                  isLoopbackTarget() &&
+                  !isAbortLike(retryError, init?.signal)
+                )
+                  throw markLocalDown(localDownError(null));
                 throw new Error(classifyModelError(retryError), {
                   cause: retryError,
                 });
               }
             }
+            if (isLocalDown(requestError)) throw requestError;
+            if (isLoopbackTarget() && !isAbortLike(requestError, init?.signal))
+              throw markLocalDown(localDownError(null));
             throw new Error(classifyModelError(requestError), {
               cause: requestError,
             });
@@ -1380,6 +1455,26 @@ export class DotAgent extends AbstractAgent {
                 // reply downstream.
                 if (String(event.type).startsWith('REASONING')) return;
                 if (
+                  event.type === EventType.RUN_ERROR &&
+                  !this.channel &&
+                  !controller.signal.aborted
+                ) {
+                  // L'adaptateur aplati tout échec fetch en « Connection
+                  // error. » : on rejoue le diagnostic précis enregistré par
+                  // le wrapper (loopback en panne → message FR actionnable)
+                  // dès le premier événement, pour ne jamais afficher le
+                  // message générique.
+                  const mapped = mapLoopbackFailure(
+                    (event as { message?: unknown }).message,
+                  );
+                  if (mapped) {
+                    observe({ type: EventType.RUN_ERROR });
+                    subscriber.next({ ...event, message: mapped.message });
+                    runErrorShown = true;
+                    return;
+                  }
+                }
+                if (
                   event.type === EventType.TEXT_MESSAGE_START ||
                   event.type === EventType.TEXT_MESSAGE_CONTENT ||
                   event.type === EventType.TEXT_MESSAGE_CHUNK
@@ -1569,7 +1664,35 @@ export class DotAgent extends AbstractAgent {
                 } else if (iterationsExhausted) {
                   subscriber.next(iterationsLimitError());
                   subscriber.complete();
-                } else subscriber.error(error);
+                } else if (controller.signal.aborted) {
+                  // Arrêt demandé : fin propre, sans erreur affichée.
+                  subscriber.complete();
+                } else {
+                  // Erreur générique (connexion coupée, provider en panne…) :
+                  // on pousse TOUJOURS un RUN_ERROR explicite avant de fermer
+                  // le flux, sinon le client reste bloqué sur « Travail en
+                  // cours » (constaté : stream mort sans événement terminal).
+                  // L'adaptateur aplati tout échec fetch en « Connection
+                  // error. » : on rejoue le diagnostic précis enregistré par
+                  // le wrapper (loopback en panne → message FR actionnable).
+                  const mapped = mapLoopbackFailure(error);
+                  // Déjà montré par l'interception (next) : on ne duplique
+                  // pas le RUN_ERROR, mais l'erreur de flux porte quand même
+                  // le message diagnostiqué.
+                  const message = mapped
+                    ? mapped.message
+                    : error instanceof Error && error.message
+                      ? error.message
+                      : 'Dot could not start.';
+                  if (!runErrorShown) {
+                    try {
+                      subscriber.next({ type: EventType.RUN_ERROR, message });
+                    } catch {
+                      // L'abonné est déjà parti : rien à signaler.
+                    }
+                  }
+                  subscriber.error(mapped ?? error);
+                }
               },
               complete: () => {
                 if (controller.signal.aborted && !finished)
