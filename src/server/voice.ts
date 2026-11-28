@@ -323,4 +323,18 @@ export class VoiceService {
     for (const id of this.jobs.keys())
       void this.expire(id, 'Call stopped because the workspace was paused.');
   }
+  /** N'interrompt que les appels du compte appelant (Réglages). */
+  abortUser(userId: string) {
+    for (const id of this.jobs.keys()) {
+      try {
+        if (this.platform.workspace.ownerOfCall(id) === userId)
+          void this.expire(
+            id,
+            'Call stopped because the workspace was paused.',
+          );
+      } catch {
+        /* best-effort */
+      }
+    }
+  }
 }

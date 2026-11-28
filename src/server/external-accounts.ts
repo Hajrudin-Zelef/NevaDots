@@ -31,6 +31,23 @@ export interface ConnectorAuth {
   query?: Record<string, string>;
 }
 
+/**
+ * OAuth managé (esprit Nod/Claude) : au lieu d'un token collé qui expire en
+ * ~1 h, le compte est relié via une danse OAuth (bouton Connecter) et le
+ * serveur renouvelle le token avec le `refresh_token` stocké chiffré.
+ * Sans `clientIdEnv`/`clientSecretEnv` renseignés, le connecteur reste en
+ * mode manuel (comportement historique, inchangé).
+ */
+export interface ConnectorOAuth {
+  authorizeUrl: string;
+  tokenUrl: string;
+  scopes: string[];
+  clientIdEnv: string;
+  clientSecretEnv: string;
+  /** Paramètres supplémentaires (ex. access_type=offline pour Google). */
+  extraAuthorizeParams?: Record<string, string>;
+}
+
 export interface ConnectorDef {
   id: string;
   name: string;
@@ -43,6 +60,8 @@ export interface ConnectorDef {
   apiBase: string;
   /** Builds the auth material from stored credential fields. */
   auth(values: Record<string, string>): ConnectorAuth;
+  /** OAuth managé optionnel (refresh auto). Absent = token manuel seul. */
+  oauth?: ConnectorOAuth;
 }
 
 type FetchOpts = {
@@ -278,6 +297,14 @@ const CONNECTOR_DEFS: ConnectorDef[] = [
     desc: 'Fichiers dans le cloud.',
     apiBase: 'https://api.dropboxapi.com/2',
     auth: (v) => ({ headers: bearer(v.token) }),
+    oauth: {
+      authorizeUrl: 'https://www.dropbox.com/oauth2/authorize',
+      tokenUrl: 'https://api.dropboxapi.com/oauth2/token',
+      scopes: [],
+      clientIdEnv: 'DROPBOX_CLIENT_ID',
+      clientSecretEnv: 'DROPBOX_CLIENT_SECRET',
+      extraAuthorizeParams: { token_access_type: 'offline' },
+    },
     fields: [
       {
         key: 'token',
@@ -352,6 +379,14 @@ const CONNECTOR_DEFS: ConnectorDef[] = [
     desc: 'Lecture et envoi d’e-mails.',
     apiBase: 'https://gmail.googleapis.com/gmail/v1',
     auth: (v) => ({ headers: bearer(v.token) }),
+    oauth: {
+      authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenUrl: 'https://oauth2.googleapis.com/token',
+      scopes: ['https://www.googleapis.com/auth/gmail.modify'],
+      clientIdEnv: 'GOOGLE_CLIENT_ID',
+      clientSecretEnv: 'GOOGLE_CLIENT_SECRET',
+      extraAuthorizeParams: { access_type: 'offline', prompt: 'consent' },
+    },
     fields: [
       {
         key: 'token',
@@ -375,6 +410,14 @@ const CONNECTOR_DEFS: ConnectorDef[] = [
     desc: 'Fichiers dans le cloud Google.',
     apiBase: 'https://www.googleapis.com/drive/v3',
     auth: (v) => ({ headers: bearer(v.token) }),
+    oauth: {
+      authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenUrl: 'https://oauth2.googleapis.com/token',
+      scopes: ['https://www.googleapis.com/auth/drive.readonly'],
+      clientIdEnv: 'GOOGLE_CLIENT_ID',
+      clientSecretEnv: 'GOOGLE_CLIENT_SECRET',
+      extraAuthorizeParams: { access_type: 'offline', prompt: 'consent' },
+    },
     fields: [
       {
         key: 'token',
@@ -398,6 +441,14 @@ const CONNECTOR_DEFS: ConnectorDef[] = [
     desc: 'Fichiers dans le cloud Microsoft.',
     apiBase: 'https://graph.microsoft.com/v1.0',
     auth: (v) => ({ headers: bearer(v.token) }),
+    oauth: {
+      authorizeUrl:
+        'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+      tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+      scopes: ['https://graph.microsoft.com/Files.Read', 'offline_access'],
+      clientIdEnv: 'MICROSOFT_CLIENT_ID',
+      clientSecretEnv: 'MICROSOFT_CLIENT_SECRET',
+    },
     fields: [
       {
         key: 'token',
@@ -486,6 +537,60 @@ export interface ConnectorStatus {
   connected: boolean;
   login: string;
   manual: boolean;
+  /** OAuth managé : mode du compte, réauth requise, OAuth configurable. */
+  authMode: 'manual' | 'oauth' | null;
+  needsReauth: boolean;
+  oauthAvailable: boolean;
+}
+
+/** Compte stocké : JSON évolutif (les tokens manuels historiques restent lus). */
+interface StoredAccount {
+  fieldsCipher?: string;
+  login?: string;
+  customName?: string;
+  /** OAuth managé : refresh chiffré, échéance epoch ms, mode, réauth. */
+  refreshCipher?: string;
+  expiresAt?: number;
+  authMode?: 'manual' | 'oauth';
+  needsReauth?: boolean;
+}
+
+/** Marge avant échéance pour rafraîchir (2 min, comme Nod). */
+const OAUTH_REFRESH_MARGIN_MS = 120_000;
+const OAUTH_TIMEOUT_MS = 10_000;
+
+/** États OAuth en attente de callback (mono-processus, 10 min de vie). */
+const oauthStates = new Map<
+  string,
+  { id: string; userId: string; createdAt: number }
+>();
+/** Cap anti-DoS : au-delà, les plus anciens sont balayés à l'insertion. */
+const OAUTH_STATES_MAX = 1000;
+
+/** Single-flight de refresh partagé (les instances sont recréées par requête). */
+const oauthRefreshInflight = new Map<string, Promise<boolean>>();
+
+function randomState(): string {
+  return [...crypto.getRandomValues(new Uint8Array(24))]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/** Propriétaire d'un état OAuth (sans le consommer — pour la redirection). */
+export function oauthStateOwner(state: string): string | undefined {
+  return oauthStatePeek(state)?.id;
+}
+
+/** État OAuth + compte créateur (liaison anti-CSRF, vérifiée au callback). */
+export function oauthStatePeek(
+  state: string,
+): { id: string; userId: string } | undefined {
+  const pending = oauthStates.get(state);
+  if (!pending || Date.now() - pending.createdAt > 10 * 60_000) {
+    oauthStates.delete(state);
+    return undefined;
+  }
+  return { id: pending.id, userId: pending.userId };
 }
 
 export class ExternalAccounts {
@@ -499,24 +604,17 @@ export class ExternalAccounts {
     return new ExternalAccounts(store, this.secret, this.legacySecret);
   }
 
-  private read(id: string): {
-    fieldsCipher?: string;
-    login?: string;
-    customName?: string;
-  } {
+  private read(id: string): StoredAccount {
     try {
       return JSON.parse(
         this.store.configGet(`${STORE_PREFIX}${id}`) ?? '{}',
-      ) as { fieldsCipher?: string; login?: string; customName?: string };
+      ) as StoredAccount;
     } catch {
       return {};
     }
   }
 
-  private write(
-    id: string,
-    value: { fieldsCipher?: string; login?: string; customName?: string },
-  ) {
+  private write(id: string, value: StoredAccount) {
     if (!value.fieldsCipher && !value.login)
       this.store.configDelete(`${STORE_PREFIX}${id}`);
     else this.store.configSet(`${STORE_PREFIX}${id}`, JSON.stringify(value));
@@ -547,6 +645,9 @@ export class ExternalAccounts {
         connected: !!stored.fieldsCipher && !!stored.login,
         login: stored.login ?? '',
         manual: false,
+        authMode: stored.fieldsCipher ? (stored.authMode ?? 'manual') : null,
+        needsReauth: !!stored.needsReauth,
+        oauthAvailable: this.oauthAvailable(def.id),
       };
     });
     for (const { id, name } of this.manuals()) {
@@ -566,6 +667,9 @@ export class ExternalAccounts {
         connected: !!stored.fieldsCipher,
         login: stored.login ?? '',
         manual: true,
+        authMode: null,
+        needsReauth: false,
+        oauthAvailable: false,
       });
     }
     return out;
@@ -622,8 +726,274 @@ export class ExternalAccounts {
     this.write(id, {
       fieldsCipher: encryptSecret(JSON.stringify(cleaned), this.secret),
       login,
+      authMode: 'manual',
     });
     return login;
+  }
+
+  /** OAuth configuré (app cliente renseignée) pour ce connecteur ? */
+  oauthAvailable(id: string): boolean {
+    const def = this.def(id);
+    const oauth = def?.oauth;
+    if (!oauth) return false;
+    return !!(
+      process.env[oauth.clientIdEnv]?.trim() &&
+      process.env[oauth.clientSecretEnv]?.trim()
+    );
+  }
+
+  /** URL d'autorisation OAuth + état à usage unique (10 min, lié au compte). */
+  authorizeUrl(
+    id: string,
+    redirectUri: string,
+    userId: string,
+  ): { url: string; state: string } {
+    const def = this.def(id);
+    const oauth = def?.oauth;
+    if (!oauth) throw new Error('OAuth non pris en charge pour ce service.');
+    const clientId = process.env[oauth.clientIdEnv]?.trim();
+    if (!clientId)
+      throw new Error(
+        `OAuth non configuré (${oauth.clientIdEnv} manquant). Collez un token manuel en attendant.`,
+      );
+    const state = randomState();
+    oauthStates.set(state, { id, userId, createdAt: Date.now() });
+    // Cap anti-DoS (route authentifiée mais sans rate-limit dédié).
+    if (oauthStates.size > OAUTH_STATES_MAX) {
+      const entries = [...oauthStates.entries()].sort(
+        (a, b) => a[1].createdAt - b[1].createdAt,
+      );
+      for (const [key] of entries.slice(0, oauthStates.size - OAUTH_STATES_MAX))
+        if (key !== state) oauthStates.delete(key);
+    }
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      state,
+      ...oauth.extraAuthorizeParams,
+    });
+    if (oauth.scopes.length) params.set('scope', oauth.scopes.join(' '));
+    return { url: `${oauth.authorizeUrl}?${params}`, state };
+  }
+
+  /** Échange le code d'autorisation (callback) contre des tokens stockés. */
+  async handleCallback(
+    id: string,
+    state: string,
+    code: string,
+    redirectUri: string,
+  ): Promise<string> {
+    const pending = oauthStates.get(state);
+    oauthStates.delete(state);
+    if (!pending || pending.id !== id)
+      throw new Error('État OAuth invalide ou expiré. Recommencez.');
+    if (Date.now() - pending.createdAt > 10 * 60_000)
+      throw new Error('État OAuth expiré. Recommencez.');
+    if (!code.trim()) throw new Error('Code d’autorisation manquant.');
+    const def = this.def(id);
+    const oauth = def?.oauth;
+    if (!oauth) throw new Error('OAuth non pris en charge pour ce service.');
+    const clientId = process.env[oauth.clientIdEnv]?.trim();
+    const clientSecret = process.env[oauth.clientSecretEnv]?.trim();
+    if (!clientId || !clientSecret)
+      throw new Error(`OAuth non configuré (${oauth.clientIdEnv} manquant).`);
+    let data: {
+      access_token?: unknown;
+      refresh_token?: unknown;
+      expires_in?: unknown;
+      error?: unknown;
+      error_description?: unknown;
+    };
+    try {
+      const response = await fetch(oauth.tokenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: code.trim(),
+          redirect_uri: redirectUri,
+          client_id: clientId,
+          client_secret: clientSecret,
+        }).toString(),
+        signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS),
+      });
+      data = (await response.json().catch(() => null)) as typeof data;
+      if (
+        !response.ok ||
+        typeof data?.access_token !== 'string' ||
+        !data.access_token
+      )
+        throw new Error(
+          typeof data?.error_description === 'string' && data.error_description
+            ? data.error_description
+            : `Échange du code refusé (HTTP ${response.status}).`,
+        );
+    } catch (cause) {
+      if (cause instanceof Error && cause.message.startsWith('Échange'))
+        throw cause;
+      throw new Error('Échange du code impossible (réseau).', { cause });
+    }
+    const previous = this.read(id);
+    const cleaned = { token: String(data.access_token) };
+    let login: string;
+    try {
+      login = await def.validate(cleaned);
+    } catch (cause) {
+      if (cause instanceof Error) throw cause;
+      throw new Error('Validation impossible.', { cause });
+    }
+    this.write(id, {
+      fieldsCipher: encryptSecret(JSON.stringify(cleaned), this.secret),
+      login,
+      refreshCipher:
+        typeof data.refresh_token === 'string' && data.refresh_token
+          ? encryptSecret(String(data.refresh_token), this.secret)
+          : previous.refreshCipher,
+      expiresAt:
+        typeof data.expires_in === 'number' && Number.isFinite(data.expires_in)
+          ? Date.now() + Math.max(60, data.expires_in) * 1000
+          : // Provider silencieux : défaut 1 h pour ne pas rafraîchir à
+            // chaque appel (le 401 reste le filet de sécurité).
+            Date.now() + 3600_000,
+      authMode: 'oauth',
+      needsReauth: false,
+    });
+    return login;
+  }
+
+  /**
+   * Champs du compte, refresh auto inclus : si le token OAuth arrive à
+   * échéance (< 2 min) et qu'un refresh existe, il est renouvelé et persisté
+   * (chiffré) avant usage. Échec de refresh → `needsReauth` + erreur FR.
+   * Les tokens manuels passent inchangés (jamais de refresh).
+   */
+  async validCredentials(id: string): Promise<Record<string, string>> {
+    const stored = this.read(id);
+    const values = this.credentials(id);
+    if (!values) throw new Error(`Aucun identifiant stocké pour « ${id} ».`);
+    if (stored.authMode !== 'oauth' || !stored.refreshCipher) return values;
+    if (
+      typeof stored.expiresAt === 'number' &&
+      stored.expiresAt - Date.now() > OAUTH_REFRESH_MARGIN_MS
+    )
+      return values;
+    const ok = await this.refresh(id);
+    if (!ok)
+      throw new Error(
+        `Le compte « ${id} » doit être reconnecté (autorisation expirée).`,
+      );
+    const rotated = this.credentials(id);
+    if (!rotated) throw new Error(`Aucun identifiant stocké pour « ${id} ».`);
+    return rotated;
+  }
+
+  /**
+   * Renouvelle le token OAuth (single-flight global : les instances sont
+   * recréées à chaque requête, une map d'instance serait inopérante).
+   * Rend `true` si un token frais est stocké. `false` = autorisation à
+   * refaire (`needsReauth`). Les pannes transitoires (réseau, 429, 5xx)
+   * lèvent au lieu de marquer le compte — le token reste peut-être valide.
+   */
+  async refresh(id: string): Promise<boolean> {
+    const ongoing = oauthRefreshInflight.get(id);
+    if (ongoing) return ongoing;
+    const run = this.doRefresh(id);
+    oauthRefreshInflight.set(id, run);
+    try {
+      return await run;
+    } finally {
+      if (oauthRefreshInflight.get(id) === run) oauthRefreshInflight.delete(id);
+    }
+  }
+
+  private async doRefresh(id: string): Promise<boolean> {
+    const def = this.def(id);
+    const oauth = def?.oauth;
+    const stored = this.read(id);
+    const clientId = oauth ? process.env[oauth.clientIdEnv]?.trim() : '';
+    const clientSecret = oauth
+      ? process.env[oauth.clientSecretEnv]?.trim()
+      : '';
+    if (!oauth || !clientId || !clientSecret || !stored.refreshCipher)
+      return false;
+    let refreshToken: string;
+    try {
+      refreshToken = decryptSecret(
+        stored.refreshCipher,
+        this.secret,
+        this.legacySecret,
+      );
+    } catch {
+      return this.markReauth(id);
+    }
+    let response: Response;
+    try {
+      response = await fetch(oauth.tokenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: refreshToken,
+          client_id: clientId,
+          client_secret: clientSecret,
+        }).toString(),
+        signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS),
+      });
+    } catch (cause) {
+      // Panne transitoire : on ne marque pas le compte, le token reste
+      // peut-être valide — l'appelant réessaiera.
+      throw new Error(
+        'Renouvellement du token impossible (réseau). Réessayez.',
+        { cause },
+      );
+    }
+    const data = (await response.json().catch(() => null)) as {
+      access_token?: unknown;
+      refresh_token?: unknown;
+      expires_in?: unknown;
+    } | null;
+    if (
+      !response.ok ||
+      typeof data?.access_token !== 'string' ||
+      !data.access_token
+    ) {
+      // Autorisation révoquée (invalid_grant → 400) : à reconnecter.
+      // 429/5xx : transitoire, on ne marque pas le compte.
+      if (response.status === 400) return this.markReauth(id);
+      throw new Error(
+        `Renouvellement refusé (HTTP ${response.status}). Réessayez plus tard.`,
+      );
+    }
+    const cleaned = { token: String(data.access_token) };
+    this.write(id, {
+      ...stored,
+      fieldsCipher: encryptSecret(JSON.stringify(cleaned), this.secret),
+      refreshCipher:
+        typeof data.refresh_token === 'string' && data.refresh_token
+          ? encryptSecret(String(data.refresh_token), this.secret)
+          : stored.refreshCipher,
+      expiresAt:
+        typeof data.expires_in === 'number' && Number.isFinite(data.expires_in)
+          ? Date.now() + Math.max(60, data.expires_in) * 1000
+          : // Provider silencieux : défaut 1 h (le 401 reste le filet).
+            Date.now() + 3600_000,
+      authMode: 'oauth',
+      needsReauth: false,
+    });
+    return true;
+  }
+
+  /** Marque le compte à reconnecter (best-effort, jamais de secret en clair). */
+  private markReauth(id: string): boolean {
+    try {
+      const stored = this.read(id);
+      if (stored.fieldsCipher || stored.login)
+        this.write(id, { ...stored, needsReauth: true });
+    } catch {
+      /* ignore */
+    }
+    return false;
   }
 
   connectManual(name: string, secret: string): string {
@@ -700,6 +1070,53 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
   app.delete('/external-accounts/:id', (c) => {
     scoped(c).disconnect(c.req.param('id'));
     return c.json({ ok: true });
+  });
+  // OAuth managé (bouton Connecter) : l'URL est ouverte par le client, le
+  // provider redirige vers /callback avec le code à échanger côté serveur.
+  app.get('/external-accounts/:id/authorize', (c) => {
+    const id = c.req.param('id');
+    try {
+      const origin = new URL(c.req.url).origin;
+      const { url } = scoped(c).authorizeUrl(
+        id,
+        `${origin}/api/external-accounts/callback`,
+        c.get('userId'),
+      );
+      return c.json({ ok: true, url });
+    } catch (cause) {
+      return c.json(
+        {
+          error: cause instanceof Error ? cause.message : 'OAuth indisponible.',
+        },
+        400,
+      );
+    }
+  });
+  // OAuth managé (bouton Connecter) : navigation complète vers le provider,
+  // qui redirige ici en GET. Échange du code puis retour 302 vers l'app
+  // (rechargement complet → état frais, pas de popup ni de postMessage).
+  app.get('/external-accounts/callback', async (c) => {
+    const origin = new URL(c.req.url).origin;
+    const redirectUri = `${origin}/api/external-accounts/callback`;
+    const state = c.req.query('state') ?? '';
+    const code = c.req.query('code') ?? '';
+    // Liaison anti-CSRF : l'état doit avoir été créé par ce même compte.
+    const peeked = oauthStatePeek(state);
+    if (!peeked || !code || peeked.userId !== c.get('userId'))
+      return c.redirect('/?oauth_error=1');
+    const id = peeked.id;
+    try {
+      const login = await scoped(c).handleCallback(
+        id,
+        state,
+        code,
+        redirectUri,
+      );
+      void login;
+      return c.redirect(`/?oauth_ok=${encodeURIComponent(id)}`);
+    } catch {
+      return c.redirect(`/?oauth_error=${encodeURIComponent(id)}`);
+    }
   });
   return app;
 }

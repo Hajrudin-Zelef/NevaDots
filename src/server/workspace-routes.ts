@@ -10,6 +10,7 @@ import {
   validateLearningSettings,
 } from '../shared/learning.js';
 import { getReasoningStats } from './reasoning.js';
+import { estimateCostUsd } from '../shared/pricing.js';
 import { reasoningLevelsFor } from './reasoning-levels.js';
 import { errorResponse } from './error-response.js';
 import { AVATAR_IDS } from '../shared/avatars.js';
@@ -256,6 +257,33 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         503,
       );
     const baseUrl = provider?.baseUrl ?? 'https://openrouter.ai/api/v1';
+    // Phase E (Dots-V4) : même enforcement que le chat — provider/modèle
+    // autorisés, plafond mensuel. Sans ça, /translate contourne le budget
+    // du compte (appel provider direct, jamais comptabilisé).
+    const userWorkspace = platform.workspace.forUser(c.get('userId'));
+    const translateLimits = userWorkspace.userLimits();
+    if (
+      translateLimits?.allowedProviders &&
+      (!provider || !translateLimits.allowedProviders.includes(provider.id))
+    )
+      return c.json({ error: 'Unknown provider.' }, 404);
+    const userStore = platform.store.forUser(c.get('userId'));
+    if (
+      translateLimits?.monthlyLimitUsd != null &&
+      userStore.monthCostUsd() >= translateLimits.monthlyLimitUsd
+    )
+      return c.json(
+        { error: 'Monthly usage limit reached for this account.' },
+        403,
+      );
+    if (
+      translateLimits?.allowedModels &&
+      !translateLimits.allowedModels.includes(model)
+    )
+      return c.json(
+        { error: `Model "${model}" is not allowed for this account.` },
+        403,
+      );
     const langName =
       {
         fr: 'French',
@@ -303,6 +331,10 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         );
       const json = (await response.json().catch(() => null)) as {
         choices?: { message?: { content?: unknown } }[];
+        usage?: {
+          prompt_tokens?: unknown;
+          completion_tokens?: unknown;
+        } | null;
       } | null;
       const translation =
         typeof json?.choices?.[0]?.message?.content === 'string'
@@ -310,6 +342,33 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
           : '';
       if (!translation)
         return c.json({ error: 'Empty translation from provider.' }, 502);
+      // Traçabilité Phase E : la traduction compte comme un appel modèle.
+      // Tokens réels quand le provider les renvoie, sinon approximation
+      // (caractères/4) pour que le quota mensuel voie toujours la dépense —
+      // un coût NULL serait invisible du plafond (SUM ignore les NULL).
+      try {
+        const approxTokens = (s: string) =>
+          Math.max(1, Math.ceil(s.length / 4));
+        const promptTokens =
+          typeof json?.usage?.prompt_tokens === 'number'
+            ? json.usage.prompt_tokens
+            : approxTokens(parsed.data.text);
+        const completionTokens =
+          typeof json?.usage?.completion_tokens === 'number'
+            ? json.usage.completion_tokens
+            : approxTokens(translation);
+        userStore.recordUsage({
+          ts: Date.now(),
+          dotId: null,
+          model,
+          promptTokens,
+          completionTokens,
+          cachedTokens: null,
+          costUsd: estimateCostUsd(model, promptTokens, completionTokens, null),
+        });
+      } catch {
+        // Usage best-effort : jamais de 500 sur une métrique.
+      }
       return c.json({ translation, model });
     } catch {
       return c.json({ error: 'Translation request failed.' }, 502);

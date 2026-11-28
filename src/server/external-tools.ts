@@ -138,47 +138,83 @@ export function externalAccountTools(
           throw new Error(`Service "${service}" is not callable.`);
         if (!accounts.isConnected(service))
           throw new Error(`Service "${service}" is not connected.`);
-        const values = accounts.credentials(service);
-        if (!values) throw new Error(`No stored credentials for "${service}".`);
-        const auth = def.auth(values);
-        const url = buildUrl(def.apiBase, path);
-        // L'agent pose ses params d'abord, l'auth ensuite : en cas de
-        // collision de clé, la valeur d'auth (token) gagne toujours.
-        for (const [key, value] of Object.entries(query ?? {}))
-          url.searchParams.set(key, value);
-        for (const [key, value] of Object.entries(auth.query ?? {}))
-          url.searchParams.set(key, value);
+        const callOnce = async (
+          values: Record<string, string>,
+        ): Promise<Response> => {
+          const auth = def.auth(values);
+          const url = buildUrl(def.apiBase, path);
+          // L'agent pose ses params d'abord, l'auth ensuite : en cas de
+          // collision de clé, la valeur d'auth (token) gagne toujours.
+          for (const [key, value] of Object.entries(query ?? {}))
+            url.searchParams.set(key, value);
+          for (const [key, value] of Object.entries(auth.query ?? {}))
+            url.searchParams.set(key, value);
 
-        const headers: Record<string, string> = { ...auth.headers };
-        const init: RequestInit = {
-          method,
-          headers,
-          signal: AbortSignal.any([
-            signal,
-            AbortSignal.timeout(CALL_TIMEOUT_MS),
-          ]),
+          const headers: Record<string, string> = { ...auth.headers };
+          const init: RequestInit = {
+            method,
+            headers,
+            signal: AbortSignal.any([
+              signal,
+              AbortSignal.timeout(CALL_TIMEOUT_MS),
+            ]),
+          };
+          if (body !== undefined && method !== 'GET' && method !== 'DELETE') {
+            headers['Content-Type'] = 'application/json';
+            init.body = JSON.stringify(body);
+          }
+          try {
+            return await fetch(url, init);
+          } catch (cause) {
+            if (cause instanceof Error && cause.name === 'TimeoutError')
+              throw new Error(`Service "${service}" timed out.`, { cause });
+            if (cause instanceof Error && cause.name === 'AbortError')
+              throw new Error('Call aborted.', { cause });
+            throw new Error(
+              `Service "${service}" unreachable: ${cause instanceof Error ? cause.message : 'network error'}.`,
+              { cause },
+            );
+          }
         };
-        if (body !== undefined && method !== 'GET' && method !== 'DELETE') {
-          headers['Content-Type'] = 'application/json';
-          init.body = JSON.stringify(body);
-        }
-        let response: Response;
+        let values: Record<string, string>;
         try {
-          response = await fetch(url, init);
+          // Refresh auto inclus (OAuth) : un token expiré est renouvelé ici.
+          values = await accounts.validCredentials(service);
         } catch (cause) {
-          if (cause instanceof Error && cause.name === 'TimeoutError')
-            throw new Error(`Service "${service}" timed out.`, { cause });
-          if (cause instanceof Error && cause.name === 'AbortError')
-            throw new Error('Call aborted.', { cause });
           throw new Error(
-            `Service "${service}" unreachable: ${cause instanceof Error ? cause.message : 'network error'}.`,
+            cause instanceof Error
+              ? cause.message
+              : `No stored credentials for "${service}".`,
             { cause },
           );
         }
-        if (response.status === 401 || response.status === 403)
-          throw new Error(
-            `Service "${service}" rejected the stored credentials (HTTP ${response.status}). Ask the owner to reconnect the account.`,
-          );
+        let response = await callOnce(values);
+        if (response.status === 401 || response.status === 403) {
+          // Token peut-être révoqué côté provider : une rotation forcée puis
+          // un seul réessai. Panne transitoire de rotation : erreur franche
+          // (pas de boucle). Sinon le compte est à reconnecter.
+          let rotated: boolean;
+          try {
+            rotated = await accounts.refresh(service);
+          } catch (cause) {
+            throw new Error(
+              `Service "${service}" momentanément injoignable pour renouveler le jeton.`,
+              { cause },
+            );
+          }
+          if (rotated) {
+            try {
+              values = await accounts.validCredentials(service);
+            } catch {
+              // Le refresh a tourné mais les champs restent illisibles.
+            }
+            response = await callOnce(values);
+          }
+          if (response.status === 401 || response.status === 403)
+            throw new Error(
+              `Service "${service}" rejected the stored credentials (HTTP ${response.status}). Reconnectez le compte : le token est expiré ou révoqué.`,
+            );
+        }
         if (!response.ok)
           // Statut seul : le corps d'erreur amont n'est jamais transmis au
           // modèle (peut contenir des détails internes ou des échos de

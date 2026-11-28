@@ -105,6 +105,16 @@ export interface Task {
   error: string | null;
   lease: string | null;
   leaseUntil: number | null;
+  /** Dots-V4 : cron 5 champs optionnel (exclusif avec intervalSeconds). */
+  cron?: string | null;
+  /** Dots-V4 : fuseau IANA du cron (défaut : fuseau du serveur). */
+  timezone?: string | null;
+  /** Dots-V4 : sort du dernier run ('ok' | 'failed' | 'late' | 'skipped_busy' | 'interrupted'). */
+  lastStatus?: string | null;
+  /** Dots-V4 : dernière erreur (gardée même quand la récurrence survit). */
+  lastError?: string | null;
+  /** Dots-V4 : échecs consécutifs (backoff exponentiel, reset au succès). */
+  failCount?: number;
 }
 export interface Source {
   title: string;
@@ -160,7 +170,7 @@ export interface State {
   mode: 'sample' | 'live';
   configured: boolean;
 }
-export type Action = 'run' | 'pause' | 'cancel';
+export type Action = 'run' | 'pause' | 'cancel' | 'resume';
 export interface Space {
   id: string;
   name: string;

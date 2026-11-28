@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { parallelSources } from './parallel.js';
 import { pageReviewTool } from '../shared/page-review.js';
 import { estimateCostUsd } from '../shared/pricing.js';
@@ -107,6 +108,40 @@ function formatDuration(ms: number): string {
   if (ms >= 60_000) return `${Math.round(ms / 60_000)} min`;
   return `${Math.round(ms / 1000)} s`;
 }
+/**
+ * Isolation des runs concurrents : un répartiteur `fetch` installé une seule
+ * fois délègue au wrapper du run courant (contexte asynchrone porté par
+ * `runFetchStorage`), sinon au `fetch` racine capturé à l'installation.
+ * Fini l'écrasement mutuel de `globalThis.fetch` entre deux tours (mauvais
+ * hooks reasoning, mauvaise cible modèle, garde-coût et abort du voisin).
+ */
+const runFetchStorage = new AsyncLocalStorage<typeof fetch>();
+let fetchDispatcherRoot: typeof fetch = globalThis.fetch;
+function fetchDispatcher(
+  this: unknown,
+  ...args: Parameters<typeof fetch>
+): ReturnType<typeof fetch> {
+  const scoped = runFetchStorage.getStore();
+  const impl = scoped ?? fetchDispatcherRoot;
+  return (impl as typeof fetch).apply(this, args);
+}
+function ensureFetchDispatcher(): typeof fetch {
+  if (globalThis.fetch !== fetchDispatcher) {
+    // Un stub de test (ou un autre patch) a remplacé le global : il devient
+    // la nouvelle racine, puis le répartiteur est reposé par-dessus.
+    fetchDispatcherRoot = globalThis.fetch;
+    globalThis.fetch = fetchDispatcher;
+  }
+  return fetchDispatcherRoot;
+}
+/**
+ * Couture de test (isolation fetch) : le stockage du run courant et
+ * l'installation du répartiteur. Usage réservé aux tests.
+ */
+export const __fetchIsolation = {
+  storage: runFetchStorage,
+  ensureDispatcher: ensureFetchDispatcher,
+};
 /**
  * Cap the size of a tool result fed back to the model. Large page/terminal
  * outputs are kept in full for the UI (capture/brief) but resent to the model
@@ -766,7 +801,7 @@ export class DotAgent extends AbstractAgent {
             closeReasoning();
           },
         };
-        const previousFetch = globalThis.fetch;
+        const previousFetch = ensureFetchDispatcher();
         // Sonde facultative (LiteLLM) démarrée tôt, attendue dans la factory.
         // Fail-open : seuls les modèles explicitement sans outils sont restreints.
         const capabilityPromise = modelSupportsTools({
@@ -792,6 +827,8 @@ export class DotAgent extends AbstractAgent {
         // erreur API, quota épuisé…). On relit la cible courante à chaque
         // requête et on réécrit celle-ci vers elle : le tour continue avec
         // le nouveau modèle, sur le même historique, sans rupture visible.
+        // Le wrapper vit dans le contexte asynchrone du run (jamais dans le
+        // global partagé) : deux runs concurrents ne se mélangent plus.
         let effectiveTarget: ChatTarget = {
           providerId: provider?.id ?? null,
           model: model ?? '',
@@ -874,7 +911,9 @@ export class DotAgent extends AbstractAgent {
         };
         // Classify provider/model HTTP failures into actionable messages while
         // preserving abort signals and non-model errors untouched.
-        globalThis.fetch = (async (
+        // Le wrapper est scopé au run via AsyncLocalStorage (voir
+        // `ensureFetchDispatcher`) : le global reste le répartiteur stable.
+        const wrappedFetch = (async (
           input: RequestInfo | URL,
           init?: RequestInit,
         ) => {
@@ -962,11 +1001,9 @@ export class DotAgent extends AbstractAgent {
             });
           }
         }) as typeof fetch;
-        const wrappedFetch = globalThis.fetch;
-        restoreFetch = () => {
-          if (globalThis.fetch === wrappedFetch)
-            globalThis.fetch = previousFetch;
-        };
+        // Le répartiteur global reste en place (stable entre les runs) : la
+        // restauration par run est devenue inutile — le contexte meurt seul.
+        restoreFetch = () => {};
         // --- End reasoning capture ---------------------------------------------
         const adapter = openaiCompatibleText(model, {
           apiKey,
@@ -1004,6 +1041,12 @@ export class DotAgent extends AbstractAgent {
             : []),
           ...generateFileTool(claimAttachment),
         ];
+        // Comptes externes portés par le propriétaire du Dot : l'agent voit
+        // les comptes connectés de ce compte — jamais l'instance globale
+        // (vide, fail-closed) ni les comptes d'autrui.
+        const externalAccounts = this.config.externalAccounts
+          ? this.config.externalAccounts.forUser(this.workspace)
+          : undefined;
         const groupServerTools: Partial<Record<ToolGroup, ToolDefinition[]>> = {
           research: tools,
           pdf: [
@@ -1020,12 +1063,8 @@ export class DotAgent extends AbstractAgent {
                 claimAttachment,
               )
             : [],
-          external: this.config.externalAccounts
-            ? externalAccountTools(
-                this.config.externalAccounts,
-                check,
-                controller.signal,
-              )
+          external: externalAccounts
+            ? externalAccountTools(externalAccounts, check, controller.signal)
             : [],
           skills:
             this.skills && skillsActive
@@ -1069,8 +1108,7 @@ export class DotAgent extends AbstractAgent {
             )
           : undefined;
         const allGroupTools = Object.values(groupSet.groups).flat();
-        const externalServices =
-          this.config.externalAccounts?.callableServices() ?? [];
+        const externalServices = externalAccounts?.callableServices() ?? [];
         // Corpus : une seule recherche par tour, fail-open (jamais bloquant).
         // null = pas encore tenté ; [] = tenté sans couverture.
         let ragDocuments: RagHit[] | null = null;
@@ -1107,21 +1145,26 @@ export class DotAgent extends AbstractAgent {
                   );
                 } else if (ragQuery.trim()) {
                   try {
-                    // Question courante d'abord : le contexte assemble
-                    // (ancre + 3 derniers messages) sert de repli. Sinon, en
-                    // changeant de sujet, l'ancien theme garde le classement
-                    // BM25 et les faits du nouveau sujet ne sont jamais
-                    // injectes (constate le 2026-11-21 : Beam/MiMo absents).
+                    // Question courante d'abord : en multi-messages le contexte
+                    // assemblé (ancre + 3 derniers) sert de repli quand le
+                    // sujet dérive (sinon l'ancien thème garde le classement
+                    // BM25). Au premier message les deux sont égaux : on
+                    // cherche quand même, sinon le 1er message n'est jamais
+                    // couvert.
                     const currentQuery = userTurnText.trim();
-                    let rag =
-                      currentQuery && currentQuery !== ragQuery.trim()
-                        ? await searchRag(
-                            currentQuery,
-                            this.config,
-                            controller.signal,
-                          )
-                        : EMPTY_RAG;
-                    if (!rag.covered && ragQuery.trim() !== currentQuery) {
+                    const firstQuery = currentQuery || ragQuery.trim();
+                    let rag = firstQuery
+                      ? await searchRag(
+                          firstQuery,
+                          this.config,
+                          controller.signal,
+                        )
+                      : EMPTY_RAG;
+                    if (
+                      !rag.covered &&
+                      ragQuery.trim() &&
+                      ragQuery.trim() !== firstQuery
+                    ) {
                       rag = await searchRag(
                         ragQuery,
                         this.config,
@@ -1310,240 +1353,250 @@ export class DotAgent extends AbstractAgent {
             });
           },
         });
-        subscription = this.inner
-          .run({
-            ...input,
-            tools: [
-              ...(clientTools.some((tool) => tool.name === pageReviewTool.name)
-                ? [pageReviewTool]
-                : []),
-              ...(approvals ? [connectionActionTool] : []),
-            ],
-            forwardedProps: {},
-          })
-          .subscribe({
-            next: (event) => {
-              // Drop the adapter's own REASONING_* events: our SSE tee already
-              // emits the canonical, well-closed reasoning message. The
-              // adapter's copy left a message open and broke the assistant
-              // reply downstream.
-              if (String(event.type).startsWith('REASONING')) return;
-              if (
-                event.type === EventType.TEXT_MESSAGE_START ||
-                event.type === EventType.TEXT_MESSAGE_CONTENT ||
-                event.type === EventType.TEXT_MESSAGE_CHUNK
-              ) {
-                const messageId = (event as { messageId?: unknown }).messageId;
-                if (typeof messageId === 'string')
-                  assistantMessageIds.add(messageId);
-              }
-              if (
-                event.type === EventType.TEXT_MESSAGE_CONTENT ||
-                event.type === EventType.TEXT_MESSAGE_CHUNK
-              ) {
-                const delta = (event as { delta?: unknown }).delta;
-                if (typeof delta === 'string') assistantText += delta;
-              }
-              if (controller.signal.aborted)
-                observe({ type: EventType.RUN_ERROR });
-              observe(event);
-              if (
-                event.type === EventType.RUN_ERROR ||
-                event.type === EventType.RUN_FINISHED
-              ) {
+        // Tout le travail asynchrone du tour (boucle chat → fetch modèle)
+        // naît de cet abonnement : le wrapper ci-dessus ne s'applique qu'à
+        // ce run, même face à un autre tour concurrent.
+        const inner = this.inner;
+        if (!inner) throw new Error('Agent not initialized.');
+        subscription = runFetchStorage.run(wrappedFetch, () =>
+          inner
+            .run({
+              ...input,
+              tools: [
+                ...(clientTools.some(
+                  (tool) => tool.name === pageReviewTool.name,
+                )
+                  ? [pageReviewTool]
+                  : []),
+                ...(approvals ? [connectionActionTool] : []),
+              ],
+              forwardedProps: {},
+            })
+            .subscribe({
+              next: (event) => {
+                // Drop the adapter's own REASONING_* events: our SSE tee already
+                // emits the canonical, well-closed reasoning message. The
+                // adapter's copy left a message open and broke the assistant
+                // reply downstream.
+                if (String(event.type).startsWith('REASONING')) return;
                 if (
-                  event.type === EventType.RUN_FINISHED &&
-                  !finished &&
-                  turnUsage.calls > 0
+                  event.type === EventType.TEXT_MESSAGE_START ||
+                  event.type === EventType.TEXT_MESSAGE_CONTENT ||
+                  event.type === EventType.TEXT_MESSAGE_CHUNK
                 ) {
-                  const stats = buildReasoningStats(effectiveTarget.model, {
-                    promptTokens: turnUsage.promptTokens,
-                    completionTokens: turnUsage.completionTokens,
-                    cachedTokens: turnUsage.cachedTokens,
-                    durationMs: Date.now() - turnStartedAt,
-                    resolvedModel: turnUsage.resolvedModel,
-                  });
-                  const ids = assistantMessageIds.size
-                    ? assistantMessageIds
-                    : new Set([reasoningMessageId]);
-                  for (const id of ids)
-                    if (!getReasoningStats(id)) saveReasoningStats(id, stats);
-                  // F9 : relie les appels du tour aux messages servis.
-                  if (assistantMessageIds.size)
-                    try {
-                      this.store.bindUsageMessages(
-                        [...assistantMessageIds],
-                        dot.id,
-                        turnStartedAt,
-                      );
-                    } catch {
-                      // Best-effort.
-                    }
+                  const messageId = (event as { messageId?: unknown })
+                    .messageId;
+                  if (typeof messageId === 'string')
+                    assistantMessageIds.add(messageId);
                 }
                 if (
-                  event.type === EventType.RUN_FINISHED &&
-                  !finished &&
-                  sessionNotesBefore !== undefined
+                  event.type === EventType.TEXT_MESSAGE_CONTENT ||
+                  event.type === EventType.TEXT_MESSAGE_CHUNK
                 ) {
-                  const brains = this.sessionBrains;
-                  const summarizer = this.sessionSummarizer;
-                  if (brains && summarizer) {
-                    const before = sessionNotesBefore;
-                    const scope = {
-                      userId: dot.userId,
-                      dotId: dot.id,
-                      threadId: input.threadId,
-                    };
-                    const reply = assistantText;
-                    void brains
-                      .read(scope)
-                      .then((current) => {
-                        if (current !== before) return;
-                        summarizer.schedule({
-                          store: brains,
-                          scope,
-                          beforeNotes: before,
-                          userText: userTurnText,
-                          assistantText: reply,
-                          // Cible courante : le résumé suit une bascule
-                          // de modèle faite pendant le tour.
-                          model: effectiveTarget.model,
-                          baseUrl: effectiveTarget.baseUrl,
-                          apiKey: effectiveTarget.apiKey,
-                          fetchImpl: previousFetch,
-                          onUsage: (usage) => {
-                            try {
-                              this.store.recordUsage({
-                                ts: Date.now(),
-                                dotId: dot.id,
-                                model: effectiveTarget.model,
-                                promptTokens: usage.promptTokens,
-                                completionTokens: usage.completionTokens,
-                                cachedTokens: 0,
-                                costUsd: estimateCostUsd(
-                                  effectiveTarget.model,
-                                  usage.promptTokens,
-                                  usage.completionTokens,
-                                  0,
-                                ),
-                              });
-                            } catch {
-                              // Usage best-effort.
-                            }
-                          },
-                        });
-                      })
-                      .catch(() => {
-                        // Le résumé automatique est optionnel.
-                      });
+                  const delta = (event as { delta?: unknown }).delta;
+                  if (typeof delta === 'string') assistantText += delta;
+                }
+                if (controller.signal.aborted)
+                  observe({ type: EventType.RUN_ERROR });
+                observe(event);
+                if (
+                  event.type === EventType.RUN_ERROR ||
+                  event.type === EventType.RUN_FINISHED
+                ) {
+                  if (
+                    event.type === EventType.RUN_FINISHED &&
+                    !finished &&
+                    turnUsage.calls > 0
+                  ) {
+                    const stats = buildReasoningStats(effectiveTarget.model, {
+                      promptTokens: turnUsage.promptTokens,
+                      completionTokens: turnUsage.completionTokens,
+                      cachedTokens: turnUsage.cachedTokens,
+                      durationMs: Date.now() - turnStartedAt,
+                      resolvedModel: turnUsage.resolvedModel,
+                    });
+                    const ids = assistantMessageIds.size
+                      ? assistantMessageIds
+                      : new Set([reasoningMessageId]);
+                    for (const id of ids)
+                      if (!getReasoningStats(id)) saveReasoningStats(id, stats);
+                    // F9 : relie les appels du tour aux messages servis.
+                    if (assistantMessageIds.size)
+                      try {
+                        this.store.bindUsageMessages(
+                          [...assistantMessageIds],
+                          dot.id,
+                          turnStartedAt,
+                        );
+                      } catch {
+                        // Best-effort.
+                      }
                   }
+                  if (
+                    event.type === EventType.RUN_FINISHED &&
+                    !finished &&
+                    sessionNotesBefore !== undefined
+                  ) {
+                    const brains = this.sessionBrains;
+                    const summarizer = this.sessionSummarizer;
+                    if (brains && summarizer) {
+                      const before = sessionNotesBefore;
+                      const scope = {
+                        userId: dot.userId,
+                        dotId: dot.id,
+                        threadId: input.threadId,
+                      };
+                      const reply = assistantText;
+                      void brains
+                        .read(scope)
+                        .then((current) => {
+                          if (current !== before) return;
+                          summarizer.schedule({
+                            store: brains,
+                            scope,
+                            beforeNotes: before,
+                            userText: userTurnText,
+                            assistantText: reply,
+                            // Cible courante : le résumé suit une bascule
+                            // de modèle faite pendant le tour.
+                            model: effectiveTarget.model,
+                            baseUrl: effectiveTarget.baseUrl,
+                            apiKey: effectiveTarget.apiKey,
+                            fetchImpl: previousFetch,
+                            onUsage: (usage) => {
+                              try {
+                                this.store.recordUsage({
+                                  ts: Date.now(),
+                                  dotId: dot.id,
+                                  model: effectiveTarget.model,
+                                  promptTokens: usage.promptTokens,
+                                  completionTokens: usage.completionTokens,
+                                  cachedTokens: 0,
+                                  costUsd: estimateCostUsd(
+                                    effectiveTarget.model,
+                                    usage.promptTokens,
+                                    usage.completionTokens,
+                                    0,
+                                  ),
+                                });
+                              } catch {
+                                // Usage best-effort.
+                              }
+                            },
+                          });
+                        })
+                        .catch(() => {
+                          // Le résumé automatique est optionnel.
+                        });
+                    }
+                  }
+                  finished = true;
+                  // Solde les étapes restées actives (fins d'outils manquées) :
+                  // le protocole reste équilibré pour le run suivant.
+                  for (const step of stepTracker.drain())
+                    subscriber.next({
+                      type: EventType.STEP_FINISHED,
+                      stepName: step.stepName,
+                      // Lot 4 : l'appariement fin/début se fait par toolCallId
+                      // (et non plus par libellé). Les schémas AG-UI sont en
+                      // `passthrough` : `metadata` traverse le transport sans
+                      // nouvelle route ni nouveau protocole (F1 respecté).
+                      metadata: {
+                        ndStep: {
+                          toolCallId: step.toolCallId,
+                          toolName: step.toolName,
+                        },
+                      },
+                    });
                 }
-                finished = true;
-                // Solde les étapes restées actives (fins d'outils manquées) :
-                // le protocole reste équilibré pour le run suivant.
-                for (const step of stepTracker.drain())
-                  subscriber.next({
-                    type: EventType.STEP_FINISHED,
-                    stepName: step.stepName,
-                    // Lot 4 : l'appariement fin/début se fait par toolCallId
-                    // (et non plus par libellé). Les schémas AG-UI sont en
-                    // `passthrough` : `metadata` traverse le transport sans
-                    // nouvelle route ni nouveau protocole (F1 respecté).
-                    metadata: {
-                      ndStep: {
-                        toolCallId: step.toolCallId,
-                        toolName: step.toolName,
+                // Phase 3 : dérive des événements d'étape des appels d'outils
+                // pour la carte de progression du transcript.
+                // (BaseEvent est un schéma passthrough : cast vers les types précis.)
+                if (event.type === EventType.TOOL_CALL_START) {
+                  const start = event as ToolCallStartEvent;
+                  const label = stepLabelForTool(start.toolCallName);
+                  // Les arguments ne sont pas dans TOOL_CALL_START (ils
+                  // arrivent par TOOL_CALL_ARGS / le transcript) : le résumé
+                  // typé est calculé côté client depuis `message.toolCalls[]`
+                  // — le serveur ne transmet ici que l'identité de l'appel.
+                  const started = stepTracker.start(
+                    start.toolCallId,
+                    label,
+                    start.toolCallName,
+                  );
+                  if (started.length)
+                    subscriber.next({
+                      type: EventType.STEP_STARTED,
+                      stepName: label,
+                      metadata: {
+                        ndStep: {
+                          toolCallId: start.toolCallId,
+                          toolName: start.toolCallName,
+                        },
                       },
-                    },
-                  });
-              }
-              // Phase 3 : dérive des événements d'étape des appels d'outils
-              // pour la carte de progression du transcript.
-              // (BaseEvent est un schéma passthrough : cast vers les types précis.)
-              if (event.type === EventType.TOOL_CALL_START) {
-                const start = event as ToolCallStartEvent;
-                const label = stepLabelForTool(start.toolCallName);
-                // Les arguments ne sont pas dans TOOL_CALL_START (ils
-                // arrivent par TOOL_CALL_ARGS / le transcript) : le résumé
-                // typé est calculé côté client depuis `message.toolCalls[]`
-                // — le serveur ne transmet ici que l'identité de l'appel.
-                const started = stepTracker.start(
-                  start.toolCallId,
-                  label,
-                  start.toolCallName,
-                );
-                if (started.length)
-                  subscriber.next({
-                    type: EventType.STEP_STARTED,
-                    stepName: label,
-                    metadata: {
-                      ndStep: {
-                        toolCallId: start.toolCallId,
-                        toolName: start.toolCallName,
+                    });
+                } else if (event.type === EventType.TOOL_CALL_END) {
+                  const end = event as ToolCallEndEvent;
+                  for (const step of stepTracker.end(end.toolCallId))
+                    subscriber.next({
+                      type: EventType.STEP_FINISHED,
+                      stepName: step.stepName,
+                      metadata: {
+                        ndStep: {
+                          toolCallId: step.toolCallId,
+                          toolName: step.toolName,
+                        },
                       },
-                    },
-                  });
-              } else if (event.type === EventType.TOOL_CALL_END) {
-                const end = event as ToolCallEndEvent;
-                for (const step of stepTracker.end(end.toolCallId))
-                  subscriber.next({
-                    type: EventType.STEP_FINISHED,
-                    stepName: step.stepName,
-                    metadata: {
-                      ndStep: {
-                        toolCallId: step.toolCallId,
-                        toolName: step.toolName,
-                      },
-                    },
-                  });
-              }
-              subscriber.next(
-                this.channel && event.type === EventType.RUN_ERROR
-                  ? channelError()
-                  : event,
-              );
-            },
-            error: (error: unknown) => {
-              observe({ type: EventType.RUN_ERROR });
-              if (this.channel) {
-                subscriber.next(channelError());
-                subscriber.complete();
-              } else if (timedOut && !finished) {
-                subscriber.next(timeLimitError());
-                subscriber.complete();
-              } else if (costExceeded && !finished) {
-                subscriber.next(costLimitError());
-                subscriber.complete();
-              } else if (iterationsExhausted) {
-                subscriber.next(iterationsLimitError());
-                subscriber.complete();
-              } else subscriber.error(error);
-            },
-            complete: () => {
-              if (controller.signal.aborted && !finished)
-                observe({ type: EventType.RUN_ERROR });
-              if (timedOut && !finished) {
-                observe({ type: EventType.RUN_ERROR });
+                    });
+                }
                 subscriber.next(
-                  this.channel ? channelError() : timeLimitError(),
+                  this.channel && event.type === EventType.RUN_ERROR
+                    ? channelError()
+                    : event,
                 );
-              } else if (costExceeded && !finished) {
+              },
+              error: (error: unknown) => {
                 observe({ type: EventType.RUN_ERROR });
-                subscriber.next(
-                  this.channel ? channelError() : costLimitError(),
-                );
-              } else if (iterationsExhausted) {
-                // Le modèle n'a pas rendu de réponse finale : le tour a été
-                // coupé par le plafond de tours, on le dit (avant : un
-                // simple console.warn, invisible pour l'utilisateur).
-                observe({ type: EventType.RUN_ERROR });
-                subscriber.next(
-                  this.channel ? channelError() : iterationsLimitError(),
-                );
-              }
-              subscriber.complete();
-            },
-          });
+                if (this.channel) {
+                  subscriber.next(channelError());
+                  subscriber.complete();
+                } else if (timedOut && !finished) {
+                  subscriber.next(timeLimitError());
+                  subscriber.complete();
+                } else if (costExceeded && !finished) {
+                  subscriber.next(costLimitError());
+                  subscriber.complete();
+                } else if (iterationsExhausted) {
+                  subscriber.next(iterationsLimitError());
+                  subscriber.complete();
+                } else subscriber.error(error);
+              },
+              complete: () => {
+                if (controller.signal.aborted && !finished)
+                  observe({ type: EventType.RUN_ERROR });
+                if (timedOut && !finished) {
+                  observe({ type: EventType.RUN_ERROR });
+                  subscriber.next(
+                    this.channel ? channelError() : timeLimitError(),
+                  );
+                } else if (costExceeded && !finished) {
+                  observe({ type: EventType.RUN_ERROR });
+                  subscriber.next(
+                    this.channel ? channelError() : costLimitError(),
+                  );
+                } else if (iterationsExhausted) {
+                  // Le modèle n'a pas rendu de réponse finale : le tour a été
+                  // coupé par le plafond de tours, on le dit (avant : un
+                  // simple console.warn, invisible pour l'utilisateur).
+                  observe({ type: EventType.RUN_ERROR });
+                  subscriber.next(
+                    this.channel ? channelError() : iterationsLimitError(),
+                  );
+                }
+                subscriber.complete();
+              },
+            }),
+        );
       } catch (error) {
         if (!configurationFailure) observe({ type: EventType.RUN_ERROR });
         subscriber.next(

@@ -46,9 +46,14 @@ export function TaskRow({
       <div>
         <strong>{task.prompt}</strong>
         <span>
-          {task.intervalSeconds
-            ? `Repeats every ${task.intervalSeconds < 3600 ? task.intervalSeconds / 60 + ' min' : task.intervalSeconds / 3600 + ' hr'} · `
+          {task.nextRunAt
+            ? `Next ${new Date(task.nextRunAt).toLocaleString()} · `
             : ''}
+          {task.cron
+            ? `Cron ${task.cron} · `
+            : task.intervalSeconds
+              ? `Repeats every ${task.intervalSeconds < 3600 ? task.intervalSeconds / 60 + ' min' : task.intervalSeconds / 3600 + ' hr'} · `
+              : ''}
           {relative(task.updatedAt)}
         </span>
       </div>

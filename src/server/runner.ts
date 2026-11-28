@@ -11,7 +11,11 @@ function formatTimeout(ms: number): string {
 }
 export class Runner {
   private timer?: ReturnType<typeof setInterval>;
-  private active = new Map<string, AbortController>();
+  /** Runs actifs : contrôleur + propriétaire (un compte ne tue que les siens). */
+  private active = new Map<
+    string,
+    { controller: AbortController; userId: string }
+  >();
   constructor(
     private store: Store,
     private config: Config,
@@ -42,12 +46,27 @@ export class Runner {
     }
     this.abortAll();
   }
-  abort(id: string) {
-    this.active.get(id)?.abort(new Error('Run stopped.'));
+  abort(id: string, userId?: string) {
+    const entry = this.active.get(id);
+    if (!entry) return;
+    // Garde inter-comptes : un compte ne peut arrêter que ses propres runs
+    // (les ids sont aléatoires, mais on ne s'en contente pas).
+    if (userId !== undefined && entry.userId !== userId) return;
+    entry.controller.abort(new Error('Run stopped.'));
   }
   abortAll() {
-    for (const controller of this.active.values())
-      controller.abort(new Error('Run stopped because settings changed.'));
+    for (const entry of this.active.values())
+      entry.controller.abort(
+        new Error('Run stopped because settings changed.'),
+      );
+  }
+  /** N'aborte que les runs du compte appelant (PATCH /settings). */
+  abortUser(userId: string) {
+    for (const entry of this.active.values())
+      if (entry.userId === userId)
+        entry.controller.abort(
+          new Error('Run stopped because settings changed.'),
+        );
   }
   async tick() {
     try {
@@ -68,7 +87,7 @@ export class Runner {
     // mémoires, événements, finish/fail ne voient que son monde.
     const scoped = this.store.forUser(claim.userId);
     const controller = new AbortController();
-    this.active.set(claim.id, controller);
+    this.active.set(claim.id, { controller, userId: claim.userId });
     const ownershipCheck = setInterval(() => {
       try {
         if (!scoped.owns(claim))

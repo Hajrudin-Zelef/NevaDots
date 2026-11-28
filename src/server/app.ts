@@ -1,4 +1,5 @@
 import { computerRoutes } from './computer-routes.js';
+import { isValidTimeZone, nextCronRun, validateCron } from './cron.js';
 import { connectionRoutes } from './connection-routes.js';
 import { attachmentRoutes } from './attachment-routes.js';
 import { claimOrphanAttachments } from './attachment-routes.js';
@@ -885,7 +886,7 @@ export function createApp({
   });
   app.post('/api/tasks/:id/actions', async (c) => {
     const parsed = z
-      .object({ action: z.enum(['run', 'pause', 'cancel']) })
+      .object({ action: z.enum(['run', 'pause', 'cancel', 'resume']) })
       .strict()
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Unknown task action.' }, 400);
@@ -895,12 +896,17 @@ export function createApp({
     )
       return c.json({ error: 'Research is disabled in Settings.' }, 403);
     const task = c.get('store').action(c.req.param('id'), parsed.data.action);
-    if (parsed.data.action !== 'run') runner.abort(c.req.param('id'));
+    if (parsed.data.action !== 'run')
+      runner.abort(c.req.param('id'), c.get('userId'));
     return task ? c.json(task) : c.json({ error: 'Task not found.' }, 404);
   });
   app.put('/api/tasks/:id/schedule', async (c) => {
     const parsed = z
-      .object({ intervalSeconds: interval })
+      .object({
+        intervalSeconds: interval,
+        cron: z.string().trim().min(1).max(100).nullable().optional(),
+        timezone: z.string().trim().min(1).max(80).nullable().optional(),
+      })
       .strict()
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success)
@@ -908,9 +914,42 @@ export function createApp({
         { error: 'Repeat interval must be 60 seconds to one year, or null.' },
         400,
       );
+    // Intervalle et cron sont exclusifs ; cron validé (5 champs) + fuseau IANA.
+    if (parsed.data.intervalSeconds != null && parsed.data.cron)
+      return c.json(
+        { error: 'Use either repeat interval or cron, not both.' },
+        400,
+      );
+    if (parsed.data.cron) {
+      const cronError = validateCron(parsed.data.cron);
+      if (cronError)
+        return c.json({ error: `Cron invalide : ${cronError}` }, 400);
+      const probeTimeZone =
+        parsed.data.timezone ??
+        Intl.DateTimeFormat().resolvedOptions().timeZone ??
+        'UTC';
+      // Un cron syntaxiquement valide mais jamais résolvable (30 février)
+      // donnerait une tâche morte : on sonde la prochaine échéance.
+      try {
+        nextCronRun(parsed.data.cron, probeTimeZone, Date.now());
+      } catch (cause) {
+        return c.json(
+          {
+            error: `Cron sans prochaine échéance : ${cause instanceof Error ? cause.message : 'invalide'}.`,
+          },
+          400,
+        );
+      }
+    }
+    const timezone = parsed.data.timezone ?? null;
+    if (timezone && !isValidTimeZone(timezone))
+      return c.json({ error: `Unknown time zone: ${timezone}.` }, 400);
     const task = c
       .get('store')
-      .schedule(c.req.param('id'), parsed.data.intervalSeconds);
+      .schedule(c.req.param('id'), parsed.data.intervalSeconds ?? null, {
+        cron: parsed.data.cron ?? null,
+        timezone,
+      });
     return task ? c.json(task) : c.json({ error: 'Task not found.' }, 404);
   });
   app.patch('/api/settings', async (c) => {
@@ -940,8 +979,9 @@ export function createApp({
       !settings.researchAllowed ||
       previous.memoryAllowed !== settings.memoryAllowed
     )
-      runner.abortAll();
-    if (settings.paused) voice?.abortAll();
+      // Portée compte : les réglages d'un utilisateur ne tuent que ses runs.
+      runner.abortUser(c.get('userId'));
+    if (settings.paused) voice?.abortUser(c.get('userId'));
     else void voice?.resumePending();
     return c.json(settings);
   });

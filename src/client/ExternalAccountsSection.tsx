@@ -15,6 +15,10 @@ type Connector = {
   connected: boolean;
   login: string;
   manual: boolean;
+  /** OAuth managé (Dots-V4) : mode, réauth requise, OAuth configurable. */
+  authMode: 'manual' | 'oauth' | null;
+  needsReauth: boolean;
+  oauthAvailable: boolean;
 };
 
 const FAVS_KEY = 'nevadots-conn-favs';
@@ -256,6 +260,22 @@ export function ExternalAccountsSection() {
       });
   };
   useEffect(() => {
+    // Retour d'une danse OAuth (redirection 302 du callback serveur).
+    const params = new URLSearchParams(window.location.search);
+    const ok = params.get('oauth_ok');
+    const failed = params.get('oauth_error');
+    if (ok || failed) {
+      if (ok && ok !== '1') {
+        // Message de succès discret : la carte passe en « Connecté ».
+      } else if (failed) {
+        setError(
+          failed === '1'
+            ? 'Autorisation OAuth refusée ou expirée.'
+            : `Reconnexion « ${failed} » impossible : réessayez.`,
+        );
+      }
+      window.history.replaceState(null, '', window.location.pathname);
+    }
     load();
   }, []);
 
@@ -294,6 +314,23 @@ export function ExternalAccountsSection() {
         cause instanceof Error ? cause.message : 'Connexion impossible.',
       );
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const connectOAuth = async (c: Connector) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{ ok: boolean; url: string }>(
+        `/external-accounts/${encodeURIComponent(c.id)}/authorize`,
+      );
+      // Navigation complète vers le provider ; le callback serveur
+      // redirige vers l'app une fois les tokens stockés.
+      window.location.href = result.url;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'OAuth indisponible.');
       setBusy(false);
     }
   };
@@ -364,9 +401,20 @@ export function ExternalAccountsSection() {
           <strong>
             {favs.includes(c.id) && <span aria-hidden="true">★ </span>}
             {displayName(c)}
+            {c.needsReauth && (
+              <span
+                className="oauth-reauth"
+                title="Autorisation expirée — reconnectez le compte"
+              >
+                {' '}
+                · À reconnecter
+              </span>
+            )}
           </strong>
           <span className="muted">
-            {c.connected ? `Connecté · ${c.login}` : c.desc}
+            {c.connected
+              ? `Connecté · ${c.login}${c.authMode === 'oauth' ? ' · renouvellement auto' : ''}`
+              : c.desc}
           </span>
         </div>
         <span
@@ -497,11 +545,41 @@ export function ExternalAccountsSection() {
         </div>
       )}
 
-      {!c.connected && formId !== c.id && (
+      {c.needsReauth && (
         <div className="external-account-row">
           <button
             type="button"
             className="connection-connect"
+            disabled={busy}
+            onClick={() => {
+              if (c.oauthAvailable) void connectOAuth(c);
+              else {
+                setFormId(c.id);
+                setValues({});
+                setMenuId(null);
+              }
+            }}
+          >
+            {busy ? '…' : 'Reconnecter'}
+          </button>
+        </div>
+      )}
+
+      {!c.connected && formId !== c.id && (
+        <div className="external-account-row">
+          {c.oauthAvailable && (
+            <button
+              type="button"
+              className="connection-connect"
+              disabled={busy}
+              onClick={() => void connectOAuth(c)}
+            >
+              Connecter
+            </button>
+          )}
+          <button
+            type="button"
+            className={c.oauthAvailable ? 'api-eye' : 'connection-connect'}
             onClick={() => {
               setFormId(c.id);
               setValues({});
@@ -509,7 +587,7 @@ export function ExternalAccountsSection() {
               setMenuId(null);
             }}
           >
-            Associer
+            {c.oauthAvailable ? 'Associer manuellement' : 'Associer'}
           </button>
         </div>
       )}

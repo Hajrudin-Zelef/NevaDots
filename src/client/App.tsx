@@ -1874,14 +1874,39 @@ export function App() {
                         )
                       }
                       onSchedule={async () => {
+                        const current = taskDetail.task.cron
+                          ? `cron ${taskDetail.task.cron}`
+                          : String((taskDetail.task.intervalSeconds ?? 0) / 60);
                         const raw = window.prompt(
-                          'Repeat interval in minutes (0 removes the schedule)',
-                          String((taskDetail.task.intervalSeconds ?? 0) / 60),
+                          'Répéter toutes les X minutes, ou cron « minute heure jour mois jour-semaine » (vide = supprimer ; puis Reprendre si la tâche est en pause)',
+                          current,
                         );
                         if (raw === null) return;
-                        const value = Number(raw);
+                        const trimmed = raw.trim();
+                        if (!trimmed) {
+                          await mutate(
+                            `/tasks/${taskDetail.task.id}/schedule`,
+                            'PUT',
+                            { intervalSeconds: null, cron: null },
+                          );
+                          return;
+                        }
+                        const looksLikeCron =
+                          trimmed.split(/\s+/).length === 5 ||
+                          /[*,-]/.test(trimmed);
+                        if (looksLikeCron) {
+                          // Expression cron (ex. « 0 9 * * mon ») : le
+                          // serveur valide les 5 champs et le fuseau.
+                          await mutate(
+                            `/tasks/${taskDetail.task.id}/schedule`,
+                            'PUT',
+                            { intervalSeconds: null, cron: trimmed },
+                          );
+                          return;
+                        }
+                        const value = Number(trimmed);
                         if (!Number.isFinite(value) || value < 0) {
-                          setError('Enter a valid number of minutes.');
+                          setError('Entrez des minutes ou un cron à 5 champs.');
                           return;
                         }
                         await mutate(
@@ -1898,6 +1923,15 @@ export function App() {
                     {taskDetail.task.error && (
                       <p className="chat-error">{taskDetail.task.error}</p>
                     )}
+                    {taskDetail.task.lastStatus === 'failed' &&
+                      taskDetail.task.lastError && (
+                        <p className="muted">
+                          Dernier sort : échec — {taskDetail.task.lastError}
+                          {taskDetail.task.nextRunAt
+                            ? ` (prochaine exécution ${new Date(taskDetail.task.nextRunAt).toLocaleString()})`
+                            : ' (récurrence arrêtée)'}
+                        </p>
+                      )}
                     {taskDetail.events.slice(-6).map((event) => (
                       <p className="muted" key={event.id}>
                         {event.text}

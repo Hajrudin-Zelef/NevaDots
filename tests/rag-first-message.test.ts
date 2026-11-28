@@ -1,0 +1,124 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EventType, type RunAgentInput } from '@ag-ui/core';
+import { lastValueFrom, toArray } from 'rxjs';
+import { DotAgent } from '../src/server/dot-agent.js';
+import { completion } from './fixtures/model-stream.js';
+import { Store } from '../src/server/store.js';
+import { WorkspaceStore } from '../src/server/workspace.js';
+import { clearRagCache } from '../src/server/rag.js';
+import type { PlatformConfig } from '../src/server/platform-config.js';
+
+const databases: Array<{ close(): void }> = [];
+let dir = '';
+afterEach(() => {
+  vi.restoreAllMocks();
+  databases.splice(0).forEach((db) => db.close());
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  clearRagCache();
+});
+
+function fixture(query: string) {
+  dir = mkdtempSync(join(tmpdir(), 'rag-first-'));
+  const store = new Store(':memory:').forUser('owner');
+  const workspace = new WorkspaceStore(':memory:', 'owner');
+  workspace.ensureSeed();
+  databases.push(store, workspace);
+  let dot = workspace.dots()[0];
+  workspace.updateDot(dot.id, {
+    name: dot.name,
+    instructions: dot.instructions,
+    researchAllowed: dot.researchAllowed,
+    memoryAllowed: dot.memoryAllowed,
+    documentsEnabled: true,
+  });
+  dot = workspace.dot(dot.id)!;
+  expect(dot.documentsEnabled).toBe(true);
+  workspace.bindThread('thread', dot.id, 'RAG');
+  const config: PlatformConfig = {
+    apiKey: 'fixture',
+    model: 'custom-model',
+    baseUrl: 'https://unused.invalid/v1',
+    runtimeUrl: '',
+    voiceName: 'marin',
+    slackUsers: [],
+    ragUrl: 'https://rag.invalid',
+    ragKey: 'test-key',
+  };
+  const agent = new DotAgent(
+    store,
+    workspace,
+    config,
+    dot.id,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  );
+  const input: RunAgentInput = {
+    threadId: 'thread',
+    runId: 'run',
+    state: {},
+    messages: [{ id: 'user-1', role: 'user', content: query }],
+    tools: [],
+    context: [],
+  };
+  return { agent, input };
+}
+
+describe('RAG premier message (Dots-V4)', () => {
+  beforeEach(() => {
+    clearRagCache();
+  });
+
+  it('cherche le corpus dès le premier message (question unique)', async () => {
+    const f = fixture(`Question inédite RAG premier message ${Date.now()}`);
+    const ragCalls: string[] = [];
+    const ragBodies: string[] = [];
+    const network = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith('/rag/search')) {
+          ragCalls.push(url);
+          ragBodies.push(String((init as RequestInit | undefined)?.body ?? ''));
+          return new Response(
+            JSON.stringify({
+              covered: true,
+              corpusVersion: '2026-11-28',
+              hits: [
+                {
+                  title: 'Fiche',
+                  path: '/fiche',
+                  snippet: 'Le fait RAG attendu pour le premier message.',
+                },
+              ],
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return completion({ role: 'assistant', content: 'Réponse.' });
+      });
+    const events = await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    expect(
+      events.filter((event) => event.type === EventType.RUN_FINISHED),
+    ).toHaveLength(1);
+    // Avant le correctif : aucune recherche au 1er message car
+    // currentQuery === ragQuery sautait les deux branches.
+    expect(ragCalls).toHaveLength(1);
+    expect(JSON.parse(ragBodies[0]).query).toContain(
+      'Question inédite RAG premier message',
+    );
+    const modelCalls = network.mock.calls.filter((call) =>
+      String(call[0]).endsWith('/chat/completions'),
+    );
+    expect(modelCalls.length).toBeGreaterThan(0);
+    const body = String(modelCalls[0][1]?.body);
+    expect(body).toContain('REFERENCE DATA');
+    expect(body).toContain('Le fait RAG attendu pour le premier message.');
+  });
+});

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { safeJsonParse } from './safe-json.js';
+import { nextCronRun } from './cron.js';
 import {
   MEMORY_LIMIT,
   MEMORY_MAX_CHARS,
@@ -24,6 +25,37 @@ import type {
 } from '../shared/types.js';
 
 export type Claim = Task & { lease: string };
+/** Retard au-delà duquel un run est signalé « en retard » (comme Nod). */
+const LATE_AFTER_MS = 10 * 60_000;
+/** Backoff d'échec : 2^n minutes, plafonné à 24 h. */
+const MAX_BACKOFF_MS = 24 * 3600_000;
+
+/** Fuseau du serveur (repli quand la tâche n'en précise pas). */
+function serverTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+/** Une tâche se répète-t-elle (intervalle ou cron) ? */
+function isRecurring(task: Task): boolean {
+  return !!task.intervalSeconds || !!task.cron;
+}
+
+/** Prochaine échéance d'une tâche récurrente (null = one-shot). */
+export function nextOccurrence(task: Task, fromMs: number): number | null {
+  if (task.cron) {
+    try {
+      return nextCronRun(task.cron, task.timezone || serverTimeZone(), fromMs);
+    } catch {
+      return null;
+    }
+  }
+  if (task.intervalSeconds) return fromMs + task.intervalSeconds * 1000;
+  return null;
+}
 const defaults: Settings = {
   name: 'Dot',
   paused: false,
@@ -161,6 +193,22 @@ export class Store {
         .some((row) => row.name === 'user_id')
     )
       this.db.exec('ALTER TABLE usage ADD COLUMN user_id TEXT');
+    // Dots-V4 (planificateur Nod) : cron/fuseau + suivi du dernier sort.
+    for (const [column, definition] of [
+      ['cron', 'TEXT'],
+      ['timezone', 'TEXT'],
+      ['lastStatus', 'TEXT'],
+      ['lastError', 'TEXT'],
+      ['failCount', 'INTEGER NOT NULL DEFAULT 0'],
+    ] as const) {
+      if (
+        !this.db
+          .prepare('PRAGMA table_info(tasks)')
+          .all()
+          .some((row) => row.name === column)
+      )
+        this.db.exec(`ALTER TABLE tasks ADD COLUMN ${column} ${definition}`);
+    }
   }
   /** Nouvelle instance portée par cet utilisateur, même connexion DB. */
   forUser(userId: string): Store {
@@ -379,7 +427,7 @@ export class Store {
     const id = randomUUID();
     this.db
       .prepare(
-        "INSERT INTO tasks VALUES (?, ?, 'queued', ?, ?, ?, ?, NULL, NULL, NULL, ?)",
+        "INSERT INTO tasks (id, prompt, status, intervalSeconds, nextRunAt, createdAt, updatedAt, error, lease, leaseUntil, user_id) VALUES (?, ?, 'queued', ?, ?, ?, ?, NULL, NULL, NULL, ?)",
       )
       .run(id, prompt, intervalSeconds, runAt, now, now, userId);
     this.event(
@@ -444,12 +492,14 @@ export class Store {
         .run(now, reason, task.lease, task.userId);
     this.db
       .prepare(
-        'UPDATE tasks SET status=?, lease=NULL, leaseUntil=NULL, updatedAt=?, error=? WHERE id=? AND user_id=?',
+        'UPDATE tasks SET status=?, lease=NULL, leaseUntil=NULL, updatedAt=?, error=?, lastStatus=? WHERE id=? AND user_id=?',
       )
       .run(
         status,
         now,
         status === 'interrupted' ? reason : null,
+        // Un run interrompu n'est jamais rejoué (comme Nod).
+        status === 'interrupted' ? 'interrupted' : (task.lastStatus ?? null),
         task.id,
         task.userId,
       );
@@ -460,6 +510,26 @@ export class Store {
       const task = this.task(id);
       if (!task) return undefined;
       if (action === 'run' && task.status === 'running') return task;
+      if (action === 'resume') {
+        // Pas de reprise sur un run actif : l'UI la cache, mais l'API ne
+        // doit pas invalider un lease en cours (course avec l'ownershipCheck).
+        if (task.status === 'running' || task.status === 'queued') return task;
+        // Reprise sans exécution immédiate : la récurrence repart au
+        // prochain créneau (one-shot = file d'attente).
+        const now = Date.now();
+        const next = isRecurring(task) ? nextOccurrence(task, now) : null;
+        this.invalidate(
+          task,
+          isRecurring(task) ? 'completed' : 'queued',
+          'Task resumed for its next scheduled run.',
+        );
+        this.db
+          .prepare(
+            'UPDATE tasks SET error=NULL, nextRunAt=?, lastStatus=NULL, failCount=0, updatedAt=? WHERE id=? AND user_id=?',
+          )
+          .run(next, now, id, task.userId);
+        return this.task(id);
+      }
       const status =
         action === 'run'
           ? 'queued'
@@ -479,24 +549,37 @@ export class Store {
       return this.task(id);
     });
   }
-  schedule(id: string, intervalSeconds: number | null): Task | undefined {
+  schedule(
+    id: string,
+    intervalSeconds: number | null,
+    opts?: { cron?: string | null; timezone?: string | null },
+  ): Task | undefined {
     const task = this.task(id);
     if (!task) return undefined;
+    // Intervalle et cron sont exclusifs : poser l'un efface l'autre.
+    const cron = opts?.cron ?? null;
+    const timezone = cron ? (opts?.timezone ?? null) : null;
+    const interval = cron ? null : intervalSeconds;
     const next =
-      intervalSeconds && task.status === 'completed'
-        ? Date.now() + intervalSeconds * 1000
+      task.status === 'completed'
+        ? nextOccurrence(
+            { ...task, intervalSeconds: interval, cron, timezone },
+            Date.now(),
+          )
         : null;
     this.db
       .prepare(
-        'UPDATE tasks SET intervalSeconds=?, nextRunAt=?, updatedAt=? WHERE id=? AND user_id=?',
+        'UPDATE tasks SET intervalSeconds=?, cron=?, timezone=?, nextRunAt=?, updatedAt=? WHERE id=? AND user_id=?',
       )
-      .run(intervalSeconds, next, Date.now(), id, task.userId);
+      .run(interval, cron, timezone, next, Date.now(), id, task.userId);
     this.event(
       id,
       null,
-      intervalSeconds
-        ? `Repeats every ${intervalSeconds / 60} minutes after a successful run.`
-        : 'Repeat schedule removed.',
+      cron
+        ? `Repeats on cron schedule (${cron}).`
+        : interval
+          ? `Repeats every ${interval / 60} minutes after a successful run.`
+          : 'Repeat schedule removed.',
     );
     return this.task(id);
   }
@@ -533,17 +616,37 @@ export class Store {
         const ownerSettings = this.settingsForUser(task.userId);
         if (ownerSettings.paused || !ownerSettings.researchAllowed) continue;
         const lease = randomUUID();
+        // Retard > 10 min (panne, serveur éteint) : on exécute quand même
+        // mais on le signale dans l'historique (event + lastStatus late).
+        const late =
+          task.status === 'completed' &&
+          task.nextRunAt != null &&
+          now - task.nextRunAt > LATE_AFTER_MS;
         this.db
           .prepare(
-            "UPDATE tasks SET status='running', lease=?, leaseUntil=?, nextRunAt=NULL, error=NULL, updatedAt=? WHERE id=? AND user_id=?",
+            "UPDATE tasks SET status='running', lease=?, leaseUntil=?, nextRunAt=NULL, error=NULL, lastStatus=?, updatedAt=? WHERE id=? AND user_id=?",
           )
-          .run(lease, now + 180_000, now, task.id, task.userId);
+          .run(
+            lease,
+            now + 180_000,
+            late ? 'late' : (task.lastStatus ?? null),
+            now,
+            task.id,
+            task.userId,
+          );
         this.db
           .prepare(
             "INSERT INTO runs VALUES (?, ?, 'running', ?, NULL, NULL, NULL, ?)",
           )
           .run(lease, task.id, now, task.userId);
-        this.eventFor(task.id, lease, 'Run started.', task.userId);
+        this.eventFor(
+          task.id,
+          lease,
+          late
+            ? `Run started late (scheduled for ${new Date(task.nextRunAt as number).toISOString()}).`
+            : 'Run started.',
+          task.userId,
+        );
         const updated = this.db
           .prepare('SELECT * FROM tasks WHERE id=?')
           .get(task.id) as Record<string, unknown>;
@@ -567,14 +670,9 @@ export class Store {
         .run(now, JSON.stringify(result), claim.lease, task.userId);
       this.db
         .prepare(
-          "UPDATE tasks SET status='completed', lease=NULL, leaseUntil=NULL, updatedAt=?, nextRunAt=? WHERE id=? AND user_id=?",
+          "UPDATE tasks SET status='completed', lease=NULL, leaseUntil=NULL, updatedAt=?, nextRunAt=?, lastStatus='ok', lastError=NULL, failCount=0 WHERE id=? AND user_id=?",
         )
-        .run(
-          now,
-          task.intervalSeconds ? now + task.intervalSeconds * 1000 : null,
-          claim.id,
-          task.userId,
-        );
+        .run(now, nextOccurrence(task, now), claim.id, task.userId);
       this.event(
         claim.id,
         claim.lease,
@@ -598,11 +696,41 @@ export class Store {
           "UPDATE runs SET status='failed', finishedAt=?, error=? WHERE id=? AND user_id=?",
         )
         .run(now, error, claim.lease, task.userId);
+      if (isRecurring(task)) {
+        // La récurrence survit à l'échec (comme Nod) : prochaine échéance
+        // conservée, avec backoff exponentiel dès le 2e échec consécutif
+        // (2^n minutes, plafonné) pour ne pas marteler un provider en panne.
+        const failCount = (task.failCount ?? 0) + 1;
+        const backoff =
+          failCount >= 2
+            ? Math.min(2 ** failCount * 60_000, MAX_BACKOFF_MS)
+            : 0;
+        const base = nextOccurrence(task, now) ?? now + backoff;
+        const nextRunAt = Math.max(base, now + backoff);
+        this.db
+          .prepare(
+            "UPDATE tasks SET status='completed', lease=NULL, leaseUntil=NULL, error=NULL, updatedAt=?, nextRunAt=?, lastStatus='failed', lastError=?, failCount=? WHERE id=? AND user_id=?",
+          )
+          .run(now, nextRunAt, error, failCount, claim.id, task.userId);
+        this.event(
+          claim.id,
+          claim.lease,
+          `Run failed (${error}). Next run scheduled.`,
+        );
+        return;
+      }
       this.db
         .prepare(
-          "UPDATE tasks SET status='failed', lease=NULL, leaseUntil=NULL, error=?, updatedAt=? WHERE id=? AND user_id=?",
+          "UPDATE tasks SET status='failed', lease=NULL, leaseUntil=NULL, error=?, updatedAt=?, lastStatus='failed', lastError=?, failCount=? WHERE id=? AND user_id=?",
         )
-        .run(error, now, claim.id, task.userId);
+        .run(
+          error,
+          now,
+          error,
+          (task.failCount ?? 0) + 1,
+          claim.id,
+          task.userId,
+        );
       this.event(claim.id, claim.lease, error);
     });
   }

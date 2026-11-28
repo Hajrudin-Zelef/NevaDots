@@ -1,4 +1,4 @@
-import { Clock3, Pause, Play, Square } from 'lucide-react';
+import { Clock3, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import type { Action, Settings, Task } from '../shared/types';
 export function TaskActions({
   task,
@@ -14,6 +14,7 @@ export function TaskActions({
   onSchedule: () => void;
 }) {
   const active = task.status === 'running' || task.status === 'queued';
+  const recurring = !!task.intervalSeconds || !!task.cron;
   return (
     <div className="task-controls">
       {active ? (
@@ -36,7 +37,20 @@ export function TaskActions({
                 : 'Run again'}
         </button>
       )}
-      {task.status === 'completed' && !!task.intervalSeconds && (
+      {/* Reprise au prochain créneau (sans exécution immédiate) : distinct
+          de « run » qui relance tout de suite (voir store.action). */}
+      {!active &&
+        recurring &&
+        (task.status === 'paused' ||
+          task.status === 'failed' ||
+          task.status === 'interrupted' ||
+          task.status === 'cancelled') && (
+          <button disabled={busy} onClick={() => onAction('resume')}>
+            <RotateCcw size={14} />
+            Resume schedule
+          </button>
+        )}
+      {task.status === 'completed' && recurring && (
         <button disabled={busy} onClick={() => onAction('pause')}>
           <Pause size={14} />
           Pause schedule
@@ -44,7 +58,7 @@ export function TaskActions({
       )}
       <button onClick={onSchedule}>
         <Clock3 size={14} />
-        {task.intervalSeconds ? 'Edit schedule' : 'Set a schedule'}
+        {task.intervalSeconds || task.cron ? 'Edit schedule' : 'Set a schedule'}
       </button>
       {task.status !== 'cancelled' && (
         <button
