@@ -576,6 +576,22 @@ function randomState(): string {
     .join('');
 }
 
+/**
+ * URL de callback OAuth : origine publique figée par `OAUTH_PUBLIC_ORIGIN`,
+ * repli sur l'origine de la requête (accès direct/dev). Derrière un proxy,
+ * l'origine vue par le serveur (http interne) ne correspond JAMAIS à l'URL
+ * déclarée chez le provider (https publique) → `redirect_uri_mismatch`.
+ * Le callback doit être IDENTIQUE entre /authorize et /callback : toujours
+ * passer par ici des deux côtés.
+ */
+export function oauthCallbackUrl(requestOrigin: string): string {
+  const configured = process.env.OAUTH_PUBLIC_ORIGIN?.trim().replace(
+    /\/+$/,
+    '',
+  );
+  return `${configured || requestOrigin}/api/external-accounts/callback`;
+}
+
 /** Propriétaire d'un état OAuth (sans le consommer — pour la redirection). */
 export function oauthStateOwner(state: string): string | undefined {
   return oauthStatePeek(state)?.id;
@@ -1076,10 +1092,9 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
   app.get('/external-accounts/:id/authorize', (c) => {
     const id = c.req.param('id');
     try {
-      const origin = new URL(c.req.url).origin;
       const { url } = scoped(c).authorizeUrl(
         id,
-        `${origin}/api/external-accounts/callback`,
+        oauthCallbackUrl(new URL(c.req.url).origin),
         c.get('userId'),
       );
       return c.json({ ok: true, url });
@@ -1096,8 +1111,7 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
   // qui redirige ici en GET. Échange du code puis retour 302 vers l'app
   // (rechargement complet → état frais, pas de popup ni de postMessage).
   app.get('/external-accounts/callback', async (c) => {
-    const origin = new URL(c.req.url).origin;
-    const redirectUri = `${origin}/api/external-accounts/callback`;
+    const redirectUri = oauthCallbackUrl(new URL(c.req.url).origin);
     const state = c.req.query('state') ?? '';
     const code = c.req.query('code') ?? '';
     // Liaison anti-CSRF : l'état doit avoir été créé par ce même compte.

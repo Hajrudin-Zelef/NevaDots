@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ExternalAccounts,
+  oauthCallbackUrl,
   oauthStatePeek,
 } from '../src/server/external-accounts.js';
 import { externalAccountTools } from '../src/server/external-tools.js';
@@ -212,6 +213,23 @@ describe('OAuth managé (Dots-V4)', () => {
       expect.objectContaining({ id: 'gmail', userId: 'alice' }),
     );
     expect(oauthStatePeek('état-inconnu')).toBeUndefined();
+  });
+
+  it('callback figé sur OAUTH_PUBLIC_ORIGIN (proxy)', () => {
+    const previous = process.env.OAUTH_PUBLIC_ORIGIN;
+    try {
+      process.env.OAUTH_PUBLIC_ORIGIN = 'https://nevadots.neva-ci.pro/';
+      expect(oauthCallbackUrl('http://127.0.0.1:4310')).toBe(
+        'https://nevadots.neva-ci.pro/api/external-accounts/callback',
+      );
+    } finally {
+      if (previous === undefined) delete process.env.OAUTH_PUBLIC_ORIGIN;
+      else process.env.OAUTH_PUBLIC_ORIGIN = previous;
+    }
+    // Sans config : repli sur l'origine de la requête (accès direct/dev).
+    expect(oauthCallbackUrl('http://127.0.0.1:4310')).toBe(
+      'http://127.0.0.1:4310/api/external-accounts/callback',
+    );
   });
 
   it('panne transitoire du provider : erreur franche, compte non marqué', async () => {
