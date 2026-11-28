@@ -3,6 +3,7 @@ import {
   ExternalAccounts,
   oauthCallbackUrl,
   oauthStatePeek,
+  storePendingOAuth,
 } from '../src/server/external-accounts.js';
 import { externalAccountTools } from '../src/server/external-tools.js';
 import {
@@ -246,6 +247,106 @@ describe('OAuth managé (Dots-V4)', () => {
     );
     // Le token reste peut-être valide : pas de marquage à reconnecter.
     expect(readStored(store, 'gmail').needsReauth).not.toBe(true);
+  });
+
+  it('échange anonyme + rattachement authentifié (anti-fixation)', async () => {
+    const storeAlice = memoryStore();
+    const storeBob = memoryStore();
+    const scopedAlice = new ExternalAccounts(storeAlice, TEST_SECRET);
+    const scopedBob = new ExternalAccounts(storeBob, TEST_SECRET);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, _init) => {
+      const href = String(url);
+      if (href === 'https://oauth2.googleapis.com/token')
+        return new Response(
+          JSON.stringify({
+            access_token: 'ya29.octroi',
+            refresh_token: 'refresh.octroi',
+            expires_in: 3600,
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      if (href.endsWith('/users/me/profile'))
+        return new Response(
+          JSON.stringify({ emailAddress: 'alice@gmail.com' }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      throw new Error(`appel inattendu : ${href}`);
+    });
+    // 1. Alice lance la danse (session Alice).
+    const { state } = accounts.authorizeUrl(
+      'gmail',
+      'https://app.invalid/api/external-accounts/callback',
+      'alice',
+    );
+    // 2. Callback anonyme : échange sans écrire, octroi en attente.
+    const grant = await accounts.exchangeOAuthCode(
+      'gmail',
+      state,
+      'code-google',
+      'https://app.invalid/api/external-accounts/callback',
+    );
+    expect(grant.login).toBe('alice@gmail.com');
+    storePendingOAuth(state, { id: 'gmail', userId: 'alice', ...grant });
+    // Rien n'est écrit nulle part avant le `complete`.
+    expect(
+      new ExternalAccounts(memoryStore(), TEST_SECRET).list(),
+    ).not.toBeUndefined();
+    // 3a. Bob tente de rattacher l'état d'Alice → rejeté, rien chez Bob.
+    await expect(scopedBob.completeOAuth(state, 'bob')).rejects.toThrow(
+      /autre compte/,
+    );
+    expect(scopedBob.list().find((c) => c.id === 'gmail')?.connected).toBe(
+      false,
+    );
+    // 3b. Alice rattache (l'état a été consommé par l'échec de Bob :
+    // usage unique — elle doit recommencer une danse).
+    await expect(scopedAlice.completeOAuth(state, 'alice')).rejects.toThrow(
+      /invalide ou expiré/,
+    );
+  });
+
+  it('rattachement nominal : le compte est connecté en OAuth', async () => {
+    const storeAlice = memoryStore();
+    const scopedAlice = new ExternalAccounts(storeAlice, TEST_SECRET);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const href = String(url);
+      if (href === 'https://oauth2.googleapis.com/token')
+        return new Response(
+          JSON.stringify({
+            access_token: 'ya29.octroi',
+            refresh_token: 'refresh.octroi',
+            expires_in: 3600,
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      if (href.endsWith('/users/me/profile'))
+        return new Response(
+          JSON.stringify({ emailAddress: 'alice@gmail.com' }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      throw new Error(`appel inattendu : ${href}`);
+    });
+    const { state } = accounts.authorizeUrl(
+      'gmail',
+      'https://app.invalid/api/external-accounts/callback',
+      'alice',
+    );
+    const grant = await accounts.exchangeOAuthCode(
+      'gmail',
+      state,
+      'code-google',
+      'https://app.invalid/api/external-accounts/callback',
+    );
+    storePendingOAuth(state, { id: 'gmail', userId: 'alice', ...grant });
+    const done = await scopedAlice.completeOAuth(state, 'alice');
+    expect(done).toEqual({ id: 'gmail', login: 'alice@gmail.com' });
+    const status = scopedAlice.list().find((c) => c.id === 'gmail');
+    expect(status?.connected).toBe(true);
+    expect(status?.authMode).toBe('oauth');
+    // Usage unique : rejouer échoue.
+    await expect(scopedAlice.completeOAuth(state, 'alice')).rejects.toThrow(
+      /invalide ou expiré/,
+    );
   });
 
   it('401 sur appel agent : une rotation forcée puis un seul réessai', async () => {

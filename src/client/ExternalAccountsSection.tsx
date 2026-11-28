@@ -261,18 +261,34 @@ export function ExternalAccountsSection() {
   };
   useEffect(() => {
     // Retour d'une danse OAuth (redirection 302 du callback serveur).
+    // `oauth_pending` = octroi échangé en attente : le rattachement se fait
+    // ici, authentifié (session présente, même origine).
     const params = new URLSearchParams(window.location.search);
-    const ok = params.get('oauth_ok');
+    const pending = params.get('oauth_pending');
     const failed = params.get('oauth_error');
-    if (ok || failed) {
-      if (ok && ok !== '1') {
-        // Message de succès discret : la carte passe en « Connecté ».
-      } else if (failed) {
-        setError(
-          failed === '1'
-            ? 'Autorisation OAuth refusée ou expirée.'
-            : `Reconnexion « ${failed} » impossible : réessayez.`,
-        );
+    if (pending) {
+      window.history.replaceState(null, '', window.location.pathname);
+      void api<{ ok: boolean; id: string; login: string }>(
+        '/external-accounts/complete',
+        'POST',
+        { state: pending },
+      )
+        .then(() => {
+          load();
+        })
+        .catch((cause) => {
+          setLoaded(true);
+          setError(
+            cause instanceof Error ? cause.message : 'Rattachement impossible.',
+          );
+        });
+      return;
+    }
+    if (failed) {
+      if (failed !== '1') {
+        setError(`Reconnexion « ${failed} » impossible : réessayez.`);
+      } else {
+        setError('Autorisation OAuth refusée ou expirée.');
       }
       window.history.replaceState(null, '', window.location.pathname);
     }

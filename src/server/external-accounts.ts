@@ -566,6 +566,46 @@ const oauthStates = new Map<
 >();
 /** Cap anti-DoS : au-delà, les plus anciens sont balayés à l'insertion. */
 const OAUTH_STATES_MAX = 1000;
+/** Octrois échangés en attente de rattachement authentifié (`complete`). */
+const oauthPending = new Map<
+  string,
+  {
+    id: string;
+    userId: string;
+    fieldsCipher: string;
+    refreshCipher?: string;
+    expiresAt?: number;
+    login: string;
+    createdAt: number;
+  }
+>();
+/** Cap anti-DoS du pending (même politique que les états). */
+const OAUTH_PENDING_MAX = 1000;
+/** Stocke un octroi en attente (chiffré, usage unique, 10 min). */
+export function storePendingOAuth(
+  state: string,
+  grant: {
+    id: string;
+    userId: string;
+    fieldsCipher: string;
+    refreshCipher?: string;
+    expiresAt?: number;
+    login: string;
+  },
+): void {
+  oauthPending.set(state, { ...grant, createdAt: Date.now() });
+  if (oauthPending.size > OAUTH_PENDING_MAX) {
+    const entries = [...oauthPending.entries()].sort(
+      (a, b) => a[1].createdAt - b[1].createdAt,
+    );
+    for (const [key] of entries.slice(0, oauthPending.size - OAUTH_PENDING_MAX))
+      if (key !== state) oauthPending.delete(key);
+  }
+}
+/** Couture de test : taille du pending. */
+export function oauthPendingSize(): number {
+  return oauthPending.size;
+}
 
 /** Single-flight de refresh partagé (les instances sont recréées par requête). */
 const oauthRefreshInflight = new Map<string, Promise<boolean>>();
@@ -793,13 +833,23 @@ export class ExternalAccounts {
     return { url: `${oauth.authorizeUrl}?${params}`, state };
   }
 
-  /** Échange le code d'autorisation (callback) contre des tokens stockés. */
-  async handleCallback(
+  /**
+   * Échange le code d'autorisation SANS écrire (le callback GET est
+   * anonyme : pas de session `Strict` sur une navigation cross-site, pas de
+   * portée compte). Rend l'octroi chiffré ; l'écriture se fait dans
+   * `completeOAuth`, authentifié, après vérification du propriétaire.
+   */
+  async exchangeOAuthCode(
     id: string,
     state: string,
     code: string,
     redirectUri: string,
-  ): Promise<string> {
+  ): Promise<{
+    fieldsCipher: string;
+    refreshCipher?: string;
+    expiresAt?: number;
+    login: string;
+  }> {
     const pending = oauthStates.get(state);
     oauthStates.delete(state);
     if (!pending || pending.id !== id)
@@ -818,7 +868,6 @@ export class ExternalAccounts {
       access_token?: unknown;
       refresh_token?: unknown;
       expires_in?: unknown;
-      error?: unknown;
       error_description?: unknown;
     };
     try {
@@ -850,7 +899,6 @@ export class ExternalAccounts {
         throw cause;
       throw new Error('Échange du code impossible (réseau).', { cause });
     }
-    const previous = this.read(id);
     const cleaned = { token: String(data.access_token) };
     let login: string;
     try {
@@ -859,23 +907,44 @@ export class ExternalAccounts {
       if (cause instanceof Error) throw cause;
       throw new Error('Validation impossible.', { cause });
     }
-    this.write(id, {
+    return {
       fieldsCipher: encryptSecret(JSON.stringify(cleaned), this.secret),
-      login,
       refreshCipher:
         typeof data.refresh_token === 'string' && data.refresh_token
           ? encryptSecret(String(data.refresh_token), this.secret)
-          : previous.refreshCipher,
+          : undefined,
       expiresAt:
         typeof data.expires_in === 'number' && Number.isFinite(data.expires_in)
           ? Date.now() + Math.max(60, data.expires_in) * 1000
-          : // Provider silencieux : défaut 1 h pour ne pas rafraîchir à
-            // chaque appel (le 401 reste le filet de sécurité).
-            Date.now() + 3600_000,
+          : Date.now() + 3600_000,
+      login,
+    };
+  }
+
+  /**
+   * Rattache un octroi en attente au compte APPELANT (authentifié).
+   * Vérifie que l'état a été créé par ce même compte : un état piégé
+   * (fixation inter-comptes) est rejeté ici, jamais attaché ailleurs.
+   */
+  async completeOAuth(
+    state: string,
+    userId: string,
+  ): Promise<{ id: string; login: string }> {
+    const pending = oauthPending.get(state);
+    oauthPending.delete(state);
+    if (!pending || Date.now() - pending.createdAt > 10 * 60_000)
+      throw new Error('État OAuth invalide ou expiré. Recommencez.');
+    if (pending.userId !== userId)
+      throw new Error('Cet état OAuth appartient à un autre compte.');
+    this.write(pending.id, {
+      fieldsCipher: pending.fieldsCipher,
+      login: pending.login,
+      refreshCipher: pending.refreshCipher,
+      expiresAt: pending.expiresAt,
       authMode: 'oauth',
       needsReauth: false,
     });
-    return login;
+    return { id: pending.id, login: pending.login };
   }
 
   /**
@@ -1108,28 +1177,56 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
     }
   });
   // OAuth managé (bouton Connecter) : navigation complète vers le provider,
-  // qui redirige ici en GET. Échange du code puis retour 302 vers l'app
-  // (rechargement complet → état frais, pas de popup ni de postMessage).
+  // qui redirige ici en GET. Le callback est ANONYME par construction
+  // (navigation cross-site : garde sec-fetch exemptée dans app.ts, cookie
+  // `Strict` absent) : on échange le code SANS écrire, on stocke l'octroi
+  // chiffré en attente, et le rattachement se fait dans `complete`,
+  // authentifié, après vérification du propriétaire (anti-fixation).
   app.get('/external-accounts/callback', async (c) => {
     const redirectUri = oauthCallbackUrl(new URL(c.req.url).origin);
     const state = c.req.query('state') ?? '';
     const code = c.req.query('code') ?? '';
-    // Liaison anti-CSRF : l'état doit avoir été créé par ce même compte.
     const peeked = oauthStatePeek(state);
-    if (!peeked || !code || peeked.userId !== c.get('userId'))
-      return c.redirect('/?oauth_error=1');
-    const id = peeked.id;
+    if (!peeked || !code) return c.redirect('/?oauth_error=1');
     try {
-      const login = await scoped(c).handleCallback(
-        id,
+      const grant = await accounts.exchangeOAuthCode(
+        peeked.id,
         state,
         code,
         redirectUri,
       );
-      void login;
-      return c.redirect(`/?oauth_ok=${encodeURIComponent(id)}`);
+      storePendingOAuth(state, {
+        id: peeked.id,
+        userId: peeked.userId,
+        ...grant,
+      });
+      return c.redirect(`/?oauth_pending=${encodeURIComponent(state)}`);
     } catch {
-      return c.redirect(`/?oauth_error=${encodeURIComponent(id)}`);
+      return c.redirect(`/?oauth_error=${encodeURIComponent(peeked.id)}`);
+    }
+  });
+  // Rattachement authentifié d'un octroi en attente (même origine : session
+  // présente, gardes intactes). Vérifie que l'état appartient au compte.
+  app.post('/external-accounts/complete', async (c) => {
+    const parsed = z
+      .object({ state: z.string().trim().min(1).max(200) })
+      .strict()
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Requête invalide.' }, 400);
+    try {
+      const { id, login } = await scoped(c).completeOAuth(
+        parsed.data.state,
+        c.get('userId'),
+      );
+      return c.json({ ok: true, id, login });
+    } catch (cause) {
+      return c.json(
+        {
+          error:
+            cause instanceof Error ? cause.message : 'Connexion impossible.',
+        },
+        400,
+      );
     }
   });
   return app;

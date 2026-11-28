@@ -326,7 +326,16 @@ export function createApp({
       );
       return c.json({ error: 'Cross-origin requests are not allowed.' }, 403);
     }
-    if (c.req.header('sec-fetch-site') === 'cross-site')
+    if (
+      c.req.header('sec-fetch-site') === 'cross-site' &&
+      // Le callback OAuth arrive en navigation cross-site (IdP → nous) :
+      // légitime par construction, l'échange est sans session et le
+      // rattachement se fait dans `complete`, authentifié (anti-fixation).
+      !(
+        c.req.method === 'GET' &&
+        c.req.path === '/api/external-accounts/callback'
+      )
+    )
       return c.json({ error: 'Cross-site requests are not allowed.' }, 403);
     // Phase B : seule la session compte. Le cookie nevadots-session est
     // vérifié côté serveur (révocable). Les routes /api/auth/* vérifient
@@ -338,7 +347,13 @@ export function createApp({
       c.req.path === '/api/auth/logout' ||
       c.req.path === '/api/auth/reset' ||
       c.req.path === '/api/auth/bootstrap';
-    if (!isAuthRoute) {
+    // Le callback OAuth est anonyme (pas de cookie Strict en cross-site) :
+    // il n'échange que le code et stocke l'octroi en attente, jamais rattaché
+    // sans le `complete` authentifié du propriétaire.
+    const isOAuthCallback =
+      c.req.method === 'GET' &&
+      c.req.path === '/api/external-accounts/callback';
+    if (!isAuthRoute && !isOAuthCallback) {
       const raw = getCookie(c, 'nevadots-session');
       const session = raw && auth ? auth.getSession(raw) : undefined;
       if (!session) return c.json({ error: 'Authentication required.' }, 401);
