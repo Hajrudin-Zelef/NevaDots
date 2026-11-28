@@ -208,7 +208,7 @@ describe('ADMIN_MASTER_PASSWORD', () => {
 });
 
 describe('POST /api/auth/login + /api/auth/logout', () => {
-  it('login OK → 200 + session cookie HttpOnly/SameSite=Strict/Path=/', async () => {
+  it('login OK → 200 + session cookie HttpOnly/SameSite=Lax/Path=/', async () => {
     const { app, auth } = fixture();
     await auth.createUser('marie', 'a-strong-password', 'user');
     const res = await app.request(
@@ -221,7 +221,7 @@ describe('POST /api/auth/login + /api/auth/logout', () => {
     expect(JSON.stringify(body)).not.toContain('passwordHash');
     const cookie = sessionCookie(res);
     expect(cookie).toMatch(/HttpOnly/);
-    expect(cookie).toMatch(/SameSite=Strict/);
+    expect(cookie).toMatch(/SameSite=Lax/);
     expect(cookie).toMatch(/Path=\//);
     expect(cookie).not.toMatch(/Secure/);
   });

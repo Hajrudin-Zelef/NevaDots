@@ -399,7 +399,7 @@ describe('HttpOnly cookie auth', () => {
     const pair = setCookie.split(';')[0];
     return pair.startsWith('nevadots-session=') ? pair : null;
   };
-  it('sets an HttpOnly SameSite=Strict cookie on correct login', async () => {
+  it('sets an HttpOnly SameSite=Lax cookie on correct login', async () => {
     const { app, auth } = fixture();
     await auth.createUser('marie', 'a-strong-password', 'user');
     const res = await app.request(
@@ -410,7 +410,7 @@ describe('HttpOnly cookie auth', () => {
     const setCookie = res.headers.get('set-cookie') ?? '';
     expect(setCookie).toContain('nevadots-session=');
     expect(setCookie).toContain('HttpOnly');
-    expect(setCookie).toContain('SameSite=Strict');
+    expect(setCookie).toContain('SameSite=Lax');
     expect(setCookie).toContain('Path=/');
     expect(setCookie).not.toContain('Secure'); // http en test
   });

@@ -40,10 +40,14 @@ export interface AppOptions {
 }
 /** Cookie de session comptes (Phase B : seule auth) : il porte un id
  *  aléatoire, pas un secret — la session vit côté serveur (révocable).
- *  HttpOnly + SameSite=Strict + Secure si https. */
+ *  HttpOnly + SameSite=Lax + Secure si https. Lax (et non Strict) : le
+ *  retour d'une danse OAuth (navigation top-level cross-site IdP → nous)
+ *  doit emporter le cookie, sinon l'utilisateur revient « déconnecté ».
+ *  Le CSRF reste couvert par les gardes Origin + Sec-Fetch-Site sur les
+ *  routes à effet (le callback OAuth GET, anonyme, n'attache rien seul). */
 function sessionCookie(c: Context, value: string, maxAge?: number): string {
   return (
-    `nevadots-session=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict` +
+    `nevadots-session=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax` +
     (isSecureRequest(c) ? '; Secure' : '') +
     (maxAge !== undefined ? `; Max-Age=${maxAge}` : '')
   );
