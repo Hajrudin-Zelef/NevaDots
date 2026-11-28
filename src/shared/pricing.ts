@@ -4,6 +4,29 @@
 export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
   // Passerelle Cetas (tarif communiqué par l'utilisateur, 2026-11-28).
   'opencode-deepseek-v4.1': [0.036, 0.149],
+  // Alias Cetas → prix OpenRouter équivalents (relevé API 2026-11-28).
+  // Hypothèse : `deepseek-flash` / `deepseek-v4-flash` = DeepSeek V4 Flash
+  // (deepseek/deepseek-v4-flash). Si Cetas sert en fait du v4.1 derrière ces
+  // alias, passer à [0.051, 0.567].
+  'deepseek-flash': [0.09, 0.18],
+  'deepseek-v4-flash': [0.09, 0.18],
+  'deepseek-v4.1-flash': [0.051, 0.567],
+  'gemini-3.6-flash': [0.75, 3.75],
+  'gemini-2.5-flash': [0.3, 2.5],
+  'gpt-oss-120b': [0.05, 0.25],
+  'mimo-v2.6-flash': [0.14, 0.28],
+  'nvidia/nemotron-3-ultra-550b-a55b': [0.5, 2.2],
+  // Routes gratuites : coût 0 avéré (jamais null → le quota les voit).
+  'nvidia/nemotron-3.5-lightning:free': [0, 0],
+  'nvidia/nemotron-3-ultra-550b-a55b:free': [0, 0],
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free': [0, 0],
+  'nvidia/nemotron-3.5-super-vl:free': [0, 0],
+  'inclusionai/ling-3.2-flash:free': [0, 0],
+  'baidu/ernie-5.5-flash-preview:free': [0, 0],
+  'particle-ai/particle-1:free': [0, 0],
+  'cohere/north-mini-code:free': [0, 0],
+  'openrouter/free': [0, 0],
+  'dots-studio/dots-3-note-preview:free': [0, 0],
   'deepseek/deepseek-chat-v3-0324': [0.27, 1.1],
   // Aliases bruts exposés par la passerelle LiteLLM locale.
   'deepseek-chat': [0.27, 1.1],

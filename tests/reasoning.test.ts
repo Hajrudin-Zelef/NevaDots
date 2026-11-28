@@ -226,6 +226,25 @@ it('tarifie opencode-deepseek-v4.1 (Cetas, tarif utilisateur 2026-11-28)', () =>
   ).toBeCloseTo(0.036 + 0.149, 12);
 });
 
+it('tarifie les alias Cetas sur base OpenRouter (relevé 2026-11-28)', () => {
+  expect(priceForModel('deepseek-flash')).toEqual([0.09, 0.18]);
+  expect(priceForModel('deepseek-v4.1-flash')).toEqual([0.051, 0.567]);
+  expect(priceForModel('gemini-3.6-flash')).toEqual([0.75, 3.75]);
+  expect(priceForModel('gemini-2.5-flash')).toEqual([0.3, 2.5]);
+  expect(priceForModel('gpt-oss-120b')).toEqual([0.05, 0.25]);
+  expect(priceForModel('mimo-v2.6-flash')).toEqual([0.14, 0.28]);
+  expect(priceForModel('nvidia/nemotron-3-ultra-550b-a55b')).toEqual([
+    0.5, 2.2,
+  ]);
+  // Routes gratuites : coût 0 avéré, jamais null (le quota les voit).
+  expect(estimateCostUsd('nvidia/nemotron-3.5-lightning:free', 1000, 500)).toBe(
+    0,
+  );
+  // Routeurs à prix variable : inconnu assumé (jamais 0).
+  expect(priceForModel('openrouter/auto')).toBeUndefined();
+  expect(priceForModel('auto')).toBeUndefined();
+});
+
 it('finalizes stats on [DONE] even when the connection stays open', async () => {
   // Some proxies never close the SSE connection after [DONE] (and the SDK
   // stops reading there), so onEnd must fire on [DONE], not on EOF.
