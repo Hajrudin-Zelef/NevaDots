@@ -95,6 +95,22 @@ async function readResult(response: Response): Promise<string> {
   return truncated ? `${text}\n…[truncated]` : text;
 }
 
+/**
+ * Détecte un quota dépassé dans le corps d'erreur amont (lu puis jeté :
+ * jamais transmis au modèle). Couvre les formulations GitHub, Google,
+ * Microsoft, Dropbox (« rate limit », « quota », « too many requests »).
+ */
+async function isRateLimited(response: Response): Promise<boolean> {
+  try {
+    const text = await response.clone().text();
+    return /rate.?limit|quota|too many requests|exceeded/i.test(
+      text.slice(0, 2000),
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function externalAccountTools(
   accounts: ExternalAccounts,
   check: () => void,
@@ -210,12 +226,30 @@ export function externalAccountTools(
             }
             response = await callOnce(values);
           }
-          if (response.status === 401 || response.status === 403)
+          if (response.status === 401 || response.status === 403) {
+            // Distingue quota et identifiants côté serveur (le corps n'est
+            // jamais transmis au modèle : seul le diagnostic générique
+            // remonte).
+            const limited = await isRateLimited(response).catch(() => false);
+            // Libère la connexion dans tous les cas (corps jeté, jamais
+            // transmis au modèle).
+            await readResult(response).catch(() => null);
+            if (limited)
+              throw new Error(
+                `Service "${service}" rate limit reached (HTTP ${response.status}). Wait for the quota to reset and prefer paginated list endpoints over search.`,
+              );
             throw new Error(
               `Service "${service}" rejected the stored credentials (HTTP ${response.status}). Reconnectez le compte : le token est expiré ou révoqué.`,
             );
+          }
         }
-        if (!response.ok)
+        if (!response.ok) {
+          if (response.status === 429) {
+            await readResult(response).catch(() => null);
+            throw new Error(
+              `Service "${service}" rate limit reached (HTTP 429). Wait for the quota to reset and prefer paginated list endpoints over search.`,
+            );
+          }
           // Statut seul : le corps d'erreur amont n'est jamais transmis au
           // modèle (peut contenir des détails internes ou des échos de
           // credentials). Lire et jeter le corps pour libérer la connexion.
@@ -227,6 +261,7 @@ export function externalAccountTools(
                 .catch(() => null),
             },
           );
+        }
         return readResult(response);
       },
     }),

@@ -293,4 +293,49 @@ describe('external_service_call', () => {
     ).rejects.toThrow('aborted');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('distingue quota dépassé et identifiants révoqués (403 GitHub)', async () => {
+    seed(store, 'github', { token: 'ghp_test' });
+    // Corps type GitHub : message de quota, jamais révoqué ici.
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          message: 'API rate limit exceeded for user ID 123.',
+          documentation_url:
+            'https://docs.github.com/rest/overview/rate-limits',
+        }),
+        { status: 403, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    let message = '';
+    try {
+      await tool()({ service: 'github', method: 'GET', path: '/search/x' });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain('rate limit reached');
+    expect(message).toContain('paginated');
+    expect(message).not.toContain('rate limit exceeded for user');
+    expect(message).not.toContain('123');
+  });
+
+  it('signale le quota sur 429 sans exposer le corps', async () => {
+    seed(store, 'github', { token: 'ghp_test' });
+    fetchMock.mockResolvedValueOnce(
+      new Response('slow down, quota exhausted', { status: 429 }),
+    );
+    await expect(
+      tool()({ service: 'github', method: 'GET', path: '/x' }),
+    ).rejects.toThrow(/rate limit reached \(HTTP 429\)/);
+  });
+
+  it('403 sans mention de quota reste une erreur d’identifiants', async () => {
+    seed(store, 'github', { token: 'ghp_test' });
+    fetchMock.mockResolvedValueOnce(
+      new Response('Bad credentials', { status: 401 }),
+    );
+    await expect(
+      tool()({ service: 'github', method: 'GET', path: '/x' }),
+    ).rejects.toThrow(/rejected the stored credentials/);
+  });
 });
