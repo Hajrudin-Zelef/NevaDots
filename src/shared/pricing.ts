@@ -4,13 +4,14 @@
 export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
   // Passerelle Cetas (tarif communiqué par l'utilisateur, 2026-11-28).
   'opencode-deepseek-v4.1': [0.036, 0.149],
-  // Alias Cetas → prix OpenRouter équivalents (relevé API 2026-11-28).
-  // Hypothèse : `deepseek-flash` / `deepseek-v4-flash` = DeepSeek V4 Flash
-  // (deepseek/deepseek-v4-flash). Si Cetas sert en fait du v4.1 derrière ces
-  // alias, passer à [0.051, 0.567].
-  'deepseek-flash': [0.09, 0.18],
+  // Modèles servis via opencode.ai (zen/go) : prix du catalogue officiel Go
+  // (relevé 2026-11-28, https://opencode.ai/inference/go/v1/models).
+  // `deepseek-flash` = famille deepseek-flash du catalogue (= v4.1-flash).
+  'deepseek-flash': [0.15, 0.6],
+  'deepseek-v4.1-flash': [0.15, 0.6],
+  // `deepseek-v4-flash` absent du catalogue Go : repli OpenRouter
+  // (deepseek/deepseek-v4-flash).
   'deepseek-v4-flash': [0.09, 0.18],
-  'deepseek-v4.1-flash': [0.051, 0.567],
   'gemini-3.6-flash': [0.75, 3.75],
   'gemini-2.5-flash': [0.3, 2.5],
   'gpt-oss-120b': [0.05, 0.25],
@@ -96,9 +97,29 @@ export function priceForModel(modelId: string): [number, number] | undefined {
   return undefined;
 }
 
+/** Prix exacts de lecture cache ($/1M, catalogue Go) quand le ratio
+ *  générique serait faux. Sans entrée : repli sur le facteur ci-dessous. */
+const CACHE_READ_USD_PER_M: Record<string, number> = {
+  // Famille deepseek-flash : 0,003 $/1M (et non 0,26× du ratio historique).
+  'deepseek-flash': 0.003,
+  'deepseek-v4.1-flash': 0.003,
+  'deepseek-v4-flash': 0.003,
+  'mimo-v2.6-flash': 0.0028,
+};
+
+function cacheReadPriceForModel(modelId: string): number | undefined {
+  const id = modelId.toLowerCase();
+  if (CACHE_READ_USD_PER_M[id] !== undefined) return CACHE_READ_USD_PER_M[id];
+  for (const [key, price] of Object.entries(CACHE_READ_USD_PER_M)) {
+    if (id.endsWith(key)) return price;
+  }
+  return undefined;
+}
+
 /** Les tokens relus depuis le cache préfixe du provider sont massivement
  * moins chers. Facteur par défaut 0.1× (OpenAI/Anthropic) ; DeepSeek
- * facture le hit 0,07 $/1M contre 0,27 $ en miss, soit ≈ 0,26× (F6). */
+ * facture le hit 0,07 $/1M contre 0,27 $ en miss, soit ≈ 0,26× (F6).
+ * Les modèles du catalogue Go utilisent leur prix cache exact (ci-dessus). */
 export const CACHE_HIT_FACTOR = 0.1;
 const CACHE_HIT_FACTOR_DEEPSEEK = 0.07 / 0.27;
 
@@ -118,9 +139,12 @@ export function estimateCostUsd(
   const price = priceForModel(modelId);
   if (!price) return null;
   const cached = Math.max(0, Math.min(cachedTokens ?? 0, promptTokens));
+  const cachePerM =
+    cacheReadPriceForModel(modelId) ??
+    price[0] * cacheHitFactorForModel(modelId);
   return (
-    ((promptTokens - cached + cached * cacheHitFactorForModel(modelId)) *
-      price[0] +
+    ((promptTokens - cached) * price[0] +
+      cached * cachePerM +
       completionTokens * price[1]) /
     1_000_000
   );

@@ -226,9 +226,9 @@ it('tarifie opencode-deepseek-v4.1 (Cetas, tarif utilisateur 2026-11-28)', () =>
   ).toBeCloseTo(0.036 + 0.149, 12);
 });
 
-it('tarifie les alias Cetas sur base OpenRouter (relevé 2026-11-28)', () => {
-  expect(priceForModel('deepseek-flash')).toEqual([0.09, 0.18]);
-  expect(priceForModel('deepseek-v4.1-flash')).toEqual([0.051, 0.567]);
+it('tarifie les alias opencode sur base catalogue Go (relevé 2026-11-28)', () => {
+  expect(priceForModel('deepseek-flash')).toEqual([0.15, 0.6]);
+  expect(priceForModel('deepseek-v4.1-flash')).toEqual([0.15, 0.6]);
   expect(priceForModel('gemini-3.6-flash')).toEqual([0.75, 3.75]);
   expect(priceForModel('gemini-2.5-flash')).toEqual([0.3, 2.5]);
   expect(priceForModel('gpt-oss-120b')).toEqual([0.05, 0.25]);
@@ -236,6 +236,10 @@ it('tarifie les alias Cetas sur base OpenRouter (relevé 2026-11-28)', () => {
   expect(priceForModel('nvidia/nemotron-3-ultra-550b-a55b')).toEqual([
     0.5, 2.2,
   ]);
+  // Cache au prix exact du catalogue (0,003 $/1M), pas au ratio historique.
+  expect(
+    estimateCostUsd('deepseek-v4.1-flash', 1_000_000, 0, 500_000),
+  ).toBeCloseTo((500_000 * 0.15 + 500_000 * 0.003) / 1_000_000, 12);
   // Routes gratuites : coût 0 avéré, jamais null (le quota les voit).
   expect(estimateCostUsd('nvidia/nemotron-3.5-lightning:free', 1000, 500)).toBe(
     0,
