@@ -935,7 +935,9 @@ export class DotAgent extends AbstractAgent {
           new Error(
             status === 503
               ? 'Le modèle local charge encore (changement de modèle ou redémarrage en cours ?). Attends une minute puis réessaie.'
-              : 'Le modèle local ne répond pas (éteint ou en redémarrage ?). Vérifie llama-server puis réessaie.',
+              : status === 404
+                ? 'Modèle inconnu du serveur local : vérifiez l’alias branché et le modèle du Dot.'
+                : 'Le modèle local ne répond pas (éteint ou en redémarrage ?). Vérifie llama-server puis réessaie.',
           );
         /** Marque les erreurs déjà diagnostiquées (évite que le catch
          *  ci-dessous ne les réinterprète comme des pannes réseau). */
@@ -1017,11 +1019,24 @@ export class DotAgent extends AbstractAgent {
               }
               if (isLoopbackTarget() && response.status === 503)
                 throw markLocalDown(localDownError(503));
+              if (isLoopbackTarget() && response.status === 404)
+                throw markLocalDown(localDownError(404));
               throw new Error(await failureText(response));
             }
             if (isModelCall && response.ok && ttftTimeoutMs > 0) {
               const fallback = fallbackTarget();
-              if (fallback && !sameChatTarget(fallback, effectiveTarget)) {
+              // Jamais de bascule pour un backend local : un pré-remplissage
+              // lent est normal sur CPU (gros prompt système + outils), et
+              // le modèle de repli (souvent cloud) n'existe pas forcément
+              // sur le serveur local → 404 garanti (constaté : fallback vers
+              // un modèle cloud sur llama.cpp = « Model not in the catalog »).
+              // On laisse le tour suivre son cours (timeout de tour en garde).
+              const allowFallback = !isLoopbackTarget();
+              if (
+                fallback &&
+                !sameChatTarget(fallback, effectiveTarget) &&
+                allowFallback
+              ) {
                 const first = await readFirstChunk(response, ttftTimeoutMs);
                 if (first.kind === 'timeout') {
                   console.warn(
