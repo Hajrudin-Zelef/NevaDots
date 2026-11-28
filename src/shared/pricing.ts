@@ -4,6 +4,8 @@
 export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
   // Passerelle Cetas (tarif communiqué par l'utilisateur, 2026-11-28).
   'opencode-deepseek-v4.1': [0.036, 0.149],
+  // Local (llama.cpp via LiteLLM `local-test`) : 0 avéré, jamais null.
+  'local-test': [0, 0],
   // Modèles servis via opencode.ai (zen/go) : prix du catalogue officiel Go
   // (relevé 2026-11-28, https://opencode.ai/inference/go/v1/models).
   // `deepseek-flash` = famille deepseek-flash du catalogue (= v4.1-flash).
