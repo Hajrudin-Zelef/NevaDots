@@ -1275,7 +1275,23 @@ export function Chat({
     typeof lastAssistant?.content === 'string'
       ? Math.round(lastAssistant.content.length / 4)
       : 0;
-  const liveRate = elapsed > 0 ? Math.round(liveOut / elapsed) : 0;
+  // Débit de génération seul : le temps de pré-remplissage (relecture du
+  // prompt système + outils, long sur CPU local) n'est pas du tok/s.
+  // Sans ça, un tour local affiche 5 tok/s alors que le décodage est à 14.
+  const [firstTokOffset, setFirstTokOffset] = useState<number | null>(null);
+  useEffect(() => {
+    if (running) setFirstTokOffset(null);
+  }, [running]);
+  useEffect(() => {
+    if (!running || firstTokOffset !== null) return;
+    if (
+      typeof lastAssistant?.content === 'string' &&
+      lastAssistant.content.length > 0
+    )
+      setFirstTokOffset(elapsed);
+  }, [running, agent.messages, elapsed, firstTokOffset, lastAssistant]);
+  const decodeSecs = Math.max(1, elapsed - (firstTokOffset ?? 0));
+  const liveRate = liveOut > 0 ? Math.round(liveOut / decodeSecs) : 0;
   const prevRunForTokens = useRef(false);
   useEffect(() => {
     if (!prevRunForTokens.current || running) {
@@ -1708,7 +1724,11 @@ export function Chat({
         <span className="chat-token-info">
           {running && (
             <>
-              ⏱ {elapsed}s · ~{liveOut} tok · {liveRate} tok/s ·{' '}
+              ⏱ {elapsed}s
+              {firstTokOffset != null && firstTokOffset > 0
+                ? ` (dont ${firstTokOffset}s de pré-remplissage)`
+                : ''}{' '}
+              · ~{liveOut} tok · {liveRate} tok/s ·{' '}
             </>
           )}
           ↑ {session.in} (input) ↓ {session.out} (output) ⇅ {session.cached} en
