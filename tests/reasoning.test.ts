@@ -218,6 +218,14 @@ it('tarifie sur le modèle résolu quand un routeur a servi (openrouter/auto)', 
   expect(stats.costUsd).toBeCloseTo((1000 * 0.1 + 500 * 0.5) / 1e6, 12);
 });
 
+it('tarifie opencode-deepseek-v4.1 (Cetas, tarif utilisateur 2026-11-28)', () => {
+  expect(priceForModel('opencode-deepseek-v4.1')).toEqual([0.036, 0.149]);
+  // 1M in + 1M out.
+  expect(
+    estimateCostUsd('opencode-deepseek-v4.1', 1_000_000, 1_000_000),
+  ).toBeCloseTo(0.036 + 0.149, 12);
+});
+
 it('finalizes stats on [DONE] even when the connection stays open', async () => {
   // Some proxies never close the SSE connection after [DONE] (and the SDK
   // stops reading there), so onEnd must fire on [DONE], not on EOF.

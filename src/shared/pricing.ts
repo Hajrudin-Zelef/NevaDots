@@ -2,6 +2,8 @@
 // USD per 1M tokens: [input, output]. Values are indicative — adjust as needed.
 // Unknown models render as "—" rather than a guessed number.
 export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
+  // Passerelle Cetas (tarif communiqué par l'utilisateur, 2026-11-28).
+  'opencode-deepseek-v4.1': [0.036, 0.149],
   'deepseek/deepseek-chat-v3-0324': [0.27, 1.1],
   // Aliases bruts exposés par la passerelle LiteLLM locale.
   'deepseek-chat': [0.27, 1.1],
