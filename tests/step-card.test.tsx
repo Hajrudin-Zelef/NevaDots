@@ -164,7 +164,7 @@ it('aperçu de commande affiché sur la ligne Shell', () => {
   expect(html).toContain('grep -n &quot;turn-status&quot;');
 });
 
-it('erreur : ligne rouge, 1re phrase, bouton copier', () => {
+it('erreur : ligne rouge, 1re phrase, détail au clic', () => {
   const html = renderToStaticMarkup(
     <StepCard
       live
@@ -182,7 +182,9 @@ it('erreur : ligne rouge, 1re phrase, bouton copier', () => {
   expect(html).toContain('Recherche');
   expect(html).toContain('Le service a refusé.');
   expect(html).not.toContain('Réessaie plus tard.');
-  expect(html).toContain('Copier');
+  // Le bouton Copier vit dans le détail déplié (clic), pas sur la ligne.
+  expect(html).not.toContain('Copier');
+  expect(html).toContain('tool-run-chevron');
 });
 
 it('affiche « Échec » quand le message d’erreur est vide', () => {

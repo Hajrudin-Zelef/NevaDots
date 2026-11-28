@@ -376,7 +376,7 @@ export function ChatTranscript({
   const liveBlock =
     running && liveAnchorId ? (
       liveSteps?.length ? (
-        <StepCard steps={liveSteps} live />
+        <StepCard steps={liveSteps} live dotId={dotId} />
       ) : thinkingLabel ? (
         <div className="thinking">
           <span />

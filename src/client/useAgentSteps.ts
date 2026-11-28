@@ -4,7 +4,9 @@ import type { Message, ToolCall } from '@ag-ui/core';
 import {
   computerToolResult,
   describeToolOutcome,
+  formatToolCallDetails,
   type ActivityKind,
+  type ToolCallDetails,
   type ToolVerb,
 } from '../shared/activity';
 
@@ -22,6 +24,10 @@ export interface AgentStep {
   verb?: ToolVerb;
   /** Résumé typé sûr à afficher (chemin, requête tronquée, compteur). */
   subtitle?: string;
+  /** Arguments + résultat complets (bornés, sans secrets) pour la vue dépliée. */
+  details?: ToolCallDetails | null;
+  /** Cible du bouton « Ouvrir » (fichier workspace ou page d'espace). */
+  openTarget?: StepOpenTarget;
   matchCount?: number;
   exitCode?: number;
   addedLines?: number;
@@ -78,6 +84,49 @@ function findToolCall(
   return undefined;
 }
 
+function toolResultText(
+  toolMessage: (Message & { role: 'tool' }) | undefined,
+): string | undefined {
+  const content = toolMessage?.content;
+  return typeof content === 'string' && content.trim() ? content : undefined;
+}
+
+/** Cible du bouton « Ouvrir » d'une ligne d'outil dépliée. */
+export type StepOpenTarget =
+  | { kind: 'computer-file'; path: string }
+  | { kind: 'space-page'; spaceId: string; id: string };
+
+const COMPUTER_FILE_TOOLS = new Set([
+  'computer_files_read',
+  'computer_files_write',
+  'computer_files_edit',
+  'computer_files_send',
+  'computer_preview_file',
+  'computer_files_delete',
+]);
+
+const SPACE_PAGE_TOOLS = new Set(['read_space_page', 'edit_space_page']);
+
+/** Déduit la cible « Ouvrir » des arguments typés (chemins/ids uniquement). */
+export function openTargetForStep(
+  toolName: string,
+  params: Record<string, unknown>,
+): StepOpenTarget | undefined {
+  if (COMPUTER_FILE_TOOLS.has(toolName)) {
+    const path = params.path;
+    if (typeof path === 'string' && path.trim())
+      return { kind: 'computer-file', path: path.trim() };
+    return undefined;
+  }
+  if (SPACE_PAGE_TOOLS.has(toolName)) {
+    const id = params.id;
+    const spaceId = params.spaceId;
+    if (typeof id === 'string' && id && typeof spaceId === 'string' && spaceId)
+      return { kind: 'space-page', spaceId, id };
+  }
+  return undefined;
+}
+
 /**
  * Enrichit une étape depuis le transcript (`toolCalls[]` + message
  * `role:"tool"`). Sans message de résultat, l'étape reste `running` en
@@ -119,6 +168,8 @@ export function enrichStepFromTranscript(
     kind: outcome.kind,
     verb: outcome.verb,
     subtitle: outcome.subtitle || undefined,
+    details: formatToolCallDetails(params, toolResultText(toolMessage)),
+    openTarget: openTargetForStep(call.function.name, params),
     matchCount: outcome.matchCount,
     exitCode: outcome.exitCode,
     addedLines: outcome.addedLines,
@@ -168,6 +219,8 @@ export function stepsFromTranscriptMessage(
       kind: outcome.kind,
       verb: outcome.verb,
       subtitle: outcome.subtitle || undefined,
+      details: formatToolCallDetails(params, toolResultText(toolMessage)),
+      openTarget: openTargetForStep(call.function.name, params),
       matchCount: outcome.matchCount,
       exitCode: outcome.exitCode,
       addedLines: outcome.addedLines,

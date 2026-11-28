@@ -1435,7 +1435,9 @@ export function Chat({
             // pour les tours qui ont des étapes enregistrées.
             const recorded = history.find((h) => h.messageId === message.id);
             if (recorded) {
-              return <StepCard steps={recorded.steps} live={false} />;
+              return (
+                <StepCard steps={recorded.steps} live={false} dotId={dot.id} />
+              );
             }
             // Lot 4, étape 6 : repli transcript — les outils non-computer
             // ne rendent plus `null` (rechargement, historique live
@@ -1457,7 +1459,7 @@ export function Chat({
             return (
               <>
                 {fallback.length > 0 && (
-                  <StepCard steps={fallback} live={false} />
+                  <StepCard steps={fallback} live={false} dotId={dot.id} />
                 )}
                 <CopilotChatToolCallsView
                   message={message}

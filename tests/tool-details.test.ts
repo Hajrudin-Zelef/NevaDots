@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import type { Message } from '@ag-ui/core';
+import { formatToolCallDetails } from '../src/shared/activity';
+import {
+  enrichStepFromTranscript,
+  openTargetForStep,
+  type AgentStep,
+} from '../src/client/useAgentSteps';
+
+function step(partial: Partial<AgentStep> & { id: string }): AgentStep {
+  return { label: 'Étape', status: 'done', ...partial };
+}
+
+describe('formatToolCallDetails (vue dépliée)', () => {
+  it('formate les arguments en lignes clé: valeur', () => {
+    const details = formatToolCallDetails({
+      service: 'gmail',
+      method: 'GET',
+      path: '/users/me/messages',
+    })!;
+    expect(details.args).toContain('service: gmail');
+    expect(details.args).toContain('method: GET');
+    expect(details.args).toContain('path: /users/me/messages');
+    expect(details.result).toBe('');
+  });
+
+  it('ne montre jamais les secrets, même tronqués', () => {
+    const details = formatToolCallDetails({
+      token: 'ghp_secret',
+      password: 'hunter2',
+      apiKey: 'sk-xyz',
+      service: 'github',
+    })!;
+    expect(details.args).toContain('service: github');
+    expect(details.args).not.toContain('ghp_secret');
+    expect(details.args).not.toContain('hunter2');
+    expect(details.args).not.toContain('sk-xyz');
+    expect(details.args).not.toMatch(/token|password|apiKey/);
+  });
+
+  it('tronque les longues valeurs et le résultat', () => {
+    const details = formatToolCallDetails(
+      { path: '/a/b', content: 'x'.repeat(5000) },
+      'y'.repeat(9000),
+    )!;
+    expect(details.args).toContain('…');
+    expect(details.args.length).toBeLessThan(1200);
+    expect(details.result).toContain('…');
+    expect(details.result.length).toBeLessThan(4500);
+  });
+
+  it('rend null quand il n’y a rien à montrer', () => {
+    expect(formatToolCallDetails({})).toBeNull();
+    expect(formatToolCallDetails({ token: 'x' })).toBeNull();
+  });
+});
+
+describe('openTargetForStep', () => {
+  it('fichiers workspace et pages d’espace', () => {
+    expect(
+      openTargetForStep('computer_files_read', { path: 'notes.md' }),
+    ).toEqual({ kind: 'computer-file', path: 'notes.md' });
+    expect(
+      openTargetForStep('computer_exec', { command: 'ls' }),
+    ).toBeUndefined();
+    expect(
+      openTargetForStep('read_space_page', { id: 'p1', spaceId: 's1' }),
+    ).toEqual({ kind: 'space-page', spaceId: 's1', id: 'p1' });
+    expect(
+      openTargetForStep('external_service_call', { path: '/x' }),
+    ).toBeUndefined();
+  });
+});
+
+describe('enrichissement des étapes (details + openTarget)', () => {
+  const messages = (args: unknown, result: unknown) =>
+    [
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          {
+            id: 'call-1',
+            type: 'function',
+            function: {
+              name: 'computer_files_read',
+              arguments: JSON.stringify(args),
+            },
+          },
+        ],
+      },
+      {
+        id: 't1',
+        role: 'tool',
+        toolCallId: 'call-1',
+        content: JSON.stringify(result),
+      },
+    ] as unknown as Message[];
+
+  it('joint args, résultat et cible Ouvrir', () => {
+    const enriched = enrichStepFromTranscript(
+      step({ id: 's1', toolCallId: 'call-1' }),
+      messages({ path: 'notes.md' }, { text: 'bonjour' }),
+    );
+    expect(enriched.details?.args).toContain('path: notes.md');
+    expect(enriched.details?.result).toContain('bonjour');
+    expect(enriched.openTarget).toEqual({
+      kind: 'computer-file',
+      path: 'notes.md',
+    });
+  });
+});

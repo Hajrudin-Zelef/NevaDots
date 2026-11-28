@@ -32,8 +32,77 @@ export interface ActivityEvent {
 
 const RESULT_LIMIT = 800;
 
-/** Limites des résumés typés affichés (jamais d'args bruts : certains
- *  contenus atteignent 100 000 car. et peuvent être sensibles). */
+/** Limites de la vue détaillée (tap sur une ligne) : bornée mais complète.
+ *  Les secrets ne s'affichent JAMAIS (même tronqués) ; le reste est tronqué
+ *  par valeur pour ne pas noyer le DOM. */
+const DETAILS_KEYS_MAX = 12;
+const DETAILS_VALUE_LIMIT = 800;
+const DETAILS_RESULT_LIMIT = 4000;
+
+/** Détail d'un appel pour la vue dépliée : jamais de secrets. */
+export interface ToolCallDetails {
+  args: string;
+  result: string;
+}
+
+/**
+ * Arguments + résultat formatés pour la vue dépliée d'une étape.
+ * `params` : objet déjà parsé ; `resultText` : contenu brut du message
+ * d'outil (JSON ou texte). `null` quand il n'y a rien à montrer.
+ */
+export function formatToolCallDetails(
+  params: Record<string, unknown>,
+  resultText?: string,
+): ToolCallDetails | null {
+  const lines: string[] = [];
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (lines.length >= DETAILS_KEYS_MAX) break;
+    // Secrets : jamais affichés. Contenus libres : affichés tronqués
+    // (c'est le but de la vue dépliée).
+    if (!key || UNSAFE_ARG_KEY.test(key)) continue;
+    lines.push(renderDetailValue(key, value));
+  }
+  const args = lines.join('\n');
+  const result = truncateResult(resultText);
+  if (!args && !result) return null;
+  return { args, result };
+}
+
+function renderDetailValue(key: string, value: unknown): string {
+  const short = (s: string) =>
+    s.length > DETAILS_VALUE_LIMIT
+      ? `${s.slice(0, DETAILS_VALUE_LIMIT)}… (${s.length} car.)`
+      : s;
+  if (typeof value === 'string') return `${key}: ${short(value)}`;
+  if (typeof value === 'number' || typeof value === 'boolean')
+    return `${key}: ${String(value)}`;
+  if (value === null || value === undefined) return `${key}: —`;
+  if (Array.isArray(value)) {
+    const items = value
+      .slice(0, 8)
+      .map((v) =>
+        typeof v === 'string' ? short(v) : JSON.stringify(v)?.slice(0, 120),
+      );
+    return `${key}: [${items.filter(Boolean).join(', ')}]${value.length > 8 ? ` (+${value.length - 8})` : ''}`;
+  }
+  try {
+    return `${key}: ${short(JSON.stringify(value))}`;
+  } catch {
+    return `${key}: (illisible)`;
+  }
+}
+
+function truncateResult(resultText: string | undefined): string {
+  if (!resultText) return '';
+  const text = resultText.trim();
+  if (!text) return '';
+  // Pas de JSON.parse ici : le contenu a déjà été parsé en amont
+  // (computerToolResult) et le repo exige un seul parse par résultat
+  // (gros contenus). Brut tronqué, retours conservés.
+  return text.length > DETAILS_RESULT_LIMIT
+    ? `${text.slice(0, DETAILS_RESULT_LIMIT)}… (tronqué)`
+    : text;
+}
 const SUMMARY_QUERY_LIMIT = 60;
 const SUMMARY_COMMAND_LIMIT = 80;
 const SUMMARY_PATH_LIMIT = 120;

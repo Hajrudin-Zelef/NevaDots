@@ -4968,6 +4968,109 @@ textarea::placeholder {
 .tool-run-row.error {
   background: color-mix(in srgb, var(--nd-danger) 8%, transparent);
 }
+/* Ligne dépliable : le bouton porte la mise en page de l'ancienne ligne. */
+li.tool-run-row {
+  display: block;
+  padding: 4px;
+}
+.tool-run-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.tool-run-line:hover {
+  background: color-mix(in srgb, var(--nd-text) 4%, transparent);
+}
+.tool-run-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 6px 8px 38px;
+}
+.tool-run-block-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nd-text-secondary);
+  margin-bottom: 4px;
+}
+.tool-run-code {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--nd-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--nd-text) 3%, transparent);
+  color: var(--nd-text);
+  font-family: var(--nd-font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow: auto;
+}
+.tool-run-actions {
+  display: flex;
+  gap: 8px;
+}
+.tool-run-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tool-run-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 0.5);
+}
+.tool-run-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(720px, 100%);
+  max-height: 80vh;
+  padding: 12px;
+  border: 1px solid var(--nd-border);
+  border-radius: 14px;
+  background: var(--nd-bg);
+}
+.tool-run-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tool-run-modal-title {
+  font-family: var(--nd-font-mono);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-run-modal-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tool-run-modal .tool-run-file {
+  max-height: 60vh;
+}
 .tool-run-row.error .tool-run-name,
 .tool-run-row.error .tool-run-icon {
   color: var(--nd-danger);
