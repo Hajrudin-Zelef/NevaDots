@@ -151,6 +151,31 @@ export function summarizeToolCall(
     matchCount: arrayCount(data),
     exitCode,
   };
+  // Notes de session : jamais de contenu (donnée libre), libellé seul.
+  // Placé avant le régime « Modifié » (write/note matcheraient /write/).
+  if (
+    name === 'session_brain_note' ||
+    name === 'session_brain_write' ||
+    name === 'session_brain_read'
+  ) {
+    summary.subtitle = '';
+    return summary;
+  }
+  if (name === 'read_skill_file') {
+    const id = argString(params, ['id']);
+    summary.subtitle = [id ?? '', path ?? '']
+      .map((part) => truncate(part, SUMMARY_PATH_LIMIT))
+      .filter(Boolean)
+      .join(' / ');
+    return summary;
+  }
+  if (name === 'grep_page' || name === 'computer_files_search') {
+    const pattern = argString(params, ['pattern', 'query']);
+    summary.subtitle = pattern
+      ? `« ${truncate(pattern, SUMMARY_QUERY_LIMIT)} »`
+      : '';
+    return summary;
+  }
   if (verb === 'Modifié') {
     // +N −N : lignes ajoutées (nouveau contenu) / retirées (ancien contenu
     // ou compteur du résultat) — des compteurs, jamais le contenu.
@@ -321,11 +346,207 @@ export function describeTool(
   if (action === 'read' || action === 'snapshot' || action === 'screenshot') {
     return { kind: 'web', label: 'Inspecte la page', detail: url ?? '' };
   }
+  if (name === 'external_service_call') {
+    // Champs blanchis uniquement : service/méthode/chemin. Jamais query/body
+    // (données métier ou sensibles) ni les identifiants (injectés serveur).
+    const service = argString(params, ['service']);
+    const method = argString(params, ['method']);
+    return {
+      kind: 'tool',
+      label: 'Service externe',
+      detail: [service, method, path].filter(Boolean).join(' '),
+    };
+  }
+  if (name === 'load_tools') {
+    const groups = Array.isArray(params.groups)
+      ? params.groups.filter((g): g is string => typeof g === 'string')
+      : [];
+    return {
+      kind: 'tool',
+      label: 'Chargement d’outils',
+      detail: groups.join(', '),
+    };
+  }
+  if (name === 'search_skills') {
+    return {
+      kind: 'search',
+      label: 'Recherche de skills',
+      detail: query ?? '',
+    };
+  }
+  if (name === 'load_skill') {
+    return {
+      kind: 'tool',
+      label: 'Chargement d’un skill',
+      detail: argString(params, ['id']) ?? '',
+    };
+  }
+  if (name === 'read_skill_file') {
+    const file = argString(params, ['path']);
+    const id = argString(params, ['id']);
+    return {
+      kind: 'file',
+      label: 'Lit un fichier de skill',
+      detail: [id, file].filter(Boolean).join(' / '),
+    };
+  }
+  if (name === 'session_brain_note' || name === 'session_brain_write') {
+    // Contenu de note jamais affiché (donnée libre potentiellement
+    // sensible) : le libellé seul suffit.
+    return { kind: 'tool', label: 'Note de session', detail: '' };
+  }
+  if (name === 'session_brain_read') {
+    return { kind: 'tool', label: 'Lecture des notes', detail: '' };
+  }
+  if (name === 'recall' || name === 'read_omitted_content') {
+    return {
+      kind: 'tool',
+      label: 'Recherche dans la mémoire',
+      detail: argString(params, ['id']) ?? '',
+    };
+  }
+  if (name === 'recall_search') {
+    return {
+      kind: 'search',
+      label: 'Recherche dans la mémoire',
+      detail: query ?? '',
+    };
+  }
+  if (name === 'list_space_pages') {
+    return {
+      kind: 'file',
+      label: 'Liste les pages',
+      detail: argString(params, ['spaceId', 'space']) ?? '',
+    };
+  }
+  if (name === 'review_space_page') {
+    return { kind: 'tool', label: 'Relecture de page', detail: '' };
+  }
+  if (name === 'grep_page') {
+    return {
+      kind: 'search',
+      label: 'Recherche dans la page',
+      detail: argString(params, ['pattern', 'query']) ?? '',
+    };
+  }
+  if (name === 'read_page_slice') {
+    return {
+      kind: 'file',
+      label: 'Lit un extrait de page',
+      detail: argString(params, ['pageId', 'id']) ?? '',
+    };
+  }
+  if (
+    name === 'read_pdf' ||
+    name === 'pdf_ocr' ||
+    name === 'generate_file' ||
+    name === 'generate_image'
+  ) {
+    const file = argString(params, [
+      'path',
+      'file',
+      'filename',
+      'attachmentId',
+    ]);
+    return {
+      kind: 'file',
+      label:
+        name === 'read_pdf'
+          ? 'Lit un PDF'
+          : name === 'pdf_ocr'
+            ? 'OCR PDF'
+            : name === 'generate_file'
+              ? 'Génère un fichier'
+              : 'Génère une image',
+      detail: file ?? '',
+    };
+  }
+  if (name === 'pdf_edit') {
+    return {
+      kind: 'file',
+      label: 'Modifie un PDF',
+      detail: argString(params, ['op', 'action']) ?? '',
+    };
+  }
+  if (name === 'computer_files_send' || name === 'computer_preview_file') {
+    return {
+      kind: 'file',
+      label:
+        name === 'computer_files_send' ? 'Envoie un fichier' : 'Aperçu fichier',
+      detail: path ?? '',
+    };
+  }
+  if (name === 'computer_files_delete') {
+    return { kind: 'file', label: 'Supprime un fichier', detail: path ?? '' };
+  }
+  if (name === 'computer_files_search') {
+    return {
+      kind: 'search',
+      label: 'Recherche dans les fichiers',
+      detail: argString(params, ['pattern', 'query']) ?? '',
+    };
+  }
+  if (name === 'computer_git') {
+    return {
+      kind: 'tool',
+      label: 'Git',
+      detail: argString(params, ['op', 'command', 'action']) ?? '',
+    };
+  }
   return {
     kind: 'tool',
     label: `Outil · ${name}`,
-    detail: argString(params, ['summary', 'approvalId']) ?? '',
+    detail: safeArgSummary(params),
   };
+}
+
+/**
+ * Filet générique : résumé sûr des arguments pour TOUT outil non listé
+ * ci-dessus (outils MCP `conn__*`, futurs outils). Paires `clé=valeur`
+ * tronquées sur scalaires sûrs uniquement : jamais les secrets (token,
+ * secret, mot de passe, clés API…), jamais les contenus libres (body,
+ * content, text, prompt…). Vide quand rien n'est montrable.
+ */
+const UNSAFE_ARG_KEY =
+  /token|secret|passw|auth|credential|apikey|api[_-]?key|private|session|cookie|bearer|refresh|signature/i;
+const FREEFORM_ARG_KEY = new Set([
+  'body',
+  'content',
+  'text',
+  'input',
+  'data',
+  'note',
+  'message',
+  'prompt',
+  'description',
+  'excerpt',
+  'result',
+  'stdout',
+  'stderr',
+  'notebook',
+]);
+
+export function safeArgSummary(params: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(params)) {
+    if (parts.length >= 3) break;
+    if (!key || UNSAFE_ARG_KEY.test(key)) continue;
+    if (FREEFORM_ARG_KEY.has(key.toLowerCase())) continue;
+    if (typeof value === 'string') {
+      const clean = value.replace(/\s+/g, ' ').trim();
+      if (!clean) continue;
+      parts.push(`${key.slice(0, 20)}=${truncate(clean, 40)}`);
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      parts.push(`${key.slice(0, 20)}=${String(value)}`);
+    } else if (
+      Array.isArray(value) &&
+      value.every((v) => typeof v === 'string')
+    ) {
+      const joined = (value as string[]).slice(0, 3).join(', ');
+      if (joined) parts.push(`${key.slice(0, 20)}=${truncate(joined, 40)}`);
+    }
+  }
+  return parts.join(' ').trim();
 }
 
 function extractResult(

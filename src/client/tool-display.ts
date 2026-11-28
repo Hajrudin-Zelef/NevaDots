@@ -62,6 +62,24 @@ const TOOL_KINDS: Record<string, ToolIconKind> = {
   pdf_ocr: 'pdf',
   generate_file: 'file',
   generate_image: 'image',
+  external_service_call: 'web',
+  search_skills: 'search',
+  load_tools: 'other',
+  load_skill: 'other',
+  read_skill_file: 'file',
+  session_brain_note: 'other',
+  session_brain_read: 'other',
+  session_brain_write: 'other',
+  recall: 'other',
+  read_omitted_content: 'other',
+  recall_search: 'search',
+  review_space_page: 'other',
+  grep_page: 'search',
+  read_page_slice: 'read',
+  computer_files_send: 'file',
+  computer_preview_file: 'file',
+  computer_files_search: 'search',
+  computer_git: 'other',
 };
 
 /** Famille de repli quand seul `ActivityKind` est connu (historique ancien). */
@@ -86,8 +104,46 @@ export function iconKindForStep(step: AgentStep): ToolIconKind {
   return 'other';
 }
 
-/** Libellé de la ligne : libellé français, ou nom brut pour l'inconnu. */
+/**
+ * Nom d'outil → libellé français précis. Vérifié avant la famille : un appel
+ * Gmail affiche « Service externe » (pas « Page web » ni le nom brut), avec
+ * l'icône de sa famille et l'aperçu d'arguments (`gmail GET /…`).
+ */
+const TOOL_NAMES: Record<string, string> = {
+  external_service_call: 'Service externe',
+  load_tools: 'Chargement d’outils',
+  search_skills: 'Recherche de skills',
+  load_skill: 'Chargement d’un skill',
+  read_skill_file: 'Lecture d’un skill',
+  session_brain_note: 'Note de session',
+  session_brain_read: 'Lecture des notes',
+  session_brain_write: 'Écriture d’une note',
+  recall: 'Recherche dans la mémoire',
+  read_omitted_content: 'Recherche dans la mémoire',
+  recall_search: 'Recherche dans la mémoire',
+  list_space_pages: 'Liste des pages',
+  review_space_page: 'Relecture de page',
+  grep_page: 'Recherche dans la page',
+  read_page_slice: 'Lecture d’un extrait',
+  read_pdf: 'Lecture PDF',
+  pdf_edit: 'Modification PDF',
+  pdf_ocr: 'OCR PDF',
+  generate_file: 'Génération de fichier',
+  generate_image: 'Génération d’image',
+  computer_files_send: 'Envoi de fichier',
+  computer_preview_file: 'Aperçu fichier',
+  computer_files_delete: 'Suppression de fichier',
+  computer_files_search: 'Recherche fichiers',
+  computer_git: 'Git',
+  request_connection_action: 'Action de connexion',
+};
+
+/** Libellé de la ligne : nom précis, puis famille, puis nom brut. */
 export function labelForStep(step: AgentStep): string {
+  if (step.toolName) {
+    const named = TOOL_NAMES[step.toolName];
+    if (named) return named;
+  }
   const kind = iconKindForStep(step);
   if (kind === 'other') return step.toolName ?? step.label;
   return TOOL_LABELS[kind];

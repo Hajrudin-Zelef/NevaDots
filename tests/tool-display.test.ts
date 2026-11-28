@@ -66,6 +66,29 @@ it('outil inconnu : nom brut en libellé', () => {
   expect(labelForStep(unknown)).toBe('brain_write');
 });
 
+it('libellés précis des outils externes, skills et fichiers', () => {
+  const names: Record<string, [string, string]> = {
+    external_service_call: ['Service externe', 'web'],
+    load_tools: ['Chargement d’outils', 'other'],
+    search_skills: ['Recherche de skills', 'search'],
+    load_skill: ['Chargement d’un skill', 'other'],
+    read_skill_file: ['Lecture d’un skill', 'file'],
+    session_brain_write: ['Écriture d’une note', 'other'],
+    recall_search: ['Recherche dans la mémoire', 'search'],
+    list_space_pages: ['Liste des pages', 'list'],
+    read_pdf: ['Lecture PDF', 'pdf'],
+    generate_file: ['Génération de fichier', 'file'],
+    computer_files_send: ['Envoi de fichier', 'file'],
+    computer_git: ['Git', 'other'],
+    request_connection_action: ['Action de connexion', 'other'],
+  };
+  for (const [toolName, [label, kind]] of Object.entries(names)) {
+    const s = step({ id: toolName, toolName });
+    expect(labelForStep(s)).toBe(label);
+    expect(iconKindForStep(s)).toBe(kind);
+  }
+});
+
 it('aperçu : le diff est retiré du sous-titre (rendu à part)', () => {
   const edit = step({
     id: 'e',
