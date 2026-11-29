@@ -52,6 +52,8 @@ describe('provider registry (buildProviders)', () => {
       CETAS_MODELS: 'auto',
       LLAMACPP_API_KEY: 'll',
       LLAMACPP_MODELS: 'lfm3-1.7b-q5_k_m',
+      OLALA_API_KEY: 'ol',
+      OLALA_MODELS: 'olala-q5km',
     });
     expect(providers.map((provider) => provider.id)).toEqual([
       'opencode',
@@ -61,6 +63,7 @@ describe('provider registry (buildProviders)', () => {
       'freellmapi',
       'cetas',
       'llamacpp',
+      'olala',
     ]);
     const opencode = findProvider(providers, 'opencode');
     expect(opencode?.baseUrl).toBe('http://127.0.0.1:4000/v1');
@@ -80,6 +83,10 @@ describe('provider registry (buildProviders)', () => {
     expect(llamacpp?.baseUrl).toBe('http://127.0.0.1:8080/v1');
     expect(llamacpp?.apiKey).toBe('ll');
     expect(llamacpp?.models).toEqual(['lfm3-1.7b-q5_k_m']);
+    const olala = findProvider(providers, 'olala');
+    expect(olala?.baseUrl).toBe('http://127.0.0.1:8015/v1');
+    expect(olala?.apiKey).toBe('ol');
+    expect(olala?.models).toEqual(['olala-q5km']);
     expect(defaultProvider(providers)?.id).toBe('opencode');
   });
 

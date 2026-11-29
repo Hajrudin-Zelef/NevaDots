@@ -249,6 +249,8 @@ it('tarifie les alias opencode sur base catalogue Go (relevé 2026-11-28)', () =
   expect(priceForModel('local-test')).toEqual([0, 0]);
   expect(priceForModel('Qwen3.5-4B')).toEqual([0, 0]);
   expect(priceForModel('qwen3.5-4B')).toEqual([0, 0]);
+  expect(priceForModel('olala-q5km')).toEqual([0, 0]);
+  expect(estimateCostUsd('olala-q5km', 1000, 500)).toBe(0);
   expect(estimateCostUsd('local-test', 1000, 500)).toBe(0);
   // Routeurs à prix variable : inconnu assumé (jamais 0).
   expect(priceForModel('openrouter/auto')).toBeUndefined();

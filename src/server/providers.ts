@@ -136,6 +136,19 @@ export const PROVIDER_DEFS: readonly ProviderDef[] = [
     envModels: 'LLAMACPP_MODELS',
     fallback: ['lfm3-1.7b-q5_k_m'],
   },
+  {
+    // Olala (fork OVH du llama.cpp, GGUF officiel `q5_k_m`) : serveur
+    // dédié sur :8015 (le :8080 garde le slot LFM/Qwen). Sans clé côté
+    // serveur (loopback uniquement) : le placeholder `.env` satisfait juste
+    // le garde `apiKey` du tour, le serveur l'ignore.
+    id: 'olala',
+    label: 'Olala local',
+    baseUrl: 'http://127.0.0.1:8015/v1',
+    envKey: 'OLALA_API_KEY',
+    envBaseUrl: 'OLALA_BASE_URL',
+    envModels: 'OLALA_MODELS',
+    fallback: ['olala-q5km'],
+  },
 ];
 
 function splitList(value: string | undefined): string[] {

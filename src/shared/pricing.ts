@@ -10,6 +10,8 @@ export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
   'qwen3.5-4b': [0, 0],
   // Slot local du 2026-11-29 : LFM3-1.7B (alias servi par :8080).
   'lfm3-1.7b-q5_k_m': [0, 0],
+  // Olala officiel `q5_k_m` (fork OVH, serveur dédié :8015) : local, 0 avéré.
+  'olala-q5km': [0, 0],
   // Modèles servis via opencode.ai (zen/go) : prix du catalogue officiel Go
   // (relevé 2026-11-28, https://opencode.ai/inference/go/v1/models).
   // `deepseek-flash` = famille deepseek-flash du catalogue (= v4.1-flash).
