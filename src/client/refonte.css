@@ -2737,6 +2737,18 @@ textarea::placeholder {
   color: var(--nd-accent);
   background: color-mix(in oklab, var(--nd-accent) 14%, transparent);
 }
+/* Toggle outils coding : allumé = couleur vive, éteint = noir et blanc. */
+.template-app .chat-compose-tools .icon-button.tools-toggle.active {
+  color: #fff;
+  background: var(--nd-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--nd-accent) 55%, transparent);
+}
+.template-app .chat-compose-tools .icon-button.tools-toggle:not(.active) {
+  color: var(--nd-muted, #9ca3af);
+  background: transparent;
+  opacity: 0.55;
+  filter: grayscale(1);
+}
 
 /* Phase B — streaming caret, file d'attente (queue/steer) */
 .stream-caret {
