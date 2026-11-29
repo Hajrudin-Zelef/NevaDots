@@ -134,7 +134,7 @@ export const PROVIDER_DEFS: readonly ProviderDef[] = [
     envKey: 'LLAMACPP_API_KEY',
     envBaseUrl: 'LLAMACPP_BASE_URL',
     envModels: 'LLAMACPP_MODELS',
-    fallback: ['Qwen3.5-4B'],
+    fallback: ['lfm3-1.7b-q5_k_m'],
   },
 ];
 

@@ -464,6 +464,9 @@ export function App() {
   const [promptSource, setPromptSource] = useState('');
   const [sourceOpen, setSourceOpen] = useState(false);
   const [composerToolsOpen, setComposerToolsOpen] = useState(false);
+  /** Clé de l’écran nouveau-message : mêmes outils de coding que le chat
+   *  (synchronisée sur le Dot actif). */
+  const [homeCodingTools, setHomeCodingTools] = useState(true);
   const attachments = useAttachments(`home:${selectedDot}`);
   const attachmentBar = useRef<AttachmentBarHandle>(null);
   const [pendingPrompt, setPendingPrompt] = useState<string>();
@@ -550,6 +553,25 @@ export function App() {
   const dot =
     workspace?.dots.find((item) => item.id === selectedDot) ??
     workspace?.dots[0];
+  useEffect(() => {
+    if (dot) setHomeCodingTools(dot.toolsEnabled !== false);
+  }, [dot?.id, dot?.toolsEnabled]);
+  const toggleHomeCodingTools = async () => {
+    if (!dot) return;
+    const next = !homeCodingTools;
+    setHomeCodingTools(next);
+    try {
+      await api(`/dots/${dot.id}/tools`, 'PUT', { allowed: next });
+      await refresh();
+    } catch (cause) {
+      setHomeCodingTools(!next);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Outils de coding non enregistrés.',
+      );
+    }
+  };
   // Modèles + raisonnement centralisés (hook partagé App/Chat).
   const modelControls = useDotModelControls({
     dotId: dot?.id ?? null,
@@ -1621,6 +1643,8 @@ export function App() {
                     submitAriaLabel="Démarrer la conversation"
                     submitLabel="Démarrer"
                     hideSource
+                    toolsOn={homeCodingTools}
+                    onToggleTools={() => void toggleHomeCodingTools()}
                     sourceOpen={sourceOpen}
                     onToggleSource={() => setSourceOpen((open) => !open)}
                     source={promptSource}

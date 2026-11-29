@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Brain, Globe, Link2, Plus, X } from 'lucide-react';
+import { ArrowUp, Brain, Globe, Link2, Plus, Wrench, X } from 'lucide-react';
 import {
   routeComposerKeyDown,
   shouldSubmitComposerOnKeyDown,
@@ -69,6 +69,11 @@ export interface ComposerProps {
   webSearchOn?: boolean;
   onToggleWebSearch?: () => void;
   webSearchDisabled?: boolean;
+  /** Outils de coding (séparation chat général / coding, comme Cetas) —
+   *  fourni = la clé devient un interrupteur, absent = pas d’interrupteur. */
+  toolsOn?: boolean;
+  onToggleTools?: () => void;
+  toolsDisabled?: boolean;
   /** Stop button (chat, while running). */
   stopButton?: ReactNode;
   /** Masque le bouton globe (source web) — accueil uniquement. */
@@ -151,6 +156,9 @@ export function Composer(props: ComposerProps) {
     webSearchOn,
     onToggleWebSearch,
     webSearchDisabled,
+    toolsOn,
+    onToggleTools,
+    toolsDisabled,
     hideSource,
     attachmentCards,
     note,
@@ -490,6 +498,25 @@ export function Composer(props: ComposerProps) {
                 );
               })}
             </select>
+          )}
+          {onToggleTools && (
+            <button
+              type="button"
+              className={`icon-button tools-toggle ${(toolsOn ?? true) ? 'active' : ''}`}
+              aria-label="Outils de coding"
+              title={
+                toolsDisabled
+                  ? 'Outils de coding gérés ailleurs'
+                  : (toolsOn ?? true)
+                    ? 'Outils de coding activés — cliquez pour désactiver'
+                    : 'Outils de coding désactivés — cliquez pour activer'
+              }
+              aria-pressed={toolsOn ?? true}
+              disabled={toolsDisabled}
+              onClick={onToggleTools}
+            >
+              <Wrench size={17} />
+            </button>
           )}
         </div>
         {/* Lot 6, étape 2 : l'envoi et le Stop vivent dans leur propre barre,

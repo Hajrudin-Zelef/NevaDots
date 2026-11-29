@@ -149,6 +149,18 @@ export const __fetchIsolation = {
  * stay fast (the model only needs a representative excerpt).
  */
 const TOOL_RESULT_LIMIT = 6000;
+/**
+ * Combine le toggle « outils de coding » du Dot avec la capacité du
+ * modèle (sonde LiteLLM) : le modèle ne voit des outils que si les deux
+ * sont vrais. `dot.toolsEnabled` absent (Dots historiques) = ON
+ * (fail-open : comportement actuel conservé).
+ */
+export function resolveEffectiveTools(
+  dotToolsEnabled: boolean | undefined,
+  toolsAllowed: boolean,
+): boolean {
+  return dotToolsEnabled !== false && toolsAllowed;
+}
 export class DotAgent extends AbstractAgent {
   private inner?: BuiltInAgent;
   private controller?: AbortController;
@@ -362,6 +374,7 @@ export class DotAgent extends AbstractAgent {
             current.skillsEnabled !== dot.skillsEnabled ||
             this.workspace.skillsAllowed() !== initialSkillsAllowed ||
             current.researchAllowed !== dot.researchAllowed ||
+            (current.toolsEnabled ?? true) !== (dot.toolsEnabled ?? true) ||
             current.spaceId !== dot.spaceId ||
             this.workspace.connections.fingerprint(dot.id) !==
               initialConnections ||
@@ -1208,6 +1221,10 @@ export class DotAgent extends AbstractAgent {
           factory: async (ctx) => {
             check();
             const toolsAllowed = (await capabilityPromise) !== false;
+            // Toggle Wrench du composer (séparation chat / coding) : OFF =
+            // aucun outil exposé, combiné en ET avec la capacité modèle.
+            const codingActive = dot.toolsEnabled !== false;
+            const effectiveTools = codingActive && toolsAllowed;
             let sessionNotes: string | undefined;
             if (this.sessionBrains) {
               const scope = {
@@ -1296,17 +1313,17 @@ export class DotAgent extends AbstractAgent {
               externalServices: externalServices.map((s) => s.name),
               spaceId: dot.spaceId,
               skillsAvailable:
-                toolsAllowed && (this.skills?.size ?? 0) > 0 && skillsActive,
+                effectiveTools && (this.skills?.size ?? 0) > 0 && skillsActive,
               // Routeur auto : suggestions calculées sur le texte du tour
               // (donnée, le modèle tranche). Vide sur les banalités.
               suggestedSkills:
-                toolsAllowed && (this.skills?.size ?? 0) > 0 && skillsActive
+                effectiveTools && (this.skills?.size ?? 0) > 0 && skillsActive
                   ? suggestSkills(userTurnText)
                   : [],
-              toolsAvailable: toolsAllowed,
+              toolsAvailable: effectiveTools,
               memorySaved: savedMemory !== null,
               lazyToolGroups:
-                toolsAllowed && toolGroupRuntime ? groupSet.available : [],
+                effectiveTools && toolGroupRuntime ? groupSet.available : [],
               replyStyle: initialSettings.replyStyle,
               replyLanguage: initialSettings.replyLanguage,
               documents: ragDocuments ?? [],
@@ -1320,13 +1337,13 @@ export class DotAgent extends AbstractAgent {
             // Réserve calculée une seule fois ; compactionBudgets la soustrait
             // une seule fois (jamais de fenêtre pré-réduite).
             const middleware = (
-              toolsAllowed && toolGroupRuntime
+              effectiveTools && toolGroupRuntime
                 ? [toolGroupRuntime.middleware, screenshotMiddleware(dot.id)]
                 : [screenshotMiddleware(dot.id)]
             ) as [ChatMiddleware, ...ChatMiddleware[]];
             const reserveTokens = estimateReserveTokens(
               prompt,
-              toolsAllowed
+              effectiveTools
                 ? [
                     ...coreServerTools,
                     ...Object.values(groupServerTools).flat(),
@@ -1431,7 +1448,7 @@ export class DotAgent extends AbstractAgent {
               },
               // Phase 5a : injecte les screenshots computer comme images.
               middleware,
-              tools: toolsAllowed
+              tools: effectiveTools
                 ? [
                     ...groupSet.core,
                     ...(toolGroupRuntime

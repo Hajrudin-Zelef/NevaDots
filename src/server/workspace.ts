@@ -84,6 +84,7 @@ export class WorkspaceStore {
       ['dots', 'avatar', 'TEXT'],
       ['dots', 'contextBudget', 'INTEGER'],
       ['dots', 'compactionStrategy', 'TEXT'],
+      ['dots', 'toolsEnabled', 'INTEGER NOT NULL DEFAULT 1'],
       ['thread_bindings', 'learningContainerId', 'TEXT'],
       ['thread_bindings', 'updatedAt', 'INTEGER'],
       ['thread_bindings', 'summary', 'TEXT'],
@@ -516,6 +517,9 @@ export class WorkspaceStore {
         .map((grant) => String(grant.spaceId)),
       researchAllowed: !!row.researchAllowed,
       memoryAllowed: !!row.memoryAllowed,
+      // Dots créés avant le toggle : colonne absente/NULL → ON (fail-open,
+      // comportement actuel conservé).
+      toolsEnabled: row.toolsEnabled == null ? true : !!row.toolsEnabled,
       skillDeliveryEnabled: !!row.skillDeliveryEnabled,
       skillsEnabled: !!row.skillsEnabled,
       documentsEnabled: !!row.documentsEnabled,
@@ -579,6 +583,17 @@ export class WorkspaceStore {
       .run(allowed ? 1 : 0, id, this.userId);
     return this.dot(id)!;
   }
+  /** Toggle Wrench du composer : outils de coding par Dot (séparation
+   *  chat général / coding). OFF = aucun outil exposé. Effectif au tour
+   *  suivant (le watcher aborte le tour en cours). */
+  setDotToolsEnabled(id: string, allowed: boolean): Dot {
+    this.requireUser();
+    if (!this.dot(id)) throw new Error('Dot not found.');
+    this.db
+      .prepare('UPDATE dots SET toolsEnabled=? WHERE id=? AND user_id=?')
+      .run(allowed ? 1 : 0, id, this.userId);
+    return this.dot(id)!;
+  }
   /** Phase 6 : budget de contexte par Dot (null = Max/agentique). */
   setDotContextBudget(id: string, budget: number | null): Dot {
     this.requireUser();
@@ -621,6 +636,7 @@ export class WorkspaceStore {
     avatar: string | null = null,
     skillsEnabled = false,
     documentsEnabled = false,
+    toolsEnabled = true,
   ): Dot {
     const userId = this.requireUser();
     // Phase E : nombre max de Dots + modèle autorisé pour ce compte.
@@ -651,6 +667,7 @@ export class WorkspaceStore {
       instructions,
       researchAllowed,
       memoryAllowed,
+      toolsEnabled,
       learningContainerId,
       skillDeliveryEnabled,
       skillsEnabled,
@@ -663,7 +680,7 @@ export class WorkspaceStore {
     try {
       this.db
         .prepare(
-          'INSERT INTO dots (id, user_id, spaceId, name, instructions, researchAllowed, memoryAllowed, createdAt, learningContainerId, skillDeliveryEnabled, skillsEnabled, documentsEnabled, model, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO dots (id, user_id, spaceId, name, instructions, researchAllowed, memoryAllowed, toolsEnabled, createdAt, learningContainerId, skillDeliveryEnabled, skillsEnabled, documentsEnabled, model, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(
           dot.id,
@@ -673,6 +690,7 @@ export class WorkspaceStore {
           instructions,
           +researchAllowed,
           +memoryAllowed,
+          +toolsEnabled,
           dot.createdAt,
           learningContainerId,
           +skillDeliveryEnabled,
@@ -714,6 +732,7 @@ export class WorkspaceStore {
       this.setDotContextBudget(copy.id, current.contextBudget);
     if (current.compactionStrategy != null)
       this.setDotCompactionStrategy(copy.id, current.compactionStrategy);
+    if (current.toolsEnabled === false) this.setDotToolsEnabled(copy.id, false);
     return this.dot(copy.id) ?? null;
   }
   canAccessSpace(dotId: string, spaceId: string) {
@@ -742,6 +761,7 @@ export class WorkspaceStore {
       skillDeliveryEnabled?: boolean;
       skillsEnabled?: boolean;
       documentsEnabled?: boolean;
+      toolsEnabled?: boolean;
       avatar?: string | null;
     },
   ): Dot {
@@ -760,12 +780,13 @@ export class WorkspaceStore {
     const skillsEnabled = patch.skillsEnabled ?? current.skillsEnabled ?? false;
     const documentsEnabled =
       patch.documentsEnabled ?? current.documentsEnabled ?? false;
+    const toolsEnabled = patch.toolsEnabled ?? current.toolsEnabled ?? true;
     validateLearningSettings(learningContainerId, skillDeliveryEnabled);
     this.db.exec('BEGIN');
     try {
       this.db
         .prepare(
-          'UPDATE dots SET name=?, instructions=?, researchAllowed=?, memoryAllowed=?, learningContainerId=?, skillDeliveryEnabled=?, skillsEnabled=?, documentsEnabled=? WHERE id=? AND user_id=?',
+          'UPDATE dots SET name=?, instructions=?, researchAllowed=?, memoryAllowed=?, learningContainerId=?, skillDeliveryEnabled=?, skillsEnabled=?, documentsEnabled=?, toolsEnabled=? WHERE id=? AND user_id=?',
         )
         .run(
           patch.name,
@@ -776,6 +797,7 @@ export class WorkspaceStore {
           +skillDeliveryEnabled,
           +skillsEnabled,
           +documentsEnabled,
+          +toolsEnabled,
           id,
           this.userId,
         );

@@ -8,6 +8,8 @@ export const MODEL_PRICES_USD_PER_M: Record<string, [number, number]> = {
   // 0 avéré, jamais null (clé en minuscules : recherche insensible).
   'local-test': [0, 0],
   'qwen3.5-4b': [0, 0],
+  // Slot local du 2026-11-29 : LFM3-1.7B (alias servi par :8080).
+  'lfm3-1.7b-q5_k_m': [0, 0],
   // Modèles servis via opencode.ai (zen/go) : prix du catalogue officiel Go
   // (relevé 2026-11-28, https://opencode.ai/inference/go/v1/models).
   // `deepseek-flash` = famille deepseek-flash du catalogue (= v4.1-flash).

@@ -51,7 +51,7 @@ describe('provider registry (buildProviders)', () => {
       CETAS_API_KEY: 'ct',
       CETAS_MODELS: 'auto',
       LLAMACPP_API_KEY: 'll',
-      LLAMACPP_MODELS: 'Qwen3.5-4B',
+      LLAMACPP_MODELS: 'lfm3-1.7b-q5_k_m',
     });
     expect(providers.map((provider) => provider.id)).toEqual([
       'opencode',
@@ -79,7 +79,7 @@ describe('provider registry (buildProviders)', () => {
     const llamacpp = findProvider(providers, 'llamacpp');
     expect(llamacpp?.baseUrl).toBe('http://127.0.0.1:8080/v1');
     expect(llamacpp?.apiKey).toBe('ll');
-    expect(llamacpp?.models).toEqual(['Qwen3.5-4B']);
+    expect(llamacpp?.models).toEqual(['lfm3-1.7b-q5_k_m']);
     expect(defaultProvider(providers)?.id).toBe('opencode');
   });
 

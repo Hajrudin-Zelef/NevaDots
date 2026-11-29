@@ -191,6 +191,13 @@ export interface Dot {
   researchAllowed: boolean;
   memoryAllowed: boolean;
   createdAt: number;
+  /**
+   * Interrupteur « outils de coding » du composer (séparation chat
+   * général / coding, comme Cetas). OFF = aucun outil exposé au modèle
+   * (pas de load_tools, prompt toolsAvailable:false). Défaut true
+   * (comportement actuel, fail-open) quand absent.
+   */
+  toolsEnabled?: boolean;
   learningContainerId?: string | null;
   skillDeliveryEnabled?: boolean;
   /**

@@ -294,6 +294,27 @@ export function Chat({
       );
     }
   };
+  /** Clé du composer : outils de coding par Dot (séparation chat général
+   *  / coding, comme Cetas). Effectif au tour suivant. */
+  const [codingTools, setCodingTools] = useState(dot.toolsEnabled !== false);
+  useEffect(() => {
+    setCodingTools(dot.toolsEnabled !== false);
+  }, [dot.id, dot.toolsEnabled]);
+  const toggleCodingTools = async () => {
+    const next = !codingTools;
+    setCodingTools(next);
+    try {
+      await api(`/dots/${dot.id}/tools`, 'PUT', { allowed: next });
+      onSaved();
+    } catch (cause) {
+      setCodingTools(!next);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Outils de coding non enregistrés.',
+      );
+    }
+  };
   const [loaded, setLoaded] = useState(false);
   const [running, setRunning] = useState(false);
   const prevRunForNotify = useRef(false);
@@ -1817,6 +1838,8 @@ export function Chat({
         webSearchOn={webSearch && settings?.researchAllowed !== false}
         onToggleWebSearch={() => void toggleWebSearch()}
         webSearchDisabled={settings?.researchAllowed === false}
+        toolsOn={codingTools}
+        onToggleTools={() => void toggleCodingTools()}
         menuOpen={composerToolsOpen}
         onToggleMenu={() => setComposerToolsOpen((open) => !open)}
         menu={
