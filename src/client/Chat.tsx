@@ -68,7 +68,11 @@ import {
   nextFollowState,
   type FollowState,
 } from './auto-scroll';
-import { deriveTurnStatus, TURN_STATUS_LABELS } from './turn-status';
+import {
+  deriveTurnStatus,
+  shouldShowLocalPrefillNotice,
+  TURN_STATUS_LABELS,
+} from './turn-status';
 import { panelsMayAutoOpen } from './viewport';
 import { fetchResponseStatsForMessage } from './response-stats';
 import { useDotModelControls } from './useDotModelControls';
@@ -1303,6 +1307,15 @@ export function Chat({
   useEffect(() => {
     if (running) setFirstTokOffset(null);
   }, [running]);
+  /** Compteur de raisonnement à l'ouverture du tour : la notice locale
+   *  disparaît dès qu'une réflexion arrive (activité visible). */
+  const runStartReasoningCount = useRef(0);
+  const prevRunningForReasoning = useRef(false);
+  useEffect(() => {
+    if (running && !prevRunningForReasoning.current)
+      runStartReasoningCount.current = reasoningMessages.length;
+    prevRunningForReasoning.current = running;
+  });
   useEffect(() => {
     if (!running || firstTokOffset !== null) return;
     if (
@@ -1404,6 +1417,20 @@ export function Chat({
   // Ligne de statut sous le tour (lot 3) : un seul libellé, dérivé des
   // messages — jamais empilé avec un autre signal « ça travaille ».
   const turnStatus = deriveTurnStatus(agent.messages, running);
+  // Backend local + silence de plus de 8 s = cache KV froid : on
+  // l'explique au lieu de laisser croire à un blocage (lot pré-remplissage).
+  const providerLocal =
+    modelControls.models.providers.find(
+      (provider) => provider.id === dot.provider,
+    )?.local ?? false;
+  const showLocalPrefillNotice = shouldShowLocalPrefillNotice({
+    running,
+    providerLocal,
+    elapsed,
+    firstTokOffset,
+    reasoningCount: reasoningMessages.length,
+    runStartReasoningCount: runStartReasoningCount.current,
+  });
   // Repli transcript des blocs d'outils, mémoïsé par message (revue
   // finale, Important 4) : `stepsFromTranscriptMessage` fait `JSON.parse`
   // des arguments de chaque appel ; sans mémo, `renderTools` le relançait
@@ -1777,6 +1804,12 @@ export function Chat({
           )}
         </span>
       </div>
+      {showLocalPrefillNotice && (
+        <div className="local-prefill-note" role="status">
+          Pré-remplissage du modèle local en cours… Premier tour plus long
+          (cache froid), les suivants sont instantanés.
+        </div>
+      )}
       <Composer
         text={draft}
         onTextChange={onDraftChange}

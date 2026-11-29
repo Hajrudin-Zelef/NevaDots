@@ -138,6 +138,33 @@ describe('provider registry (buildProviders)', () => {
     );
     expect(JSON.stringify(view)).not.toContain('secret');
   });
+
+  it('marks loopback backends as local (long CPU prefill)', () => {
+    const view = providersView(
+      buildProviders({
+        LITELLM_API_KEY: 'mk',
+        LLAMACPP_API_KEY: 'll',
+        OLALA_API_KEY: 'ol',
+        CETAS_API_KEY: 'ct',
+        OPENAI_BASE_URL: 'https://openai.invalid/v1',
+      }),
+    );
+    expect(view.find((p) => p.id === 'litellm')?.local).toBe(true);
+    expect(view.find((p) => p.id === 'llamacpp')?.local).toBe(true);
+    expect(view.find((p) => p.id === 'olala')?.local).toBe(true);
+    expect(view.find((p) => p.id === 'cetas')?.local).toBe(false);
+    expect(view.find((p) => p.id === 'opencode')?.local).toBe(false);
+  });
+
+  it('marks a custom non-loopback baseUrl as non-local', () => {
+    const view = providersView(
+      buildProviders({
+        LLAMACPP_API_KEY: 'll',
+        LLAMACPP_BASE_URL: 'https://gpu.example.com/v1',
+      }),
+    );
+    expect(view.find((p) => p.id === 'llamacpp')?.local).toBe(false);
+  });
 });
 
 class MemoryConfigStore implements SecretConfigStore {

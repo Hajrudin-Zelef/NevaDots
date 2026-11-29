@@ -6,7 +6,10 @@ import {
   isInternalVoiceReceipt,
 } from '../src/client/ChatTranscript';
 import type { Message } from '@ag-ui/core';
-import { deriveTurnStatus } from '../src/client/turn-status';
+import {
+  deriveTurnStatus,
+  shouldShowLocalPrefillNotice,
+} from '../src/client/turn-status';
 import {
   isUserTextFoldable,
   parseLineHeightPx,
@@ -446,6 +449,36 @@ it('dérive la ligne de statut des appels en attente (approbation, réponse, she
       true,
     ),
   ).toBe('answer');
+});
+
+it('notice de pré-remplissage local : seulement avant le 1er token', () => {
+  const base = {
+    running: true,
+    providerLocal: true,
+    elapsed: 12,
+    firstTokOffset: null as number | null,
+    reasoningCount: 0,
+    runStartReasoningCount: 0,
+  };
+  // Cas nominal : backend local, 12 s, toujours rien.
+  expect(shouldShowLocalPrefillNotice(base)).toBe(true);
+  // Pas de tour : rien à signaler.
+  expect(shouldShowLocalPrefillNotice({ ...base, running: false })).toBe(false);
+  // Backend distant : le pré-remplissage n'est pas le problème.
+  expect(shouldShowLocalPrefillNotice({ ...base, providerLocal: false })).toBe(
+    false,
+  );
+  // Patience de 8 s : en dessous, on ne dit rien (tours chauds).
+  expect(shouldShowLocalPrefillNotice({ ...base, elapsed: 7 })).toBe(false);
+  expect(shouldShowLocalPrefillNotice({ ...base, elapsed: 8 })).toBe(true);
+  // Premier token arrivé : la notice n'a plus lieu d'être.
+  expect(shouldShowLocalPrefillNotice({ ...base, firstTokOffset: 9 })).toBe(
+    false,
+  );
+  // Réflexion en cours : l'utilisateur voit déjà de l'activité.
+  expect(shouldShowLocalPrefillNotice({ ...base, reasoningCount: 2 })).toBe(
+    false,
+  );
 });
 
 it('repli utilisateur : 12 lignes déclenchent, 8 sont montrées', () => {

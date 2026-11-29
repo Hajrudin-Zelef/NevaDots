@@ -39,6 +39,30 @@ export const TURN_STATUS_LABELS: Record<TurnStatus, string> = {
 };
 
 /**
+ * Notice « pré-remplissage local » : affichée pendant un tour sur backend
+ * loopback quand, après 8 s, ni texte ni réflexion ne sont encore arrivés.
+ * C'est la signature d'un cache KV froid (1er tour ou redémarrage modèle) :
+ * le serveur lit tout le prompt sur CPU avant le premier token, puis les
+ * tours suivants sont instantanés. La notice explique l'attente au lieu de
+ * laisser croire à un blocage — elle disparaît dès le 1er token ou la
+ * 1re réflexion, et ne sort jamais sur backend distant.
+ */
+export function shouldShowLocalPrefillNotice(input: {
+  running: boolean;
+  providerLocal: boolean;
+  elapsed: number;
+  firstTokOffset: number | null;
+  reasoningCount: number;
+  runStartReasoningCount: number;
+}): boolean {
+  if (!input.running || !input.providerLocal) return false;
+  if (input.elapsed < 8) return false;
+  if (input.firstTokOffset !== null) return false;
+  if (input.reasoningCount > input.runStartReasoningCount) return false;
+  return true;
+}
+
+/**
  * Statut du tour en cours, ou `null` quand aucun tour ne tourne (la
  * ligne n'est rendue que pendant un run ; à l'arrêt elle disparaît comme
  * le faisait l'ancien indicateur « … is thinking »).

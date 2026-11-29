@@ -8,6 +8,11 @@ export interface ProviderModels {
   label: string;
   /** True when the provider has an API key configured on the server. */
   configured: boolean;
+  /** True when the backend runs on this machine (loopback) : le premier
+   *  token paie un pré-remplissage CPU long, puis le cache KV prend le
+   *  relais. Le client l'utilise pour expliquer l'attente, jamais pour
+   *  deviner un secret ou une URL (non exposée ici). */
+  local: boolean;
   models: string[];
   /** Where the owner can create an API key. */
   keyUrl?: string;

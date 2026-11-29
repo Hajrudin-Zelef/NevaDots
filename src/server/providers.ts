@@ -192,12 +192,26 @@ export function defaultProvider(
   return findProvider(providers, DEFAULT_PROVIDER_ID) ?? providers?.[0];
 }
 
+/** Backend loopback (cette machine) : même test que le garde TTFT
+ *  de `dot-agent` (localhost, 127.0.0.1, ::1), factorisé ici pour la vue
+ *  client. Une URL invalide n'est jamais locale. */
+export function isLoopbackBaseUrl(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    const host = new URL(baseUrl).hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  } catch {
+    return false;
+  }
+}
+
 /** Client-facing view of the registry (never exposes API keys). */
 export function providersView(providers: ProviderConfig[]): ProviderModels[] {
   return providers.map((provider) => ({
     id: provider.id,
     label: provider.label,
     configured: !!provider.apiKey,
+    local: isLoopbackBaseUrl(provider.baseUrl),
     models: provider.models,
     keyUrl: provider.keyUrl,
   }));

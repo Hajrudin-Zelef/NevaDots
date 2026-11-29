@@ -22,6 +22,7 @@ function renderComposer(extras?: {
       label: string;
       models: string[];
       configured: boolean;
+      local: boolean;
     }>;
   };
   modelValue?: string;
@@ -149,6 +150,7 @@ it('la chip modèle reste dans la rangée d\u2019outils et son déclencheur est 
           label: 'LiteLLM',
           models: ['glm-5.3'],
           configured: true,
+          local: true,
         },
       ],
     },
