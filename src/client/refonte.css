@@ -2004,6 +2004,31 @@ textarea::placeholder {
 .template-app .chat-compose-tools .reasoning-select {
   height: 28px;
 }
+/* Desktop : la rangée d'outils du composer passe à la ligne plutôt que
+   d'être rognée quand la chip modèle, le sélecteur de raisonnement et
+   l'interrupteur d'outils (Wrench) s'accumulent. `min-width: 0` est ce qui
+   manquait : sans lui, un enfant flex ne descend pas sous sa largeur de
+   contenu et débordait du cadre arrondi (bord droit tronqué). */
+@media (min-width: 761px) {
+  .template-app .chat-compose-row > .chat-compose-tools,
+  .template-app .chat-compose-row > .composer-touch-bar {
+    min-width: 0;
+  }
+  .template-app .chat-compose-tools {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .template-app .chat-compose-tools .model-selector {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .template-app .chat-compose-tools .model-selector-trigger {
+    max-width: 170px;
+  }
+  .template-app .chat-compose-tools .reasoning-select {
+    max-width: 120px;
+  }
+}
 .template-app .chat-compose-row .send-button {
   width: 28px;
   height: 28px;

@@ -108,6 +108,16 @@ describe('agent-prompt (phase 5)', () => {
     expect(prompt).toContain('LANGUAGE — Always reply in French');
   });
 
+  it('sans outils, renvoie vers l’interrupteur du composer au lieu de « je n’ai aucun outil »', () => {
+    const prompt = buildSystemPrompt({ ...base, toolsAvailable: false });
+    expect(prompt).toContain('No tools are available for this model');
+    // Le refus sec observé (« je n'ai aucun outil dans cette session ») doit
+    // être remplacé par une consigne actionnable : dire où réactiver.
+    expect(prompt).toContain('tools toggle');
+    expect(prompt).toContain('wrench');
+    expect(prompt).toContain('enable');
+  });
+
   it("n'injecte jamais le cerveau Operator de développement dans un Dot", () => {
     const prompt = buildSystemPrompt(base);
     expect(prompt).not.toContain('BRAIN');

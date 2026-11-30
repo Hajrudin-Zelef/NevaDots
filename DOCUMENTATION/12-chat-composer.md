@@ -1,0 +1,163 @@
+# Le chat au quotidien
+
+Le même composer sert à l'accueil et dans une session : une seule implémentation (`src/client/Composer.tsx`), deux contextes. Tout ce qui suit vaut donc identiquement avant d'ouvrir une conversation et à l'intérieur.
+
+Le principe : le composer porte l'état visible (modèle, réflexion, outils, pièces jointes) et rien d'autre. Ce qui part au serveur est décidé par le Dot et les réglages décrits dans « Dots et Espaces ».
+
+## La rangée de boutons
+
+De gauche à droite, dans `Composer.tsx` :
+
+| Bouton | Ce qu'il fait |
+|---|---|
+| **+** | Ouvre le menu du composer (`src/client/ComposerMenu.tsx`) |
+| **Globe** | Active/désactive la recherche web, ou ouvre le champ « page web » quand la recherche n'est pas proposée |
+| **Micro** | Démarre une conversation vocale (désactivé si la voix n'est pas configurée côté serveur) |
+| **Chip modèle** | Sélecteur de modèle du Dot (`ModelSelector`) |
+| **Cerveau** | Active/désactive la réflexion ; à côté, le sélecteur de niveau natif |
+| **Wrench** | Active/désactive les outils de coding |
+| **Envoyer / Stop** | Barre tactile séparée à droite ; Stop remplace Envoyer pendant un tour |
+
+Sous le champ, une ligne de contexte affiche `<nom du Dot> · <modèle>` et, le cas échéant, `· en pause` (`src/client/Chat.tsx`, l. 1954-1962).
+
+Le champ texte est limité à 4000 caractères (`maxLength={4000}`).
+
+### Le menu « + »
+
+Il regroupe des actions qui n'ont pas leur place dans une barre d'icônes :
+
+- Ajouter une page web, ajouter des fichiers, ajouter un dossier ;
+- Planifier une tâche, ouvrir le Computer ;
+- Créer un Dot, changer de Dot (quand il y en a plus d'un) ;
+- **Contexte** — 32K / 64K / 128K / Max (agentique) ;
+- **Compaction** — Natif / Magic Compact ;
+- **Insérer une mémoire** — les six dernières mémoires du compte, cliquables.
+
+Les deux groupes Contexte et Compaction écrivent réellement sur le Dot (`PUT /dots/:id/context-budget` et `/compaction-strategy`) : ce sont des réglages persistants déguisés en menu.
+
+## Le Wrench : chat général ou coding
+
+C'est le bouton le plus structurant du composer.
+
+- **ON** : le modèle reçoit les outils (noyau + groupes paresseux chargeables via `load_tools`), et le prompt contient la section `TOOLS`.
+- **OFF** : aucun outil n'est exposé. Le prompt contient `TOOLS — No tools are available for this model.` et la section `TOOL GROUPS` disparaît (`src/server/agent-prompt.ts`, l. 169-180).
+
+Le mécanisme est un ET logique : `toolsEnabled` du Dot **et** capacité du modèle à appeler des outils (`src/server/dot-agent.ts`, l. 1226). Un modèle sans support d'outils se comporte donc comme Wrench OFF même si l'interrupteur est allumé.
+
+Pourquoi c'est utile : un tour de chat général n'a ni schémas d'outils à charger, ni instructions de groupes, ni tentation d'appeler un outil inutile. Le prompt est plus court, le premier token arrive plus tôt, et la réponse reste conversationnelle.
+
+Le choix est persisté sur le Dot, pas sur la session.
+
+## Le cerveau et les niveaux de réflexion
+
+Le bouton cerveau bascule entre « désactivée » (`none`) et « standard » (auto). Le sélecteur voisin propose Standard (auto), Désactivée, Basse, Moyenne, Haute, Max.
+
+Deux subtilités visibles :
+
+- **Standard** n'est pas une absence de réglage : le serveur applique une heuristique locale sur le texte du tour.
+- Un niveau non supporté nativement par le modèle est **grisé** et ne peut pas être choisi. Un provider sans source de niveaux affiche un sélecteur désactivé « Standard (auto) » avec l'infobulle « En attente — source native pas encore ajoutée pour ce provider ».
+
+La valeur part en `reasoning_effort` vers la passerelle, qui l'ignore proprement pour les modèles qui ne la gèrent pas.
+
+## Pièces jointes
+
+On ajoute des fichiers par le menu **+** (ou `Mod+U`). L'upload part **immédiatement**, en arrière-plan, avant l'envoi du message (`src/client/useAttachments.ts`). Les doublons — même nom et même taille — sont ignorés avec un message, sans re-téléversement.
+
+### Limites et types
+
+Côté serveur (`src/server/attachment-routes.ts`) :
+
+- **20 fichiers maximum** par envoi ;
+- **50 Mo maximum** par fichier ;
+- aperçu inline seulement jusqu'à **5 Mo** ;
+- images envoyées au modèle plafonnées à **5 Mo**.
+
+Cinq catégories : `text`, `code`, `image`, `pdf`, `other`. Le classement se fait sur le type MIME, l'extension pour le PDF, et une liste d'extensions de code (js, ts, py, go, rs, java, sql, json, yaml, md…).
+
+### Magic bytes
+
+Le type déclaré par le navigateur n'est jamais cru. Pour les formats binaires qui reçoivent un traitement spécial — PDF, PNG, JPEG, GIF, WebP, AVIF, BMP, TIFF, ICO — le serveur lit la signature en début de fichier (`src/server/magic-bytes.ts`). En cas de discordance, le fichier est **dégradé en `other`** et l'extension ne peut pas le reclasser en `pdf`. Le SVG, textuel, n'a pas de signature et reste tel quel.
+
+### Service et sécurité
+
+Le contenu est servi avec `X-Content-Type-Options: nosniff` et `Content-Security-Policy: sandbox; default-src 'none'`. Un `text/html` est rétrogradé en `text/plain` : une pièce jointe ne peut pas exécuter de script dans l'application. Chaque pièce appartient au compte qui l'a envoyée ; celle d'un autre compte répond 404.
+
+### Ce que le modèle reçoit
+
+Les fichiers texte et code sont lus et injectés comme texte. Les images partent comme parties multimodales, une seule fois, sans repasser en base64 dans le fil. Les PDF sont traités par les outils PDF (lecture, édition, OCR) quand le groupe correspondant est chargé.
+
+## Citer un passage
+
+Sélectionner du texte dans une réponse propose une carte de citation au-dessus du champ (`quoteCard`, `src/client/Chat.tsx`, l. 1089-1105). La carte accepte un commentaire libre (« Ajouter un commentaire… ») et peut être retirée.
+
+À l'envoi, la citation est ajoutée au texte sous la forme `[Citation : …]` (l. 1014-1016). La carte est consommée au moment de l'envoi ; si le tour échoue, elle est restaurée avec le brouillon.
+
+## File d'attente de messages
+
+Pendant un tour, envoyer un message ne l'interrompt pas : il est mis en file. Chaque message en file porte un identifiant stable, son texte, les noms de pièces jointes et la citation éventuelle, ce qui permet de le retirer ou de le recharger dans l'éditeur (`src/client/chat-composer.ts`, `QueuedMessage`).
+
+`Alt+Entrée` place le message **en tête de file** au lieu de la queue : utile pour recadrer un tour en cours sans attendre la fin de la file.
+
+## Historique des prompts
+
+Deux mécanismes distincts, souvent confondus :
+
+- **↑ / ↓ dans le champ** : remonte et redescend l'historique, mais seulement quand le curseur est sur la première ligne (pour ↑) ou la dernière (pour ↓). Sinon la flèche déplace le curseur dans le texte, comme attendu.
+- **Maj+↑** : ouvre la liste complète des prompts, cliquable.
+
+L'historique vit en `localStorage` sous `nevadots:prompt-history`, avec 200 entrées maximum dont 100 avec pièces jointes. La déduplication est exacte (même prompt + même mode + mêmes pièces jointes = une seule entrée, remontée en tête). Une entrée poussée à l'envoi est retirée si le tour échoue (`src/client/prompt-history.ts`).
+
+## Brouillon persisté
+
+Le texte en cours est sauvegardé à chaque frappe (debounce 150 ms) sous `nevadots:draft:thread:<id>` en session et `nevadots:draft:home:<dotId>` à l'accueil. Un LRU de 20 brouillons évince les plus anciens (`src/client/prompt-draft.ts`).
+
+Règles de vie : chargé au montage et au changement de contexte, vidé seulement après un envoi réussi, restauré en cas d'échec si le composer n'a pas changé entre-temps. Conséquence : fermer l'onglet ne perd pas le brouillon, et passer d'une conversation à l'autre recharge le bon.
+
+## Raccourcis clavier
+
+Le routage est centralisé dans `routeComposerKeyDown` (`src/client/chat-composer.ts`).
+
+| Raccourci | Action |
+|---|---|
+| `Ctrl+Entrée` / `⌘+Entrée` | Envoyer |
+| `Entrée` | Saut de ligne (jamais d'envoi accidentel) |
+| `Alt+Entrée` | Envoyer en tête de file |
+| `Mod+U` | Ouvrir le sélecteur de fichiers |
+| `Mod+'` | Ouvrir le champ « page web » |
+| `Mod+.` | Dot suivant |
+| `Maj+Mod+.` | Dot précédent |
+| `Ctrl+G` | Ouvrir/fermer le menu « + » |
+| `Échap` | Annuler la file, fermer le menu ou la citation |
+
+`Entrée` seule n'envoie jamais : c'est une règle verrouillée, testée. Pendant une composition IME (ou `keyCode 229`), rien n'est routé — la saisie asiatique fonctionne normalement.
+
+## La notice de pré-remplissage local
+
+Avec un backend local (provider marqué `local`), le premier tour peut être long : le serveur relit tout le prompt sur CPU avant le premier token (cache froid), puis les tours suivants sont quasi instantanés.
+
+Pour ne pas laisser croire à un blocage, l'interface affiche après **8 secondes** sans texte ni réflexion :
+
+> Pré-remplissage du modèle local en cours… Premier tour plus long (cache froid), les suivants sont instantanés.
+
+La notice disparaît dès le premier token ou le premier fragment de réflexion, et ne sort **jamais** sur un backend distant (`src/client/turn-status.ts`, `shouldShowLocalPrefillNotice` ; rendu dans `Chat.tsx`, l. 1807-1812).
+
+## Pendant un tour
+
+Un seul libellé d'état à la fois, dérivé des messages et non d'un compteur séparé (`src/client/turn-status.ts`) :
+
+- « Travail en cours » — outils, réflexion, attente provider ;
+- « Génération… » — le modèle écrit du texte ;
+- « En attente d'approbation » — un brouillon de page attend l'accord ;
+- « En attente de votre réponse » — une action sur un service connecté attend l'accord ;
+- « En attente du shell » — une commande du Computer tourne.
+
+**Stop** interrompt le tour ; le pied de réponse porte alors « Interrompu ». Le message optimiste sans réponse est retiré, et le brouillon éventuel est restauré.
+
+## À retenir
+
+- Le composer est unique (accueil + session) et persiste ses réglages sur le Dot, pas sur la conversation.
+- Le Wrench coupe réellement les outils : schémas retirés, prompt allégé — c'est le mode chat général.
+- `Entrée` fait un saut de ligne ; `Ctrl/⌘+Entrée` envoie ; `Alt+Entrée` double la file par la tête.
+- Pièces jointes : upload immédiat, 20 fichiers, 50 Mo chacun, aperçu ≤5 Mo, type vérifié par magic bytes.
+- Brouillon (LRU 20) et historique (200 entrées) vivent en `localStorage` et survivent au rechargement.
+- La notice « pré-remplissage local » n'apparaît qu'après 8 s sur un provider local, jamais sur un backend distant.
