@@ -170,7 +170,7 @@ async function ask(question: string): Promise<string> {
     ragKey: CONFIG.ragKey,
     ragTimeoutMs: CONFIG.ragTimeoutMs,
   });
-  const documents = rag.covered ? rag.hits : [];
+  const documents = rag.quality ? rag.hits : [];
   const prompt = slimDocuments(documents, rag.corpusVersion);
   // Même repère temporel que le prompt réel : sans lui, le modèle invente une
   // date (constaté : « 20 août 2025 »).

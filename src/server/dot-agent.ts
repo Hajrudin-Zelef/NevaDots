@@ -1268,7 +1268,7 @@ export class DotAgent extends AbstractAgent {
                         )
                       : EMPTY_RAG;
                     if (
-                      !rag.covered &&
+                      !rag.quality &&
                       ragQuery.trim() &&
                       ragQuery.trim() !== firstQuery
                     ) {
@@ -1278,15 +1278,19 @@ export class DotAgent extends AbstractAgent {
                         controller.signal,
                       );
                     }
-                    if (rag.covered) {
+                    if (rag.quality) {
                       ragDocuments = rag.hits;
                       ragDocumentsVersion = rag.corpusVersion;
                       console.info(
-                        `[corpus] ${dot.name}: ${rag.hits.length} extrait(s) injecté(s) (version ${rag.corpusVersion})`,
+                        `[corpus] ${dot.name}: ${rag.hits.length} extrait(s) injecté(s) (version ${rag.corpusVersion}, bm25=${rag.bm25Top ?? '?'})`,
                       );
                     } else {
                       console.debug(
-                        `[corpus] ${dot.name}: pas d'injection (non couvert)`,
+                        `[corpus] ${dot.name}: pas d'injection (${
+                          rag.covered
+                            ? `couvert mais bruit BM25, bm25=${rag.bm25Top ?? '?'}`
+                            : 'non couvert'
+                        })`,
                       );
                     }
                   } catch (error) {

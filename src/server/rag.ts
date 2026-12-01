@@ -11,6 +11,15 @@ export interface RagHit {
 
 export interface RagResult {
   covered: boolean;
+  /**
+   * Signal d'injection : `quality` (BM25 au-dessus du seuil du service),
+   * pas `covered`. Un résultat `covered=true, quality=false` est du bruit
+   * mesuré (question hors corpus qui matche par coïncidence lexicale).
+   * Absent du service (ancien contrat) → repli sur `covered`.
+   */
+  quality: boolean;
+  /** Score BM25 du meilleur extrait, quand le service le fournit. */
+  bm25Top?: number;
   corpusVersion: string;
   hits: RagHit[];
 }
@@ -18,6 +27,7 @@ export interface RagResult {
 /** Résultat neutre : corpus non consulté ou question non couverte. */
 export const EMPTY_RAG: RagResult = {
   covered: false,
+  quality: false,
   corpusVersion: 'unknown',
   hits: [],
 };
@@ -134,6 +144,8 @@ export async function searchRag(
     }
     let data: {
       covered?: unknown;
+      quality?: unknown;
+      bm25Top?: unknown;
       corpusVersion?: unknown;
       hits?: unknown;
     };
@@ -146,11 +158,25 @@ export async function searchRag(
       return EMPTY_RAG;
     }
     const corpusVersion = String(data.corpusVersion ?? 'unknown');
+    // `quality` prime ; sans lui (service non mis à jour), la couverture fait
+    // foi — un 103 plus ancien ne doit pas casser l'injection.
+    const quality =
+      typeof data.quality === 'boolean' ? data.quality : data.covered === true;
+    const bm25Top =
+      typeof data.bm25Top === 'number' && Number.isFinite(data.bm25Top)
+        ? data.bm25Top
+        : undefined;
     if (data.covered === false) {
       console.info(
         `${TAG} non couvert en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
       );
-      const result: RagResult = { covered: false, corpusVersion, hits: [] };
+      const result: RagResult = {
+        covered: false,
+        quality: false,
+        bm25Top,
+        corpusVersion,
+        hits: [],
+      };
       writeCache(key, result);
       return result;
     }
@@ -174,14 +200,32 @@ export async function searchRag(
       console.warn(
         `${TAG} couvert sans extrait exploitable en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
       );
-      const result: RagResult = { covered: false, corpusVersion, hits: [] };
+      const result: RagResult = {
+        covered: false,
+        quality: false,
+        bm25Top,
+        corpusVersion,
+        hits: [],
+      };
       writeCache(key, result);
       return result;
     }
-    console.info(
-      `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
-    );
-    const result: RagResult = { covered: true, corpusVersion, hits };
+    if (!quality) {
+      console.info(
+        `${TAG} couvert mais bruit BM25 (quality=false, bm25=${bm25Top ?? '?'}) en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
+      );
+    } else {
+      console.info(
+        `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}, bm25=${bm25Top ?? '?'}) — "${short(trimmed)}"`,
+      );
+    }
+    const result: RagResult = {
+      covered: true,
+      quality,
+      bm25Top,
+      corpusVersion,
+      hits,
+    };
     writeCache(key, result);
     return result;
   } catch (error) {

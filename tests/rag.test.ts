@@ -66,6 +66,65 @@ describe('rag client (fail-open)', () => {
     expect(result.hits).toEqual([]);
   });
 
+  it('distingue qualité et couverture (bruit BM25)', async () => {
+    // Mesuré sur le service : covered=true avec un BM25 faible est du bruit
+    // (« recette de cuisine » tombait sur 3 extraits hors sujet). `quality`
+    // est le seul signal fiable pour décider d'injecter.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          corpusVersion: 'v2026-12-01',
+          covered: true,
+          quality: false,
+          bm25Top: 5.2,
+          hits: [{ title: 'Bruit', path: 'x/y.md', snippet: 'Sans rapport.' }],
+        }),
+      ),
+    );
+    const result = await searchRag('recette au chocolat', config);
+    expect(result.covered).toBe(true);
+    expect(result.quality).toBe(false);
+    expect(result.bm25Top).toBe(5.2);
+  });
+
+  it('retient la qualité quand le service la fournit', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          corpusVersion: 'v2026-12-01',
+          covered: true,
+          quality: true,
+          bm25Top: 12.181,
+          hits: [
+            { title: 'Beam', path: 'a/b.md', snippet: 'Le modèle est sorti.' },
+          ],
+        }),
+      ),
+    );
+    const result = await searchRag('le modèle Beam est-il sorti ?', config);
+    expect(result.quality).toBe(true);
+    expect(result.bm25Top).toBe(12.181);
+  });
+
+  it('reste compatible avec un service sans champ quality (ancien contrat)', async () => {
+    // Repli : sans `quality`, la couverture fait foi — un 103 non mis à jour
+    // ne doit pas casser l'injection.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          corpusVersion: 'v2026-11-18',
+          covered: true,
+          hits: [{ title: 'Kimi K3', path: 'a/b.md', snippet: 'Un modèle.' }],
+        }),
+      ),
+    );
+    const result = await searchRag('Kimi K3', config);
+    expect(result.quality).toBe(true);
+  });
+
   it('échoue en silence sur une réponse non 2xx', async () => {
     vi.stubGlobal(
       'fetch',

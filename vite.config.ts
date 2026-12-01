@@ -6,7 +6,15 @@ export default defineConfig({
   // La bibliothèque de skills (data/skills) et le bureau de plans contiennent
   // des tests tiers : jamais découverts par notre suite.
   test: {
-    exclude: [...configDefaults.exclude, 'data/**', 'OffLineFork/**'],
+    // `.agents/` = bibliothèque de skills (fichiers .test.cjs propres aux
+    // skills, hors suite projet) ; `data/` et `OffLineFork/` ne sont pas
+    // du code testable.
+    exclude: [
+      ...configDefaults.exclude,
+      'data/**',
+      'OffLineFork/**',
+      '.agents/**',
+    ],
   },
   css: { postcss: { plugins: [darkTheme()] } },
   build: {

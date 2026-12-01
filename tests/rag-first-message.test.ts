@@ -121,4 +121,39 @@ describe('RAG premier message (Dots-V4)', () => {
     expect(body).toContain('REFERENCE DATA');
     expect(body).toContain('Le fait RAG attendu pour le premier message.');
   });
+
+  it('n’injecte rien quand covered=true mais quality=false (bruit BM25)', async () => {
+    const f = fixture(`Bruit BM25 sans rapport ${Date.now()}`);
+    const network = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) => {
+        if (String(input).endsWith('/rag/search'))
+          return new Response(
+            JSON.stringify({
+              covered: true,
+              quality: false,
+              bm25Top: 5.2,
+              corpusVersion: 'v2026-12-01',
+              hits: [
+                {
+                  title: 'Hors sujet',
+                  path: '/bruit',
+                  snippet: 'Extrait sans rapport avec la question.',
+                },
+              ],
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        return completion({ role: 'assistant', content: 'Réponse.' });
+      });
+    const events = await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    expect(
+      events.filter((event) => event.type === EventType.RUN_FINISHED),
+    ).toHaveLength(1);
+    const modelCalls = network.mock.calls.filter((call) =>
+      String(call[0]).endsWith('/chat/completions'),
+    );
+    expect(modelCalls.length).toBeGreaterThan(0);
+    expect(String(modelCalls[0][1]?.body)).not.toContain('REFERENCE DATA');
+  });
 });
