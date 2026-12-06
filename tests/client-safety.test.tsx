@@ -71,6 +71,31 @@ describe('safeHref', () => {
     expect(safeHref(undefined)).toBeNull();
   });
 
+  it('neutralise les liens du viewer corpus interne (fail-closed 2026-12-06)', () => {
+    // Lien signé vers le brut d'un chunk : jamais cliquable, même en https.
+    expect(
+      safeHref(
+        'https://nws.neva-ci.pro/c/X3N1YmplY3RzL3F3ZW40Lm1k.NhRzIiaOQBr-x3aoq-nmRQ',
+      ),
+    ).toBeNull();
+    expect(safeHref('http://nws.neva-ci.pro/c/abc.def')).toBeNull();
+    expect(safeHref('https://NWS.NEVA-CI.PRO/c/abc.def')).toBeNull();
+    expect(safeHref('https://nws.neva-ci.pro./c/abc.def')).toBeNull();
+    expect(safeHref('https://nws.neva-ci.pro/rag/search')).toBeNull();
+    // Hôte ressemblant mais distinct : pas concerné.
+    expect(safeHref('https://nws.neva-ci.pro.evil.com/c/abc.def')).toBe(
+      'https://nws.neva-ci.pro.evil.com/c/abc.def',
+    );
+    // Astuce userinfo : l'hôte réel est evil.com, pas le viewer.
+    expect(safeHref('https://nws.neva-ci.pro@evil.com/x')).toBe(
+      'https://nws.neva-ci.pro@evil.com/x',
+    );
+    // Sources web publiques : toujours cliquables.
+    expect(safeHref('https://openrouter.ai/api')).toBe(
+      'https://openrouter.ai/api',
+    );
+  });
+
   it('safeHostname / safeHost ne jettent jamais sur une URL malformée', () => {
     expect(safeHostname('https://example.com:8080/x')).toBe('example.com');
     expect(safeHostname('not a url')).toBeNull();

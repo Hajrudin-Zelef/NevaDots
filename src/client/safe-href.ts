@@ -13,9 +13,21 @@
  * La CSP bloque déjà `javascript:` en pratique ; ceci est la défense
  * en profondeur côté rendu (et couvre `data:text/html`, que la CSP
  * ne bloque pas).
+ *
+ * Sont aussi neutralisés les hôtes du viewer corpus interne
+ * (`INTERNAL_VIEWER_HOSTS`) : ses liens signés (`/c/<token>`) serviraient
+ * le brut des chunks sans auth. Le modèle ne reçoit déjà aucune URL
+ * corpus, mais si un tel lien apparaissait dans une réponse, il serait
+ * rendu en texte brut (fail-closed 2026-12-06).
  */
 
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
+
+/**
+ * Hôtes du viewer corpus interne : leurs liens signés exposeraient le brut
+ * des chunks sans auth — jamais cliquables dans le rendu.
+ */
+const INTERNAL_VIEWER_HOSTS = new Set(['nws.neva-ci.pro']);
 
 /** Téléchargement same-origin : `/api/attachments/<uuid>/content[?download=1]`. */
 const ATTACHMENT_HREF_RE =
@@ -43,6 +55,9 @@ export function safeHref(href: string | undefined): string | null {
     return null;
   }
   if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return null;
+  // Viewer corpus interne : neutralisé même en http(s) (fail-closed).
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (INTERNAL_VIEWER_HOSTS.has(host)) return null;
   return trimmed;
 }
 
