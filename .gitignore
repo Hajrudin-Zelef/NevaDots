@@ -29,6 +29,11 @@ docs/Opendots/
 # Confidential fork planning notes and source masters — never committed.
 OffLineFork/
 
+# Private project brain (Operator memory) — never committed, including the
+# auto-appended journal (.operator/_journal.md). Global gitignore may also
+# cover it; this rule makes it explicit per-clone.
+.operator/
+
 # Private Dot art (owner's, ~66 Mo) and stray screenshots — never committed.
 /public/dots/leo/
 /Capture*.png

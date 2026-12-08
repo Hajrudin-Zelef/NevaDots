@@ -53,11 +53,12 @@ Contexte : NevaDots est un fork **auto-hébergé** (React 19 + Hono + SQLite, ru
 | Déployer en production (build + redémarrage du service) | `verification-before-completion` |
 
 ## 2. Chaînes (enchaîner dans cet ordre, annoncer chaque skill chargé)
-- **Feature** : `brainstorming` → `writing-plans` → `test-driven-development` → `verification-before-completion`.
-- **Bug** : `systematic-debugging` → `test-driven-development` → `code-review` → `verification-before-completion`.
+- **Feature** : `brainstorming` → `writing-plans` → `test-driven-development` → `verification-before-completion` → `memory-sync`.
+- **Bug** : `systematic-debugging` → `test-driven-development` → `code-review` → `verification-before-completion` → `memory-sync`.
 - **Audit** : `improve-codebase-architecture` → `code-review` → `security-audit` si sécu. Aucun correctif sans feu vert utilisateur.
-- **Livraison** : `writing-plans` → `subagent-driven-development` → `code-review` → `verification-before-completion` → `finishing-a-development-branch`.
+- **Livraison** : `writing-plans` → `subagent-driven-development` → `code-review` → `verification-before-completion` → `memory-sync` → `finishing-a-development-branch`.
 - **Porte NevaDots** (fin de chaîne, non négociable) : pipeline complet vert, `dist` reconstruit, service redémarré, comportement revérifié dans l'app.
+- **memory-sync** (fin de chaîne systématique) : consommer `.operator/_journal.md` — relire les entrées, promouvoir le durable (décisions → `specs/`, savoir réutilisable → `guides/`, état courant → `operator.md`, carte → `catalog.md`), **supprimer les entrées traitées** (le journal reste petit, pas de rotation). Entrées restantes relues en début de session suivante. Plan validé/enregistré → y consigner une ligne `plan: <nom> validé` le jour même. Les hooks `post-commit`/`post-merge` (`scripts/git-hooks/journal.sh`, install : `ln -s ../../scripts/git-hooks/journal.sh .git/hooks/post-commit` + idem `post-merge`) y ajoutent les faits bruts tout seuls ; jamais de secret dedans (hash/message/fichiers/dates uniquement).
 
 ## 3. Règles (non négociables)
 - Un skill à la fois (max 2–3), le plus spécifique gagne (`react-best-practices` > `frontend-design` pour React ; `systematic-debugging` > `diagnosing-bugs` pour bug ordinaire).
