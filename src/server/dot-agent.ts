@@ -677,6 +677,10 @@ export class DotAgent extends AbstractAgent {
         // SSE tee below and drop the adapter's duplicates in the subscription.
         let reasoningLive = false;
         let reasoningClosed = false;
+        // Corpus réellement injecté dans le prompt de ce tour (null tant que
+        // la pré-recherche n'a pas eu lieu) — exposé dans les stats du message.
+        let ragCorpusStats:
+          { hits: number; version: string; bm25Top?: number } | undefined;
         const emitReasoning = (event: BaseEvent) => {
           if (finished || reasoningClosed) return;
           try {
@@ -801,6 +805,7 @@ export class DotAgent extends AbstractAgent {
                   : info.cachedTokens,
               durationMs: info.durationMs,
               resolvedModel: turnUsage.resolvedModel,
+              corpus: ragCorpusStats,
             });
             saveReasoningStats(reasoningMessageId, stats);
             // F9 : relie les appels du tour aux messages servis.
@@ -1281,6 +1286,13 @@ export class DotAgent extends AbstractAgent {
                     if (rag.quality) {
                       ragDocuments = rag.hits;
                       ragDocumentsVersion = rag.corpusVersion;
+                      ragCorpusStats = {
+                        hits: rag.hits.length,
+                        version: rag.corpusVersion,
+                        ...(rag.bm25Top !== undefined
+                          ? { bm25Top: rag.bm25Top }
+                          : {}),
+                      };
                       console.info(
                         `[corpus] ${dot.name}: ${rag.hits.length} extrait(s) injecté(s) (version ${rag.corpusVersion}, bm25=${rag.bm25Top ?? '?'})`,
                       );
@@ -1545,6 +1557,7 @@ export class DotAgent extends AbstractAgent {
                       cachedTokens: turnUsage.cachedTokens,
                       durationMs: Date.now() - turnStartedAt,
                       resolvedModel: turnUsage.resolvedModel,
+                      corpus: ragCorpusStats,
                     });
                     const ids = assistantMessageIds.size
                       ? assistantMessageIds

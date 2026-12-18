@@ -9,6 +9,7 @@ import { completion } from './fixtures/model-stream.js';
 import { Store } from '../src/server/store.js';
 import { WorkspaceStore } from '../src/server/workspace.js';
 import { clearRagCache } from '../src/server/rag.js';
+import { getReasoningStats } from '../src/server/reasoning.js';
 import type { PlatformConfig } from '../src/server/platform-config.js';
 
 const databases: Array<{ close(): void }> = [];
@@ -120,6 +121,47 @@ describe('RAG premier message (Dots-V4)', () => {
     const body = String(modelCalls[0][1]?.body);
     expect(body).toContain('REFERENCE DATA');
     expect(body).toContain('Le fait RAG attendu pour le premier message.');
+  });
+
+  it('expose le corpus injecté dans les stats du message assistant', async () => {
+    const f = fixture(`Question inédite stats corpus ${Date.now()}`);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/rag/search')) {
+        return new Response(
+          JSON.stringify({
+            covered: true,
+            quality: true,
+            bm25Top: 24.418,
+            corpusVersion: 'v2026-12-01',
+            hits: [
+              {
+                title: 'Fiche 1',
+                path: '/fiche-1',
+                snippet: 'Premier extrait du corpus.',
+              },
+              {
+                title: 'Fiche 2',
+                path: '/fiche-2',
+                snippet: 'Deuxième extrait du corpus.',
+              },
+            ],
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return completion({ role: 'assistant', content: 'Réponse.' });
+    });
+    const events = await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    const start = events.find(
+      (event) =>
+        event.type === EventType.TEXT_MESSAGE_START ||
+        event.type === EventType.TEXT_MESSAGE_CHUNK,
+    ) as { messageId?: string } | undefined;
+    expect(start?.messageId).toBeTruthy();
+    expect(getReasoningStats(start!.messageId!)).toMatchObject({
+      corpus: { hits: 2, version: 'v2026-12-01', bm25Top: 24.418 },
+    });
   });
 
   it('n’injecte rien quand covered=true mais quality=false (bruit BM25)', async () => {

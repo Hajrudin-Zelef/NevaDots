@@ -11,7 +11,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { api } from './api';
-import { formatResponseMeta } from './response-stats';
+import { formatCorpusProof, formatResponseMeta } from './response-stats';
 import type { ReasoningRunStats } from '../server/reasoning.js';
 import {
   groupBlocksForApi,
@@ -341,6 +341,7 @@ export function MessageActions({
     stats: stats ?? null,
     interrupted: !!interrupted,
   });
+  const metaTitle = formatCorpusProof(stats);
 
   return (
     <>
@@ -494,7 +495,11 @@ export function MessageActions({
         )}
       </div>
       {meta && (
-        <div className="message-meta" aria-label="Détails de la réponse">
+        <div
+          className="message-meta"
+          aria-label="Détails de la réponse"
+          title={metaTitle}
+        >
           {meta}
         </div>
       )}

@@ -21,6 +21,12 @@ export interface ReasoningRunStats {
   tokensPerSecond: number | null;
   /** USD estimate, null when the model is not in the price table. */
   costUsd: number | null;
+  /** Extraits du corpus injectés dans le prompt du tour (preuve discrète). */
+  corpus?: {
+    hits: number;
+    version: string;
+    bm25Top?: number;
+  };
 }
 
 const statsByMessageId = new Map<string, ReasoningRunStats>();
@@ -299,6 +305,7 @@ export function buildReasoningStats(
     cachedTokens?: number | null;
     durationMs: number;
     resolvedModel?: string | null;
+    corpus?: ReasoningRunStats['corpus'];
   },
 ): ReasoningRunStats {
   const tokensPerSecond =
@@ -319,5 +326,6 @@ export function buildReasoningStats(
       info.completionTokens,
       info.cachedTokens,
     ),
+    ...(info.corpus ? { corpus: info.corpus } : {}),
   };
 }

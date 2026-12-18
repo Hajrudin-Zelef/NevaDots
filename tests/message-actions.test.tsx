@@ -239,6 +239,49 @@ it('pied de réponse : sans stats, pas de pied — rien d’inventé', () => {
   ).toHaveLength(0);
 });
 
+it('pied de réponse : marqueur corpus discret quand le corpus a été injecté', () => {
+  const { renderer } = renderActions({
+    agentName: 'Nev',
+    stats: {
+      model: 'glm-5.3',
+      resolvedModel: 'glm-5.3-flash',
+      durationMs: 12400,
+      promptTokens: 100,
+      cachedTokens: 10,
+      completionTokens: 250,
+      tokensPerSecond: 20.4,
+      costUsd: 0.001,
+      corpus: { hits: 3, version: 'v2026-12-01', bm25Top: 24.418 },
+    },
+  });
+  const meta = renderer.root.findByProps({ className: 'message-meta' });
+  expect(meta.children.join('')).toBe(
+    'Nev · glm-5.3-flash · 12 s · 20,4 tok/s · Corpus · 3 extraits',
+  );
+  expect(meta.props.title).toBe(
+    '3 extraits injectés dans le prompt · v2026-12-01 · BM25 24,4',
+  );
+});
+
+it('pied de réponse : pas de marqueur corpus sans injection', () => {
+  const { renderer } = renderActions({
+    agentName: 'Nev',
+    stats: {
+      model: 'glm-5.3',
+      resolvedModel: null,
+      durationMs: 3000,
+      promptTokens: 10,
+      cachedTokens: 0,
+      completionTokens: 40,
+      tokensPerSecond: 13.3,
+      costUsd: null,
+    },
+  });
+  const meta = renderer.root.findByProps({ className: 'message-meta' });
+  expect(meta.children.join('')).toBe('Nev · glm-5.3 · 3 s · 13,3 tok/s');
+  expect(meta.props.title).toBeUndefined();
+});
+
 it('pied de réponse : tour interrompu porte « Interrompu »', () => {
   const { renderer } = renderActions({
     agentName: 'Nev',

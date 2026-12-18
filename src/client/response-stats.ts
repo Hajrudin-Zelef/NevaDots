@@ -62,7 +62,30 @@ export function formatResponseMeta({
   if (duration) parts.push(duration);
   const rate = formatTokensPerSecond(stats.tokensPerSecond);
   if (rate) parts.push(rate);
+  const corpus = stats.corpus;
+  if (corpus && corpus.hits > 0)
+    parts.push(`Corpus · ${corpus.hits} extrait${corpus.hits > 1 ? 's' : ''}`);
   if (interrupted) parts.push('Interrompu');
+  return parts.join(' · ');
+}
+
+/**
+ * Preuve détaillée affichée en info-bulle du pied quand le corpus a été
+ * injecté : nombre d'extraits, version du corpus et BM25. `undefined` sinon.
+ */
+export function formatCorpusProof(
+  stats: ReasoningRunStats | null | undefined,
+): string | undefined {
+  const corpus = stats?.corpus;
+  if (!corpus || corpus.hits <= 0) return undefined;
+  const plural = corpus.hits > 1 ? 's' : '';
+  const parts = [
+    `${corpus.hits} extrait${plural} injecté${plural} dans le prompt`,
+  ];
+  if (corpus.version && corpus.version !== 'unknown')
+    parts.push(corpus.version);
+  if (typeof corpus.bm25Top === 'number' && Number.isFinite(corpus.bm25Top))
+    parts.push(`BM25 ${corpus.bm25Top.toFixed(1).replace('.', ',')}`);
   return parts.join(' · ');
 }
 
