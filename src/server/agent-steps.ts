@@ -29,6 +29,7 @@ const STEP_LABELS: Record<string, string> = {
   pdf_edit: 'Modification d’un PDF',
   pdf_ocr: 'OCR d’un PDF',
   generate_file: 'Génération d’un fichier',
+  generate_archive: 'Création d’une archive',
   generate_image: 'Génération d’une image',
   computer_preview_file: 'Ordinateur : aperçu fichier',
   computer_files_send: 'Ordinateur : envoi de fichier',

@@ -24,9 +24,9 @@ import {
   usedToolsLabel,
   type ToolIconKind,
 } from './tool-display';
-import { ThinkingOrb, orbKindForStepLabel } from './ThinkingOrb';
 import { firstSentence } from '../shared/activity';
 import { CopyButton } from './CopyButton';
+import { FoldedCode, FoldedOutput } from './FoldedOutput';
 import { api } from './api';
 
 /** Icône par famille d'affichage (une seule table, pas de switch). */
@@ -74,7 +74,6 @@ export function StepCard({
   }, [live]);
 
   const pill = runningPillLabel(steps);
-  const running = steps.find((step) => step.status === 'running');
 
   return (
     <div className={`tool-run${live ? ' live' : ''}`}>
@@ -99,11 +98,9 @@ export function StepCard({
             <ToolRunRow key={step.id} step={step} dotId={dotId} />
           ))}
           {pill && (
+            // Compteur seul : l'animation « ça travaille » vit dans la ligne
+            // de statut du tour (un seul signal à l'écran).
             <li className="tool-run-pill" aria-live="polite">
-              <ThinkingOrb
-                kind={running ? orbKindForStepLabel(running.label) : 'working'}
-                size={20}
-              />
               <span>{pill}</span>
             </li>
           )}
@@ -122,6 +119,7 @@ function ToolRunRow({ step, dotId }: { step: AgentStep; dotId?: string }) {
   // Dépliable quand il y a quelque chose à montrer (détail typé, erreur).
   const [open, setOpen] = useState(false);
   const expandable = !!(step.details || step.error);
+  const details = step.details;
   const [viewer, setViewer] = useState<
     | null
     | { title: string; status: 'loading' }
@@ -222,32 +220,31 @@ function ToolRunRow({ step, dotId }: { step: AgentStep; dotId?: string }) {
       </button>
       {open && expandable && (
         <div className="tool-run-detail">
-          {step.details?.args && (
+          {details?.args && (
             <div className="tool-run-block">
               <div className="tool-run-block-title">
                 <span>Arguments</span>
-                <CopyButton text={step.details.args} />
+                <CopyButton text={details.args} />
               </div>
-              <pre className="tool-run-code">{step.details.args}</pre>
+              <pre className="tool-run-code">{details.args}</pre>
             </div>
           )}
+          {details?.code && (
+            <FoldedCode
+              language={details.code.language}
+              path={details.code.path}
+              text={details.code.text}
+            />
+          )}
           {step.status === 'error' && step.error ? (
-            <div className="tool-run-block">
-              <div className="tool-run-block-title">
-                <span>Erreur</span>
-                <CopyButton text={step.error} />
-              </div>
-              <pre className="tool-run-code">{step.error}</pre>
-            </div>
+            <FoldedOutput title="Erreur" text={step.error} tail />
           ) : (
-            step.details?.result && (
-              <div className="tool-run-block">
-                <div className="tool-run-block-title">
-                  <span>Résultat</span>
-                  <CopyButton text={step.details.result} />
-                </div>
-                <pre className="tool-run-code">{step.details.result}</pre>
-              </div>
+            details?.result && (
+              <FoldedOutput
+                title={details.tail ? 'Sortie' : 'Résultat'}
+                text={details.result}
+                tail={details.tail}
+              />
             )
           )}
           {step.openTarget && (

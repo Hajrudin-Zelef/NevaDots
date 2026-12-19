@@ -38,15 +38,50 @@ describe('formatToolCallDetails (vue dépliée)', () => {
     expect(details.args).not.toMatch(/token|password|apiKey/);
   });
 
-  it('tronque les longues valeurs et le résultat', () => {
+  it('tronque les longues valeurs d’arguments, garde le résultat entier jusqu’à 100 000 car.', () => {
     const details = formatToolCallDetails(
-      { path: '/a/b', content: 'x'.repeat(5000) },
+      { path: '/a/b', note: 'x'.repeat(5000) },
       'y'.repeat(9000),
     )!;
     expect(details.args).toContain('…');
     expect(details.args.length).toBeLessThan(1200);
-    expect(details.result).toContain('…');
-    expect(details.result.length).toBeLessThan(4500);
+    // Plus de coupe à 4000 : l'interface replie, la donnée reste entière.
+    expect(details.result).toBe('y'.repeat(9000));
+    const huge = formatToolCallDetails({}, 'z'.repeat(150_000))!;
+    expect(huge.result).toContain('… (tronqué)');
+    expect(huge.result.length).toBeLessThan(100_100);
+  });
+
+  it('sort le code écrit des arguments (coloration) avec son langage', () => {
+    const details = formatToolCallDetails(
+      { path: 'src/app.ts', content: 'const a = 1;\n'.repeat(400) },
+      '{"ok":true}',
+      'computer_files_write',
+    )!;
+    expect(details.args).toContain('path: src/app.ts');
+    expect(details.args).not.toContain('const a');
+    expect(details.code).toEqual({
+      language: 'typescript',
+      path: 'src/app.ts',
+      text: 'const a = 1;\n'.repeat(400),
+    });
+  });
+
+  it('shell : sortie lisible (stdout, stderr, code retour) lue par la fin', () => {
+    const details = formatToolCallDetails(
+      { command: 'npm test' },
+      JSON.stringify({ stdout: 'ok 1\nok 2\n', stderr: 'warn', exitCode: 1 }),
+      'computer_exec',
+    )!;
+    expect(details.tail).toBe(true);
+    expect(details.result).toBe('ok 1\nok 2\n[stderr]\nwarn\n[code retour 1]');
+    const long = formatToolCallDetails(
+      { command: 'yes' },
+      JSON.stringify({ stdout: `${'a'.repeat(120_000)}FIN`, exitCode: 0 }),
+      'computer_exec',
+    )!;
+    expect(long.result.startsWith('… (')).toBe(true);
+    expect(long.result).toContain('FIN');
   });
 
   it('rend null quand il n’y a rien à montrer', () => {

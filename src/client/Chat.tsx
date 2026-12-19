@@ -1526,7 +1526,6 @@ export function Chat({
           dotId={dot.id}
           model={modelControls.selectedModelLabel ?? undefined}
           liveSteps={steps}
-          thinkingLabel={`${dot.name} is thinking`}
           responseStats={responseStats}
           agentName={dot.name}
           interruptedIds={interruptedIds}

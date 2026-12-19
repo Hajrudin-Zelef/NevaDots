@@ -32,40 +32,119 @@ export interface ActivityEvent {
 
 const RESULT_LIMIT = 800;
 
-/** Limites de la vue détaillée (tap sur une ligne) : bornée mais complète.
- *  Les secrets ne s'affichent JAMAIS (même tronqués) ; le reste est tronqué
- *  par valeur pour ne pas noyer le DOM. */
+/** Limites de la vue détaillée (tap sur une ligne). Les secrets ne
+ *  s'affichent JAMAIS (même tronqués). Arguments courts bornés par valeur ;
+ *  code écrit et résultat gardés presque entiers : c'est l'interface qui
+ *  replie (20 lignes + « Afficher plus »), pas la donnée qui est coupée. */
 const DETAILS_KEYS_MAX = 12;
 const DETAILS_VALUE_LIMIT = 800;
-const DETAILS_RESULT_LIMIT = 4000;
+const DETAILS_CODE_LIMIT = 100_000;
+const DETAILS_RESULT_LIMIT = 100_000;
+/** Au-delà, pas de JSON.parse pour l'affichage (contenu laissé brut). */
+const DETAILS_PARSE_LIMIT = 500_000;
+
+/** Code écrit par l'agent, affiché coloré dans la vue dépliée. */
+export interface ToolCallCode {
+  /** Langage highlight.js déduit de l'extension ('' = texte). */
+  language: string;
+  /** Nom du fichier visé (chemin ou nom généré). */
+  path: string;
+  text: string;
+}
 
 /** Détail d'un appel pour la vue dépliée : jamais de secrets. */
 export interface ToolCallDetails {
   args: string;
   result: string;
+  /** Code écrit (files_write, files_edit, generate_file). */
+  code?: ToolCallCode;
+  /** Sortie de commande : la fin compte, on montre les dernières lignes. */
+  tail?: boolean;
+}
+
+/** Outils dont la sortie se lit par la fin (shell, git). */
+const TAIL_TOOLS = new Set(['computer_exec', 'computer_git']);
+
+/** Outil → clé d'argument portant le code écrit, et clé du nom de fichier. */
+const CODE_ARGS: Record<string, { code: string; path: string }> = {
+  computer_files_write: { code: 'content', path: 'path' },
+  computer_files_edit: { code: 'newText', path: 'path' },
+  generate_file: { code: 'content', path: 'filename' },
+};
+
+const LANGUAGE_BY_EXT: Record<string, string> = {
+  ts: 'typescript',
+  tsx: 'typescript',
+  js: 'javascript',
+  jsx: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  py: 'python',
+  sh: 'bash',
+  bash: 'bash',
+  json: 'json',
+  yml: 'yaml',
+  yaml: 'yaml',
+  md: 'markdown',
+  html: 'html',
+  xml: 'xml',
+  css: 'css',
+  sql: 'sql',
+};
+
+/** Langage highlight.js d'un nom de fichier ('' = texte brut). */
+export function languageForPath(path: string): string {
+  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '';
+  return LANGUAGE_BY_EXT[ext] ?? '';
 }
 
 /**
  * Arguments + résultat formatés pour la vue dépliée d'une étape.
  * `params` : objet déjà parsé ; `resultText` : contenu brut du message
- * d'outil (JSON ou texte). `null` quand il n'y a rien à montrer.
+ * d'outil (JSON ou texte) ; `toolName` : sépare le code écrit des
+ * arguments et choisit le sens de lecture (fin pour un shell).
+ * `null` quand il n'y a rien à montrer.
  */
 export function formatToolCallDetails(
   params: Record<string, unknown>,
   resultText?: string,
+  toolName?: string,
+  /** Résultat déjà parsé par `describeToolOutcome` : évite un 2e parse. */
+  parsed?: Record<string, unknown>,
 ): ToolCallDetails | null {
+  const codeArgs = toolName ? CODE_ARGS[toolName] : undefined;
   const lines: string[] = [];
+  let code: ToolCallCode | undefined;
   for (const [key, value] of Object.entries(params ?? {})) {
     if (lines.length >= DETAILS_KEYS_MAX) break;
     // Secrets : jamais affichés. Contenus libres : affichés tronqués
     // (c'est le but de la vue dépliée).
     if (!key || UNSAFE_ARG_KEY.test(key)) continue;
+    if (codeArgs && key === codeArgs.code && typeof value === 'string') {
+      const rawPath = params[codeArgs.path];
+      const path = typeof rawPath === 'string' ? rawPath : '';
+      code = {
+        language: languageForPath(path),
+        path,
+        text:
+          value.length > DETAILS_CODE_LIMIT
+            ? `${value.slice(0, DETAILS_CODE_LIMIT)}\n… (${value.length} car., tronqué)`
+            : value,
+      };
+      continue;
+    }
     lines.push(renderDetailValue(key, value));
   }
   const args = lines.join('\n');
-  const result = truncateResult(resultText);
-  if (!args && !result) return null;
-  return { args, result };
+  const tail = !!toolName && TAIL_TOOLS.has(toolName);
+  const result = truncateResult(readableResult(resultText, parsed), tail);
+  if (!args && !result && !code) return null;
+  return {
+    args,
+    result,
+    ...(code ? { code } : {}),
+    ...(tail ? { tail } : {}),
+  };
 }
 
 function renderDetailValue(key: string, value: unknown): string {
@@ -92,16 +171,52 @@ function renderDetailValue(key: string, value: unknown): string {
   }
 }
 
-function truncateResult(resultText: string | undefined): string {
-  if (!resultText) return '';
-  const text = resultText.trim();
+/**
+ * Résultat lisible : un objet `{stdout, stderr, exitCode}` devient la
+ * sortie du terminal, `{content|text}` son texte ; le reste reste brut.
+ * Un seul parse, uniquement pour un objet JSON de taille raisonnable.
+ */
+function readableResult(
+  resultText: string | undefined,
+  parsed?: Record<string, unknown>,
+): string {
+  const text = resultText?.trim() ?? '';
+  if (!text.startsWith('{')) return text;
+  let record = parsed;
+  if (!record) {
+    if (text.length > DETAILS_PARSE_LIMIT) return text;
+    try {
+      const data: unknown = JSON.parse(text);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return text;
+      record = data as Record<string, unknown>;
+    } catch {
+      return text;
+    }
+  }
+  const str = (key: string) =>
+    typeof record[key] === 'string' ? (record[key] as string) : '';
+  if ('stdout' in record || 'stderr' in record) {
+    const parts = [str('stdout').trimEnd()];
+    if (str('stderr').trim())
+      parts.push(`[stderr]\n${str('stderr').trimEnd()}`);
+    if (typeof record.exitCode === 'number')
+      parts.push(`[code retour ${record.exitCode}]`);
+    return parts.filter(Boolean).join('\n');
+  }
+  for (const key of ['content', 'text']) {
+    const value = str(key);
+    if (value.trim()) return value;
+  }
+  return text;
+}
+
+function truncateResult(text: string, tail: boolean): string {
   if (!text) return '';
-  // Pas de JSON.parse ici : le contenu a déjà été parsé en amont
-  // (computerToolResult) et le repo exige un seul parse par résultat
-  // (gros contenus). Brut tronqué, retours conservés.
-  return text.length > DETAILS_RESULT_LIMIT
-    ? `${text.slice(0, DETAILS_RESULT_LIMIT)}… (tronqué)`
-    : text;
+  if (text.length <= DETAILS_RESULT_LIMIT) return text;
+  // Shell : la fin compte (erreurs, code retour) ; ailleurs, le début.
+  return tail
+    ? `… (${text.length - DETAILS_RESULT_LIMIT} car. masqués au début)\n${text.slice(-DETAILS_RESULT_LIMIT)}`
+    : `${text.slice(0, DETAILS_RESULT_LIMIT)}… (tronqué)`;
 }
 const SUMMARY_QUERY_LIMIT = 60;
 const SUMMARY_COMMAND_LIMIT = 80;
@@ -309,6 +424,8 @@ export function summarizeToolCall(
 export interface ToolOutcome extends ToolSummary {
   status: ActivityStatus;
   error: string;
+  /** Résultat déjà parsé (réutilisé par la vue dépliée : un seul parse). */
+  data: Record<string, unknown>;
 }
 
 /**
@@ -324,7 +441,7 @@ export function describeToolOutcome(
   const data = toolMessage ? computerToolResult(toolMessage.content) : {};
   const summary = summarizeToolCall(name, params, data);
   const { status, error } = statusFromResult(data, toolMessage);
-  return { ...summary, status, error };
+  return { ...summary, status, error, data };
 }
 
 export function computerToolResult(raw: unknown): Record<string, unknown> {

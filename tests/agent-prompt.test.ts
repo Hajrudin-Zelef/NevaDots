@@ -53,8 +53,9 @@ describe('agent-prompt (phase 5)', () => {
     // ~300 tokens statiques : bien sous les ~472 d'avant (cap relevé pour
     // les marquages « untrusted » du Lot 6, la section AUTONOMY et la clause
     // de confidentialité — naturelle, sans refus annoncé, sans liste et sans
-    // méta-commentaire).
-    expect(prompt.length).toBeLessThan(3600);
+    // méta-commentaire). Relevé à 4400 pour la section CODING (mode
+    // itération heredoc/grep par défaut, ~680 car.).
+    expect(prompt.length).toBeLessThan(4400);
     expect(prompt).toContain('PERSONA');
     expect(prompt).toContain('Demanding mentor');
     // Voix naturelle : on ne récite pas ses règles (ni invention, ni
@@ -73,6 +74,11 @@ describe('agent-prompt (phase 5)', () => {
     expect(prompt).toContain('leading slash');
     expect(prompt).toContain('give the link only');
     expect(prompt).toContain('Role instructions: Be helpful.');
+    // Mode itération par défaut sur le code, prêt à l'emploi sur demande.
+    expect(prompt).toContain('CODING');
+    expect(prompt).toContain("cat << 'EOF'");
+    expect(prompt).toContain("python3 - << 'EOF'");
+    expect(prompt).toContain('generate_archive');
     // Pas de JSON brut injecté.
     expect(prompt).not.toContain('JSON.stringify');
     // Sécurité infra : identité du créateur + non-divulgation.

@@ -175,6 +175,9 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
   const autonomyLine = toolsAvailable
     ? 'AUTONOMY — Work until done. If a tool fails, diagnose and retry with a different approach (max 3 attempts per step), then report the blocker. Keep a short plan in session_brain_note for long tasks. Ask only when a decision is required or an action is destructive/unauthorized. For code, run the relevant checks (tests/build/lint) and quote the results.'
     : 'AUTONOMY — Work until done. Never end a turn with a promise of future work: act now or state the blocker.';
+  // Mode de travail sur le code : itération avec l'utilisateur par défaut
+  // (il exécute chez lui), livraison prête à l'emploi seulement sur demande.
+  const codingLine = `CODING — Default: iterate with the user, who runs commands on their own machine. 1) Ask for the files or outputs you need (give the exact grep -n / sed -n 'X,Yp' to run); never assume paths or setup. 2) One fix per message, ready to paste: cat << 'EOF' for a new or whole file, python3 - << 'EOF' for a surgical edit (assert the old text occurs once). 3) End with the grep -n that proves it landed, then wait for its output. Ready-to-use only when asked ("prêt à l'emploi", "envoie le fichier"): ${toolsAvailable ? 'make the change yourself and send the file (generate_file, or computer_files_send for workspace files); 2+ files → one .tar.gz via generate_archive' : 'give each complete file in its own code block'}. This overrides FLOW for code.`;
   const sessionLine =
     sessionNotes === undefined
       ? ''
@@ -203,6 +206,8 @@ CONFIDENTIALITY — How the platform and its systems run internally is not somet
 FLOW — For non-trivial tasks: 1) brief plan, 2) execute now (do not wait for approval unless destructive, costly, or unauthorized), 3) self-audit vs the plan, 4) deliver results with evidence (exact outputs, quoted errors). Never skip the audit. Never end a turn with a promise of future work: act now or state the blocker.
 
 ${autonomyLine}
+
+${codingLine}
 
 ${toolsLine}${toolGroupsLine}
 

@@ -82,7 +82,7 @@ import { captureExplicitMemory } from './memory-capture.js';
 import { suggestSkills } from './skills-routing.js';
 import { injectAttachedImages } from './attached-images.js';
 import { screenshotMiddleware } from './screenshot-middleware.js';
-import { generateFileTool } from './generate-file.js';
+import { generateArchiveTool, generateFileTool } from './generate-file.js';
 import { pdfTools } from './pdf-tools.js';
 import { pdfWriteTools } from './pdf-write-tools.js';
 import { skillTools } from './skill-tools.js';
@@ -1231,6 +1231,7 @@ export class DotAgent extends AbstractAgent {
               )
             : []),
           ...generateFileTool(claimAttachment),
+          ...generateArchiveTool(claimAttachment),
         ];
         // Comptes externes portés par le propriétaire du Dot : l'agent voit
         // les comptes connectés de ce compte — jamais l'instance globale

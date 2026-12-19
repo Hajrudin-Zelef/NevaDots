@@ -22,7 +22,16 @@ import {
 import { markdownComponents } from './markdown-components';
 import { MessageActions, type SpeechTtsSettings } from './MessageActions';
 import { StepCard } from './StepCard';
+import { ProducedFiles } from './ProducedFiles';
+import { producedFilesByMessage } from './produced-files';
 import type { AgentStep } from './useAgentSteps';
+import {
+  activeStep,
+  pickThinkingWord,
+  thinkingFamilyForStep,
+  THINKING_WORDS,
+  type ThinkingFamily,
+} from './thinking-words';
 import {
   isUserTextFoldable,
   parseLineHeightPx,
@@ -269,6 +278,42 @@ export function UserMessageContent({ content }: { content: string }) {
   );
 }
 
+/** Délai entre deux mots du spinner (lisible sans être agité). */
+const THINKING_WORD_MS = 2400;
+
+/**
+ * Spinner de réflexion : un mot de la famille de la tâche en cours, changé
+ * toutes les 2,4 s. Premier rendu déterministe (1er mot de la famille) pour
+ * le rendu serveur et les tests ; le tirage aléatoire commence ensuite.
+ * Le mot est décoratif pour les lecteurs d'écran (libellé fixe à côté),
+ * sinon chaque rotation serait annoncée.
+ */
+export function ThinkingWords({
+  family,
+  label,
+}: {
+  family: ThinkingFamily;
+  label: string;
+}) {
+  const [word, setWord] = useState<string>(THINKING_WORDS[family][0]);
+  useEffect(() => {
+    setWord((previous) => pickThinkingWord(family, previous));
+    const timer = window.setInterval(
+      () => setWord((previous) => pickThinkingWord(family, previous)),
+      THINKING_WORD_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [family]);
+  return (
+    <>
+      <span className="sr-only">{label}</span>
+      <span key={word} className="turn-status-word" aria-hidden="true">
+        {word}
+      </span>
+    </>
+  );
+}
+
 function Receipt({ call }: { call: CallReceipt }) {
   return (
     <div className="call-receipt">
@@ -299,7 +344,6 @@ export function ChatTranscript({
   tts,
   onQuote,
   liveSteps,
-  thinkingLabel,
   responseStats,
   agentName,
   interruptedIds,
@@ -327,8 +371,6 @@ export function ChatTranscript({
   onQuote?: (text: string) => void;
   /** Étapes du tour en cours (carte live, ancrée à son tour). */
   liveSteps?: AgentStep[];
-  /** Texte de l'indicateur « … is thinking » quand le tour tourne sans étape. */
-  thinkingLabel?: string;
   /** Métriques `/reasoning-stats` par message assistant (pied de réponse). */
   responseStats?: Record<string, ReasoningRunStats>;
   /** Nom de l'agent (Dot) auteur des réponses (pied de réponse). */
@@ -346,6 +388,12 @@ export function ChatTranscript({
   scrollRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   const ids = new Set(messages.map((message) => message.id));
+  // Fichiers envoyés par l'agent, lus dans les résultats d'outils (pas
+  // dans le texte du modèle) : carte rendue sous le message du tour.
+  const producedFiles = useMemo(
+    () => producedFilesByMessage(messages),
+    [messages],
+  );
   const lastAssistantId = [...messages]
     .reverse()
     .find((message) => message.role === 'assistant')?.id;
@@ -373,19 +421,19 @@ export function ChatTranscript({
     liveAnchorId ??=
       lastUserIndex >= 0 ? messages[lastUserIndex].id : undefined;
   }
+  // Un seul signal « ça travaille » : la ligne de statut en bas du tour
+  // (spinner à mots). Le bloc live ne porte que les appels d'outils.
   const liveBlock =
-    running && liveAnchorId ? (
-      liveSteps?.length ? (
-        <StepCard steps={liveSteps} live dotId={dotId} />
-      ) : thinkingLabel ? (
-        <div className="thinking">
-          <span />
-          <span />
-          <span />
-          <span>{thinkingLabel}</span>
-        </div>
-      ) : null
+    running && liveAnchorId && liveSteps?.length ? (
+      <StepCard steps={liveSteps} live dotId={dotId} />
     ) : null;
+  // Travail sans attente utilisateur : mots tirés selon l'outil en cours.
+  const wordsFamily: ThinkingFamily | null =
+    statusKind === 'working'
+      ? thinkingFamilyForStep(activeStep(liveSteps))
+      : statusKind === 'shell'
+        ? 'shell'
+        : null;
   const [quote, setQuote] = useState<{
     x: number;
     y: number;
@@ -561,6 +609,9 @@ export function ChatTranscript({
                 )}
             </div>
           )}
+          {message.role === 'assistant' && producedFiles.has(message.id) && (
+            <ProducedFiles files={producedFiles.get(message.id) ?? []} />
+          )}
           {/* Pas encore de message assistant dans ce tour : le bloc live
               se rend après la bulle user qui a démarré le tour. */}
           {message.role === 'user' && message.id === liveAnchorId && liveBlock}
@@ -577,7 +628,11 @@ export function ChatTranscript({
           role="status"
         >
           <span className="turn-status-dot" aria-hidden="true" />
-          {statusLabel}
+          {wordsFamily ? (
+            <ThinkingWords family={wordsFamily} label={statusLabel} />
+          ) : (
+            statusLabel
+          )}
         </div>
       )}
     </div>

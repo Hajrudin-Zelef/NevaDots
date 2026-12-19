@@ -6652,3 +6652,89 @@ button.tool-run-line:hover {
     gap: 4px;
   }
 }
+
+/* ---------------------------------------------------------------------
+   Lot 1 (2026-12-19) : spinner à mots, « Afficher plus » des outils,
+   cartes des fichiers envoyés par l'agent.
+   --------------------------------------------------------------------- */
+.turn-status-word {
+  display: inline-block;
+  animation: nd-turn-status-word-in 0.28s ease-out;
+}
+@keyframes nd-turn-status-word-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-status-word {
+    animation: none;
+  }
+}
+.tool-run-more {
+  display: inline-flex;
+  margin: 4px 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--nd-accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tool-run-more:hover {
+  text-decoration: underline;
+}
+.tool-run-block .code-card {
+  margin: 0;
+}
+.code-card-lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.produced-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.produced-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 340px;
+  padding: 6px 8px 6px 6px;
+  border: 1px solid var(--nd-border);
+  border-radius: var(--nd-radius-xl);
+  background: var(--nd-bg-input);
+}
+.produced-file .file-card-icon {
+  width: 40px;
+  height: 40px;
+}
+.produced-file-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.produced-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--nd-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.produced-file-size {
+  color: var(--nd-text-muted);
+  font-size: 12px;
+}

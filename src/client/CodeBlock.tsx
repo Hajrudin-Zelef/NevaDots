@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Maximize2, X } from 'lucide-react';
+import { Check, Copy, Download, Maximize2, X } from 'lucide-react';
 import hljs from 'highlight.js/lib/core';
 import xml from 'highlight.js/lib/languages/xml';
 import css from 'highlight.js/lib/languages/css';
@@ -50,6 +50,45 @@ function displayLanguage(language: string): string {
   return known.charAt(0).toUpperCase() + known.slice(1);
 }
 
+/** Extension du fichier téléchargé, selon le langage du bloc. */
+const EXT_BY_LANGUAGE: Record<string, string> = {
+  javascript: 'js',
+  js: 'js',
+  typescript: 'ts',
+  ts: 'ts',
+  python: 'py',
+  bash: 'sh',
+  sh: 'sh',
+  json: 'json',
+  yaml: 'yml',
+  yml: 'yml',
+  markdown: 'md',
+  md: 'md',
+  html: 'html',
+  xml: 'xml',
+  css: 'css',
+  sql: 'sql',
+};
+
+/** Nom proposé au téléchargement d'un bloc sans nom de fichier. */
+export function downloadNameForLanguage(language: string): string {
+  return `extrait.${EXT_BY_LANGUAGE[language.toLowerCase()] ?? 'txt'}`;
+}
+
+/** Télécharge un texte comme fichier (aucun aller-retour serveur). */
+function downloadText(text: string, name: string): void {
+  const url = URL.createObjectURL(
+    new Blob([text], { type: 'text/plain;charset=utf-8' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /**
  * Bloc de code façon carte sombre : en-tête (langage, copier, agrandir),
  * coloration syntaxique highlight.js. `expand` ouvre la même carte en
@@ -59,10 +98,23 @@ function displayLanguage(language: string): string {
 export function CodeBlock({
   language,
   code,
+  fullCode,
+  filename,
+  title,
 }: {
   language: string;
+  /** Code affiché (peut être un extrait replié). */
   code: string;
+  /** Code complet pour copier / télécharger (défaut : `code`). */
+  fullCode?: string;
+  /** Nom du fichier téléchargé (défaut : extrait.<ext>). */
+  filename?: string;
+  /** Libellé d'en-tête à la place du langage (ex. chemin du fichier). */
+  title?: string;
 }) {
+  const source = fullCode ?? code;
+  const download = () =>
+    downloadText(source, filename || downloadNameForLanguage(language));
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const supported = !!language && !!hljs.getLanguage(language.toLowerCase());
@@ -77,11 +129,11 @@ export function CodeBlock({
   }, [language, code, supported]);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(source);
     } catch {
       // Repli : sélection manuelle (contexte non sécurisé, vieux navigateur).
       const area = document.createElement('textarea');
-      area.value = code;
+      area.value = source;
       document.body.append(area);
       area.select();
       document.execCommand('copy');
@@ -90,7 +142,7 @@ export function CodeBlock({
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1500);
   };
-  const label = supported ? displayLanguage(language) : 'Texte';
+  const label = title ?? (supported ? displayLanguage(language) : 'Texte');
   return (
     <>
       <div className="code-card">
@@ -105,6 +157,15 @@ export function CodeBlock({
               onClick={() => void copy()}
             >
               {copied ? <Check size={15} /> : <Copy size={15} />}
+            </button>
+            <button
+              type="button"
+              className="code-card-button"
+              aria-label="Télécharger le code"
+              title="Télécharger"
+              onClick={download}
+            >
+              <Download size={15} />
             </button>
             <button
               type="button"

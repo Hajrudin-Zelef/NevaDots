@@ -236,7 +236,6 @@ it('ancre la carte live au tour en cours : avant le texte du dernier message ass
       calls={[]}
       running
       liveSteps={[{ id: 's1', label: 'Lecture', status: 'running' }]}
-      thinkingLabel="Dot is thinking"
     />,
   );
   // La carte live (en-tête « N outils utilisés » + lignes par appel) est
@@ -255,7 +254,6 @@ it('ancre le live après la bulle user quand le tour n’a pas encore de message
       calls={[]}
       running
       liveSteps={[{ id: 's1', label: 'Lecture', status: 'running' }]}
-      thinkingLabel="Dot is thinking"
     />,
   );
   expect(html.indexOf('Question')).toBeLessThan(html.indexOf('tool-run live'));
@@ -271,7 +269,6 @@ it('n’ancre jamais le live au tour précédent : un message user plus récent 
       calls={[]}
       running
       liveSteps={[{ id: 's1', label: 'Lecture', status: 'running' }]}
-      thinkingLabel="Dot is thinking"
     />,
   );
   expect(html.indexOf('Ancienne réponse')).toBeLessThan(
