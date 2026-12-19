@@ -59,7 +59,7 @@ Ces trois variables sont souvent confondues ; elles n'ont aucun rôle commun.
 
 ### `REQUIRE_OWNER_TOKEN` n'existe plus
 
-`docs/Nevadots/SETUP.md` mentionne encore `REQUIRE_OWNER_TOKEN=false`. Cette variable n'est plus lue par le code (recherche `REQUIRE_OWNER_TOKEN` : aucune occurrence dans `src/`). L'authentification est assurée par la session, et le fail-closed par `ADMIN_MASTER_PASSWORD`.
+`REQUIRE_OWNER_TOKEN` a été retiré de `docs/Nevadots/SETUP.md` (2026-12-19). Cette variable n'est plus lue par le code (recherche `REQUIRE_OWNER_TOKEN` : aucune occurrence dans `src/`). L'authentification est assurée par la session, et le fail-closed par `ADMIN_MASTER_PASSWORD`.
 
 ---
 
