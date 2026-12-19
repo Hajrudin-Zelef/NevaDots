@@ -27,7 +27,11 @@ import {
   type ChatMessage,
 } from './context-compaction.js';
 import { magicCompactMessages } from './magic-compaction.js';
-import { createAuxFetch, resolveAuxTarget } from './aux-model.js';
+import {
+  createAuxFetch,
+  effectiveAuxConfig,
+  resolveAuxTarget,
+} from './aux-model.js';
 import { EMPTY_RAG, searchRag, type RagHit } from './rag.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
@@ -947,12 +951,14 @@ export class DotAgent extends AbstractAgent {
             baseUrl: base,
           };
         };
-        /** Lot tokens 6 : fetch des appels annexes depuis la cible `main`. */
+        /** Lot tokens 6 : fetch des appels annexes depuis la cible `main`.
+         *  Réglage du Dot (paramètres) prioritaire sur l'env AGENT_AUX_*. */
+        const auxConfig = effectiveAuxConfig(dot.auxModel, this.config, limits);
         const auxFetchFor = (main: ChatTarget) =>
           createAuxFetch(previousFetch, {
             main,
-            aux: resolveAuxTarget(main, this.config, this.config.providers),
-            reasoningEffort: this.config.auxReasoningEffort,
+            aux: resolveAuxTarget(main, auxConfig, this.config.providers),
+            reasoningEffort: auxConfig.auxReasoningEffort,
           });
         const failureText = async (response: Response) => {
           const body = await response

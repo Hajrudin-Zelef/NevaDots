@@ -1,3 +1,4 @@
+import type { DotAuxModel } from './aux-model.js';
 export type Status =
   | 'queued'
   | 'running'
@@ -238,6 +239,12 @@ export interface Dot {
    * Stratégie de compaction (phase 9) : 'native' (défaut) ou 'magic-compact'.
    */
   compactionStrategy?: 'native' | 'magic-compact' | null;
+  /**
+   * Modèle des appels annexes (notes de session, résumés de compaction) :
+   * null = réglage du serveur (env AGENT_AUX_*), 'off' = modèle du tour,
+   * sinon modèle dédié prioritaire sur l'env. Voir `./aux-model`.
+   */
+  auxModel?: DotAuxModel;
 }
 export interface Conversation {
   id: string;

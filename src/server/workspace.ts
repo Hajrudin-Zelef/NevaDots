@@ -9,6 +9,12 @@ import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AVATAR_IDS } from '../shared/avatars.js';
 import { validateLearningSettings } from '../shared/learning.js';
+import {
+  normalizeDotAuxModel,
+  parseDotAuxModel,
+  serializeDotAuxModel,
+  type DotAuxModel,
+} from '../shared/aux-model.js';
 import type { CallReceipt, Conversation, Dot, Space } from '../shared/types.js';
 
 /**
@@ -85,6 +91,7 @@ export class WorkspaceStore {
       ['dots', 'contextBudget', 'INTEGER'],
       ['dots', 'compactionStrategy', 'TEXT'],
       ['dots', 'toolsEnabled', 'INTEGER NOT NULL DEFAULT 1'],
+      ['dots', 'auxModel', 'TEXT'],
       ['thread_bindings', 'learningContainerId', 'TEXT'],
       ['thread_bindings', 'updatedAt', 'INTEGER'],
       ['thread_bindings', 'summary', 'TEXT'],
@@ -534,6 +541,7 @@ export class WorkspaceStore {
       reasoningEffort:
         row.reasoningEffort == null ? null : String(row.reasoningEffort),
       avatar: row.avatar == null ? null : String(row.avatar),
+      auxModel: parseDotAuxModel(row.auxModel),
     } as unknown as Dot;
   }
   dots(): Dot[] {
@@ -619,6 +627,29 @@ export class WorkspaceStore {
     this.db
       .prepare('UPDATE dots SET compactionStrategy=? WHERE id=? AND user_id=?')
       .run(strategy, id, this.userId);
+    return this.dot(id)!;
+  }
+  /** Modèle des appels annexes par Dot (null = réglage du serveur). Le
+   *  choix doit respecter les fournisseurs / modèles autorisés du compte. */
+  setDotAuxModel(id: string, value: DotAuxModel): Dot {
+    this.requireUser();
+    if (!this.dot(id)) throw new Error('Dot not found.');
+    const clean = normalizeDotAuxModel(value);
+    if (clean === undefined)
+      throw new Error('Réglage des appels annexes invalide.');
+    if (clean && clean !== 'off') {
+      const limits = this.userLimits();
+      if (
+        limits?.allowedProviders &&
+        !limits.allowedProviders.includes(clean.provider)
+      )
+        throw new Error('Fournisseur non autorisé pour ce compte.');
+      if (limits?.allowedModels && !limits.allowedModels.includes(clean.model))
+        throw new Error('Modèle non autorisé pour ce compte.');
+    }
+    this.db
+      .prepare('UPDATE dots SET auxModel=? WHERE id=? AND user_id=?')
+      .run(serializeDotAuxModel(clean), id, this.userId);
     return this.dot(id)!;
   }
   setDotAvatar(id: string, avatar: string | null): Dot {
@@ -739,6 +770,10 @@ export class WorkspaceStore {
     if (current.compactionStrategy != null)
       this.setDotCompactionStrategy(copy.id, current.compactionStrategy);
     if (current.toolsEnabled === false) this.setDotToolsEnabled(copy.id, false);
+    if (current.auxModel != null)
+      this.db
+        .prepare('UPDATE dots SET auxModel=? WHERE id=? AND user_id=?')
+        .run(serializeDotAuxModel(current.auxModel), copy.id, this.userId);
     return this.dot(copy.id) ?? null;
   }
   canAccessSpace(dotId: string, spaceId: string) {

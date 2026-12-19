@@ -23,6 +23,7 @@ Le type est dans `src/shared/types.ts` (`interface Dot`, l. 182-241) et le sché
 | `reasoningEffort` | Niveau de réflexion | `none/low/medium/high/max/auto/null` |
 | `contextBudget` | Fenêtre de contexte visée | `32768/65536/131072/null` |
 | `compactionStrategy` | Stratégie de compaction | `native` (défaut) ou `magic-compact` |
+| `auxModel` | Modèle des appels annexes | `null` = réglage du serveur (défaut), `'off'` ou `{ provider, model, reasoningEffort }` |
 | `avatar` | Avatar animé | un des `AVATAR_IDS` ou `null` |
 | `skillDeliveryEnabled`, `learningContainerId` | Livraison de skills / conteneur d'apprentissage | validés ensemble |
 
@@ -47,7 +48,7 @@ Le schéma est `.strict()` : un champ inconnu fait échouer la requête. Si vous
 POST /api/dots/:id/duplicate → 201
 ```
 
-`duplicateDot` (`src/server/workspace.ts`, l. 713-736) copie instructions, permissions, espaces, modèle, avatar, `skillsEnabled`, `documentsEnabled`, puis rejoue `contextBudget`, `compactionStrategy` et `toolsEnabled: false` si le Dot d'origine l'avait désactivé. Le nom devient `<nom> (copie)` tronqué à 40 caractères. C'est la façon la plus sûre de décliner un spécialiste sans repartir de zéro.
+`duplicateDot` (`src/server/workspace.ts`, l. 713-736) copie instructions, permissions, espaces, modèle, avatar, `skillsEnabled`, `documentsEnabled`, puis rejoue `contextBudget`, `compactionStrategy`, `auxModel` et `toolsEnabled: false` si le Dot d'origine l'avait désactivé. Le nom devient `<nom> (copie)` tronqué à 40 caractères. C'est la façon la plus sûre de décliner un spécialiste sans repartir de zéro.
 
 ### Réglages unitaires
 
@@ -58,6 +59,7 @@ PUT /api/dots/:id/model              { provider, model }
 PUT /api/dots/:id/reasoning          { effort }
 PUT /api/dots/:id/context-budget     { budget }
 PUT /api/dots/:id/compaction-strategy{ strategy }
+PUT /api/dots/:id/aux-model          { auxModel }
 PUT /api/dots/:id/avatar             { avatar }
 PUT /api/dots/:id/research           { allowed }
 PUT /api/dots/:id/tools              { allowed }
@@ -105,6 +107,18 @@ Deux réglages distincts, souvent confondus.
 D'où les indications du menu (« compaction ~13K » pour 32K) : c'est le seuil, pas le budget total. L'estimation est volontairement prudente — elle sert à compacter plus tôt, pas à garantir que l'appel tient exactement dans la fenêtre.
 
 Le budget et la stratégie se règlent aussi depuis le menu « + » du composer, sous « Contexte » et « Compaction » : le réglage est bien persistant par Dot, pas une préférence de session.
+
+## Appels annexes
+
+Les résumés des notes de session et de la compaction (native et magic) passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
+
+- **Réglage du serveur** (défaut, `auxModel = null`) : suit `AGENT_AUX_*` ; sans ces variables, modèle de la conversation, comme avant.
+- **Désactivé pour ce Dot** (`'off'`) : modèle de la conversation, même si l'env définit un modèle annexe.
+- **Modèle dédié** : fournisseur (seuls ceux avec une clé), modèle de sa liste, réflexion (`none/minimal/low/medium/high`, ou non envoyée).
+
+Le choix du Dot gagne sur l'env. `PUT /api/dots/:id/aux-model` refuse un fournisseur inconnu ou sans clé, un modèle hors de sa liste, et (403) un fournisseur ou modèle non autorisé pour le compte. Si les limites du compte changent après coup, le tour retombe sur le modèle de la conversation. Comme les autres réglages du Dot, seul son propriétaire le modifie ; `GET /api/aux-model` montre le réglage serveur (ids seulement). Un refus du modèle dédié relance l'appel une fois sur le modèle de la conversation.
+
+Activer un modèle dédié envoie au fournisseur choisi des extraits des conversations, sorties d'outils comprises : à éviter sur un Dot qui manipule des secrets ou des données clients.
 
 ## Les drapeaux par Dot
 
@@ -172,7 +186,7 @@ La boîte de dialogue d'un Dot a trois onglets :
 
 - **Général** — nom, instructions, avatar ;
 - **Accès & mémoire** — Espaces autorisés, destination par défaut, recherche publique, mémoires ;
-- **Automatisation** — skills locaux, corpus documentaire, connexions MCP du Dot.
+- **Automatisation** — skills locaux, corpus documentaire, appels annexes, connexions MCP du Dot.
 
 Une partie des libellés de cette boîte est encore en anglais (« Role instructions », « Space access », « Public-page research ») alors que le reste de l'application est en français : c'est un état de fait du code, pas une consigne.
 

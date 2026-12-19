@@ -271,6 +271,48 @@ describe('lot tokens 6 — modèle des appels annexes', () => {
     }
   });
 
+  it('le réglage du Dot (paramètres) passe devant l’env', async () => {
+    const net = provider();
+    const f = fixture(
+      { auxModel: 'env-model', auxReasoningEffort: 'low' },
+      { brains: true },
+    );
+    f.workspace.setDotAuxModel(f.dot.id, {
+      provider: 'absent',
+      model: 'dot-model',
+      reasoningEffort: 'minimal',
+    });
+    await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    await vi.waitFor(
+      async () => expect(await notesOf(f)).toContain('Note annexe durable.'),
+      { timeout: 2_000 },
+    );
+    const notes = net.calls.find((c) =>
+      firstSystem(c.body).startsWith(NOTES_PROMPT),
+    )!;
+    expect(notes.body.model).toBe('dot-model');
+    expect(notes.body.reasoning_effort).toBe('minimal');
+  });
+
+  it('« off » sur le Dot coupe le modèle annexe de l’env', async () => {
+    const net = provider();
+    const f = fixture(
+      { auxModel: 'env-model', auxReasoningEffort: 'low' },
+      { brains: true },
+    );
+    f.workspace.setDotAuxModel(f.dot.id, 'off');
+    await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    await vi.waitFor(
+      async () => expect(await notesOf(f)).toContain('Note annexe durable.'),
+      { timeout: 2_000 },
+    );
+    const notes = net.calls.find((c) =>
+      firstSystem(c.body).startsWith(NOTES_PROMPT),
+    )!;
+    expect(notes.body.model).toBe('custom-model');
+    expect(notes.body).not.toHaveProperty('reasoning_effort');
+  });
+
   it('lit la configuration depuis l’environnement et rejette un effort inconnu', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(

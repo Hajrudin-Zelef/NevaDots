@@ -15,6 +15,8 @@ import { reasoningLevelsFor } from './reasoning-levels.js';
 import { errorResponse } from './error-response.js';
 import { AVATAR_IDS } from '../shared/avatars.js';
 import { defaultProvider, findProvider, providersView } from './providers.js';
+import { auxServerView } from './aux-model.js';
+import { AUX_REASONING_EFFORTS } from '../shared/aux-model.js';
 const dotSchema = z
   .object({
     name: z.string().trim().min(1).max(40),
@@ -595,6 +597,55 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         .get('workspace')
         .setDotContextBudget(c.req.param('id'), data.data.budget),
     );
+  });
+  // Appels annexes : réglage serveur (env AGENT_AUX_*) affiché dans les
+  // paramètres du Dot. Ids seulement, jamais de clé ni d'URL.
+  app.get('/aux-model', (c) => c.json(auxServerView(platform.config)));
+  // Appels annexes par Dot : null = réglage du serveur, 'off' = modèle du
+  // tour, sinon modèle dédié (fournisseur avec clé, modèle de sa liste).
+  // Même droit que les autres réglages du Dot : son propriétaire.
+  app.put('/dots/:id/aux-model', async (c) => {
+    const data = z
+      .object({
+        auxModel: z.union([
+          z.null(),
+          z.literal('off'),
+          z
+            .object({
+              provider: z.string().trim().min(1).max(40),
+              model: z.string().trim().min(1).max(160),
+              reasoningEffort: z.enum(AUX_REASONING_EFFORTS).nullable(),
+            })
+            .strict(),
+        ]),
+      })
+      .strict()
+      .safeParse(await c.req.json().catch(() => null));
+    if (!data.success)
+      return c.json({ error: 'Réglage des appels annexes invalide.' }, 400);
+    const id = c.req.param('id');
+    if (!c.get('workspace').dot(id))
+      return c.json({ error: 'Dot introuvable.' }, 404);
+    const choice = data.data.auxModel;
+    if (choice && choice !== 'off') {
+      const provider = findProvider(platform.config.providers, choice.provider);
+      if (!provider) return c.json({ error: 'Fournisseur inconnu.' }, 400);
+      if (!provider.apiKey)
+        return c.json(
+          { error: 'Ce fournisseur n’a pas de clé configurée.' },
+          400,
+        );
+      if (provider.models.length && !provider.models.includes(choice.model))
+        return c.json({ error: 'Modèle inconnu pour ce fournisseur.' }, 400);
+    }
+    try {
+      return c.json(c.get('workspace').setDotAuxModel(id, choice));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/autorisé pour ce compte/.test(message))
+        return c.json({ error: message }, 403);
+      throw error;
+    }
   });
   // Phase 9 : stratégie de compaction par Dot (null = native).
   app.put('/dots/:id/compaction-strategy', async (c) => {

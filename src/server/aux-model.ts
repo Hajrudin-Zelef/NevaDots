@@ -4,6 +4,15 @@ import {
   type ChatTarget,
 } from './model-failover.js';
 import { findProvider, type ProviderConfig } from './providers.js';
+import {
+  AUX_REASONING_EFFORTS,
+  isAuxReasoningEffort,
+  type AuxModelServerView,
+  type AuxReasoningEffort,
+  type DotAuxModel,
+} from '../shared/aux-model.js';
+
+export { AUX_REASONING_EFFORTS, type AuxReasoningEffort };
 
 /**
  * Lot tokens 6 — modèle des appels annexes (résumé des notes de session,
@@ -26,19 +35,6 @@ export interface AuxModelConfig {
   auxReasoningEffort?: AuxReasoningEffort;
 }
 
-export const AUX_REASONING_EFFORTS = [
-  'none',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-] as const;
-export type AuxReasoningEffort = (typeof AUX_REASONING_EFFORTS)[number];
-
-function isEffort(value: string): value is AuxReasoningEffort {
-  return (AUX_REASONING_EFFORTS as readonly string[]).includes(value);
-}
-
 export function auxConfigFromEnv(
   env: Record<string, string | undefined>,
 ): AuxModelConfig {
@@ -49,12 +45,59 @@ export function auxConfigFromEnv(
   if (provider) out.auxProvider = provider;
   const effort = env.AGENT_AUX_REASONING_EFFORT?.trim().toLowerCase();
   if (effort) {
-    if (isEffort(effort)) out.auxReasoningEffort = effort;
+    if (isAuxReasoningEffort(effort)) out.auxReasoningEffort = effort;
     else
       console.warn(
         `[model] AGENT_AUX_REASONING_EFFORT="${effort}" ignoré (attendu : ${AUX_REASONING_EFFORTS.join('|')})`,
       );
   }
+  return out;
+}
+
+/** Vue client du réglage serveur (env) : ids seulement, jamais de clé. */
+export function auxServerView(server: AuxModelConfig): AuxModelServerView {
+  return {
+    model: server.auxModel?.trim() || null,
+    provider: server.auxProvider?.trim() || null,
+    reasoningEffort: server.auxReasoningEffort ?? null,
+  };
+}
+
+/**
+ * Réglage effectif d'un tour. Le choix du Dot (paramètres) gagne sur l'env :
+ * `'off'` coupe le modèle annexe même si l'env en définit un, `null` laisse
+ * l'env décider. Un choix devenu interdit pour le compte (limites changées
+ * après coup) retombe sur le modèle du tour plutôt que d'envoyer les
+ * extraits à un fournisseur non autorisé.
+ */
+export function effectiveAuxConfig(
+  dotAux: DotAuxModel | undefined,
+  server: AuxModelConfig,
+  limits?: {
+    allowedProviders: string[] | null;
+    allowedModels: string[] | null;
+  },
+): AuxModelConfig {
+  if (dotAux === 'off') return {};
+  if (!dotAux) {
+    const out: AuxModelConfig = {};
+    if (server.auxModel) out.auxModel = server.auxModel;
+    if (server.auxProvider) out.auxProvider = server.auxProvider;
+    if (server.auxReasoningEffort)
+      out.auxReasoningEffort = server.auxReasoningEffort;
+    return out;
+  }
+  if (
+    (limits?.allowedProviders &&
+      !limits.allowedProviders.includes(dotAux.provider)) ||
+    (limits?.allowedModels && !limits.allowedModels.includes(dotAux.model))
+  )
+    return {};
+  const out: AuxModelConfig = {
+    auxModel: dotAux.model,
+    auxProvider: dotAux.provider,
+  };
+  if (dotAux.reasoningEffort) out.auxReasoningEffort = dotAux.reasoningEffort;
   return out;
 }
 

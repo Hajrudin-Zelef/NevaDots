@@ -76,7 +76,7 @@ Un tour s'arrête naturellement quand le modèle rend une réponse finale. Les v
 | `AGENT_TTFT_TIMEOUT_MS` | désactivé | Si défini et si `AGENT_FALLBACK_MODEL` existe : bascule vers le modèle de repli quand le premier token tarde (`index.ts:142-148`). |
 | `AGENT_FALLBACK_MODEL` | vide | Modèle de repli. Doit exister chez le provider ciblé. |
 | `AGENT_FALLBACK_PROVIDER` | provider courant | Provider du modèle de repli. |
-| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session et résumés de compaction (`aux-model.ts`). Refusé → une relance sur le modèle du tour. |
+| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session et résumés de compaction (`aux-model.ts`). Refusé → une relance sur le modèle du tour. Le réglage « Appels annexes » d'un Dot (Automatisation) passe devant ces trois variables ; voir `11-dots-espaces.md`. |
 | `AGENT_AUX_PROVIDER` | provider du tour | Provider du modèle annexe (id). Inconnu → provider du tour. |
 | `AGENT_AUX_REASONING_EFFORT` | non envoyé | `none`, `minimal`, `low`, `medium` ou `high`, envoyé en `reasoning_effort` sur les appels annexes seulement. Valeur inconnue ignorée. |
 

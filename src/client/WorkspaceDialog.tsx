@@ -40,6 +40,7 @@ import { VoicePanel } from './VoicePanel';
 import { FaqDialog } from './FaqDialog';
 import { ProfileDialog } from './ProfileDialog';
 import { ModelSelectorPanel } from './ModelSelectorPanel';
+import { AuxModelSection } from './AuxModelSection';
 
 import { DeepThinkPanel } from './DeepThinkPanel';
 import { AvatarPanel } from './AvatarPanel';
@@ -589,6 +590,16 @@ export function WorkspaceDialog({
                 </span>
               </label>
             </fieldset>
+          )}
+          {dialog.type === 'dot' && dotTab === 'automation' && dialog.dot && (
+            <AuxModelSection
+              dot={dialog.dot}
+              save={(dotId, auxModel) =>
+                mutate(`/dots/${encodeURIComponent(dotId)}/aux-model`, 'PUT', {
+                  auxModel,
+                })
+              }
+            />
           )}
           {dialog.type === 'dot' && dotTab === 'automation' && dialog.dot && (
             <ConnectionsSection dotId={dialog.dot.id} />
