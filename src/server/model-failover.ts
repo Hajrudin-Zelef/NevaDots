@@ -81,3 +81,56 @@ export function retargetChatCompletions(
     init: { ...init, headers, body: JSON.stringify(body) },
   };
 }
+
+/** Erreurs passagères d'un provider : relancer la même requête a un sens. */
+export function isTransientStatus(status: number): boolean {
+  return (
+    status === 408 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  );
+}
+
+/** Attente max acceptée avant une relance ; au-delà (quota épuisé), on échoue tout de suite. */
+export const MAX_RETRY_DELAY_MS = 30_000;
+
+/**
+ * Délai avant la relance n° `attempt` (0 = première). `Retry-After` (secondes
+ * ou date HTTP) prime ; sinon backoff exponentiel 1 s, 2 s… avec gigue.
+ * `null` = le provider demande d'attendre trop longtemps : ne pas relancer.
+ */
+export function retryDelayMs(
+  retryAfter: string | null,
+  attempt: number,
+  now = Date.now(),
+): number | null {
+  const value = retryAfter?.trim();
+  if (value) {
+    const seconds = Number(value);
+    const ms = Number.isFinite(seconds)
+      ? seconds * 1000
+      : Date.parse(value) - now;
+    if (Number.isFinite(ms))
+      return ms > MAX_RETRY_DELAY_MS ? null : Math.max(0, Math.ceil(ms));
+  }
+  return 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
+}
+
+/** Pause annulable : rejette avec la raison du signal. */
+export function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}

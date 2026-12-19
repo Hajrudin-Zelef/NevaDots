@@ -54,6 +54,10 @@ export interface PlatformConfig extends WebConfig {
   /** Timeout du premier token avant bascule vers le modèle de secours (ms).
    * 0/absent = désactivé. Env AGENT_TTFT_TIMEOUT_MS. */
   ttftTimeoutMs?: number;
+  /** Inactivité max d'un flux modèle après son premier morceau (ms) ; au-delà
+   * le flux est coupé. Défaut 300 000 ; 0 = désactivé.
+   * Env AGENT_STREAM_IDLE_TIMEOUT_MS. */
+  streamIdleTimeoutMs?: number;
   /** Modèle de secours quand le premier token dépasse le timeout.
    * Env AGENT_FALLBACK_MODEL. */
   fallbackModel?: string;

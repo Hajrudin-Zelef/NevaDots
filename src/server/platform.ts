@@ -11,7 +11,7 @@ import type { BaseEvent, Message, RunAgentInput } from '@ag-ui/core';
 import { Store } from './store.js';
 import { WorkspaceStore } from './workspace.js';
 import { DotAgent } from './dot-agent.js';
-import { currentTurnText } from './headless.js';
+import { currentTurnText, waitForIdleThread } from './headless.js';
 import { setupStatus, type PlatformConfig } from './platform-config.js';
 import { validateRuntimeScope } from './runtime-scope.js';
 import { SetupTelemetry } from './setup-telemetry.js';
@@ -286,6 +286,7 @@ export class Platform {
         : metadata?.opendotsSource === 'scheduled_task'
           ? scheduledTaskMessagePrefix
           : '';
+    await waitForIdleThread(() => this.runner.isRunning({ threadId }), signal);
     const prior = this.runner.getThreadMessages(threadId);
     const messages: Message[] = [
       ...prior,

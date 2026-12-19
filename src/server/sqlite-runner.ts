@@ -104,53 +104,94 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
     }
   }
 
+  /**
+   * Charge au boot les threads persistés, du moins récemment actif au plus
+   * récent : le store mémoire étant LRU et borné (1000 threads, 512 Mo),
+   * ce sont les threads récents qui restent chargés. Les autres sont
+   * rechargés à la demande (`ensureLoaded`).
+   */
   private rehydrate() {
     let skipped = 0;
     const threads = this.db
       .prepare(
-        'SELECT thread_id, messages FROM runner_threads ORDER BY created_at',
+        `SELECT t.thread_id, t.messages FROM runner_threads t
+         LEFT JOIN (SELECT thread_id, MAX(seq) AS last FROM runner_runs GROUP BY thread_id) r
+           ON r.thread_id = t.thread_id
+         ORDER BY COALESCE(r.last, 0), t.created_at`,
       )
       .all() as Array<Record<string, unknown>>;
-    for (const thread of threads) {
-      const threadId = String(thread.thread_id);
-      let messages: unknown[];
-      try {
-        messages = JSON.parse(String(thread.messages)) as unknown[];
-      } catch {
-        // Ligne corrompue : ignorée (jamais supprimée — restauration manuelle
-        // possible), boot avec avertissement au lieu du crash.
-        skipped += 1;
-        continue;
-      }
-      globalStore.getOrCreate(threadId);
-      const runs = this.db
-        .prepare(
-          'SELECT run_id, agent_id, parent_run_id, events, created_at FROM runner_runs WHERE thread_id = ? ORDER BY seq',
-        )
-        .all(threadId) as Array<Record<string, unknown>>;
-      for (const run of runs) {
-        let events: unknown[];
-        try {
-          events = JSON.parse(String(run.events)) as unknown[];
-        } catch {
-          skipped += 1;
-          continue;
-        }
-        globalStore.appendRun(threadId, {
-          runId: String(run.run_id),
-          agentId: run.agent_id == null ? null : String(run.agent_id),
-          parentRunId:
-            run.parent_run_id == null ? null : String(run.parent_run_id),
-          events,
-          messages,
-          createdAt: Number(run.created_at),
-        });
-      }
-    }
+    for (const thread of threads)
+      skipped += this.loadThread(String(thread.thread_id), thread.messages);
     if (skipped)
       console.warn(
         `SqliteAgentRunner: ${skipped} ligne(s) corrompue(s) ignorée(s) au boot (conservées en DB pour restauration manuelle).`,
       );
+  }
+
+  /**
+   * Charge un thread persisté dans le store mémoire. Retourne le nombre de
+   * lignes corrompues ignorées (jamais supprimées — restauration manuelle).
+   */
+  private loadThread(threadId: string, rawMessages: unknown): number {
+    let messages: unknown[];
+    try {
+      messages = JSON.parse(String(rawMessages)) as unknown[];
+    } catch {
+      return 1;
+    }
+    let skipped = 0;
+    const runs = this.db
+      .prepare(
+        'SELECT run_id, agent_id, parent_run_id, events, created_at FROM runner_runs WHERE thread_id = ? ORDER BY seq',
+      )
+      .all(threadId) as Array<Record<string, unknown>>;
+    const parsed: PersistedRun[] = [];
+    for (const run of runs) {
+      try {
+        parsed.push({
+          runId: String(run.run_id),
+          agentId: run.agent_id == null ? null : String(run.agent_id),
+          parentRunId:
+            run.parent_run_id == null ? null : String(run.parent_run_id),
+          events: JSON.parse(String(run.events)) as unknown[],
+          messages: [],
+          createdAt: Number(run.created_at),
+        });
+      } catch {
+        skipped += 1;
+      }
+    }
+    globalStore.getOrCreate(threadId);
+    // Le snapshot n'est porté que par le dernier run : le sérialiser à chaque
+    // run (estimation d'octets) rendait le boot quadratique.
+    if (parsed.length) parsed[parsed.length - 1].messages = messages;
+    for (const run of parsed) globalStore.appendRun(threadId, run);
+    // Thread sans run lisible : le snapshot reste la source de l'affichage.
+    if (!parsed.length) {
+      const state = globalStore.peek(threadId);
+      if (state) state.messagesSnapshot = messages;
+    }
+    return skipped;
+  }
+
+  /**
+   * Recharge depuis SQLite un thread absent du store mémoire (évincé par la
+   * borne LRU de CopilotKit). Sans cela, un vieux thread s'affichait vide et
+   * le run suivant écrasait son historique persisté.
+   */
+  private ensureLoaded(threadId: string) {
+    if (globalStore.peek(threadId)) return;
+    try {
+      const row = this.db
+        .prepare('SELECT messages FROM runner_threads WHERE thread_id = ?')
+        .get(threadId) as { messages?: unknown } | undefined;
+      if (row) this.loadThread(threadId, row.messages);
+    } catch (error) {
+      console.error(
+        'SqliteAgentRunner: rechargement du thread impossible.',
+        error instanceof Error ? error.message : error,
+      );
+    }
   }
 
   /**
@@ -180,38 +221,76 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
       .run(userId);
   }
 
+  /**
+   * Persiste un thread à la fin d'un run : append-only (seuls les runs
+   * absents de la base sont insérés), en une transaction. La mémoire est
+   * bornée (100 runs/thread) : réécrire la base depuis la mémoire perdait les
+   * anciens runs, et coûtait O(N) écritures par tour.
+   *
+   * Appelée depuis un callback rxjs : une exception ici deviendrait une
+   * erreur non gérée asynchrone (uncaughtException → arrêt du serveur).
+   */
   private persist(threadId: string) {
-    const thread = globalStore.peek(threadId);
-    if (!thread) return;
-    const owner = this.ownerOfThread(threadId);
-    this.db
-      .prepare('DELETE FROM runner_runs WHERE thread_id = ?')
-      .run(threadId);
-    const insert = this.db.prepare(
-      'INSERT INTO runner_runs (thread_id, run_id, agent_id, parent_run_id, events, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    );
-    for (const run of thread.historicRuns) {
-      insert.run(
-        threadId,
-        run.runId,
-        run.agentId ?? 'default',
-        run.parentRunId ?? null,
-        JSON.stringify(run.events ?? []),
-        run.createdAt ?? Date.now(),
-        owner,
+    try {
+      const thread = globalStore.peek(threadId);
+      if (!thread) return;
+      const owner = this.ownerOfThread(threadId);
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        const known = new Set(
+          (
+            this.db
+              .prepare('SELECT run_id FROM runner_runs WHERE thread_id = ?')
+              .all(threadId) as Array<{ run_id: unknown }>
+          ).map((row) => String(row.run_id)),
+        );
+        const insert = this.db.prepare(
+          'INSERT INTO runner_runs (thread_id, run_id, agent_id, parent_run_id, events, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        );
+        for (const run of thread.historicRuns) {
+          if (known.has(run.runId)) continue;
+          insert.run(
+            threadId,
+            run.runId,
+            run.agentId ?? 'default',
+            run.parentRunId ?? null,
+            JSON.stringify(run.events ?? []),
+            run.createdAt ?? Date.now(),
+            owner,
+          );
+        }
+        // Propriétaire aligné sur la fiche (comme l'ancienne réécriture).
+        this.db
+          .prepare(
+            'UPDATE runner_runs SET user_id = ? WHERE thread_id = ? AND user_id IS NOT ?',
+          )
+          .run(owner, threadId, owner);
+        const createdAt = thread.historicRuns[0]?.createdAt ?? Date.now();
+        this.db
+          .prepare(
+            'INSERT INTO runner_threads (thread_id, messages, created_at, user_id) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET messages = excluded.messages, user_id = excluded.user_id',
+          )
+          .run(
+            threadId,
+            JSON.stringify(thread.messagesSnapshot ?? []),
+            createdAt,
+            owner,
+          );
+        this.db.exec('COMMIT');
+      } catch (error) {
+        try {
+          this.db.exec('ROLLBACK');
+        } catch {
+          /* transaction déjà annulée */
+        }
+        throw error;
+      }
+    } catch (error) {
+      console.error(
+        `SqliteAgentRunner: persistance du thread ${threadId} échouée (réessayée au prochain run).`,
+        error instanceof Error ? error.message : error,
       );
     }
-    const createdAt = thread.historicRuns[0]?.createdAt ?? Date.now();
-    this.db
-      .prepare(
-        'INSERT INTO runner_threads (thread_id, messages, created_at, user_id) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET messages = excluded.messages, user_id = excluded.user_id',
-      )
-      .run(
-        threadId,
-        JSON.stringify(thread.messagesSnapshot ?? []),
-        createdAt,
-        owner,
-      );
   }
 
   /**
@@ -241,9 +320,20 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
   }
 
   override run(request: AgentRunnerRunRequest) {
+    this.ensureLoaded(request.threadId);
     const observable = super.run(request);
     observable.subscribe({ complete: () => this.persist(request.threadId) });
     return observable;
+  }
+
+  override getThreadMessages(threadId: string) {
+    this.ensureLoaded(threadId);
+    return super.getThreadMessages(threadId);
+  }
+
+  override getThreadEvents(threadId: string) {
+    this.ensureLoaded(threadId);
+    return super.getThreadEvents(threadId);
   }
 
   /** Drop a thread's persisted and in-memory history. */

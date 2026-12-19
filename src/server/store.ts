@@ -27,6 +27,8 @@ import type {
 export type Claim = Task & { lease: string };
 /** Retard au-delà duquel un run est signalé « en retard » (comme Nod). */
 const LATE_AFTER_MS = 10 * 60_000;
+/** Bail d'un run planifié ; renouvelé par le Runner tant qu'il tourne. */
+const LEASE_MS = 180_000;
 /** Backoff d'échec : 2^n minutes, plafonné à 24 h. */
 const MAX_BACKOFF_MS = 24 * 3600_000;
 
@@ -628,7 +630,7 @@ export class Store {
           )
           .run(
             lease,
-            now + 180_000,
+            now + LEASE_MS,
             late ? 'late' : (task.lastStatus ?? null),
             now,
             task.id,
@@ -654,6 +656,19 @@ export class Store {
       }
       return null;
     });
+  }
+  /** Prolonge le bail d'un run en cours (même durée qu'au claim). */
+  renewLease(claim: Claim, now = Date.now()): boolean {
+    const userId = this.requireUser();
+    return (
+      Number(
+        this.db
+          .prepare(
+            "UPDATE tasks SET leaseUntil=? WHERE id=? AND lease=? AND status='running' AND user_id=?",
+          )
+          .run(now + LEASE_MS, claim.id, claim.lease, userId).changes,
+      ) > 0
+    );
   }
   owns(claim: Claim): boolean {
     const task = this.task(claim.id);

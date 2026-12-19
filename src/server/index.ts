@@ -114,6 +114,11 @@ const config: PlatformConfig = {
   ragKey: process.env.RAG_KEY,
   ragTimeoutMs: positiveInt(process.env.RAG_TIMEOUT_MS),
   ttftTimeoutMs: positiveInt(process.env.AGENT_TTFT_TIMEOUT_MS),
+  // « 0 » désactive explicitement la coupure ; absent = défaut de l'agent.
+  streamIdleTimeoutMs:
+    process.env.AGENT_STREAM_IDLE_TIMEOUT_MS?.trim() === '0'
+      ? 0
+      : positiveInt(process.env.AGENT_STREAM_IDLE_TIMEOUT_MS),
   fallbackModel: process.env.AGENT_FALLBACK_MODEL,
   fallbackProvider: process.env.AGENT_FALLBACK_PROVIDER,
   computerSupervisorUrl: process.env.COMPUTER_SUPERVISOR_URL,
@@ -173,6 +178,9 @@ const runner = new Runner(
     });
     return { text, sources: [], sample: false };
   },
+  // Plusieurs tâches planifiées en parallèle (défaut 2) : une tâche longue
+  // ne bloque plus les autres.
+  { concurrency: positiveInt(process.env.SCHEDULER_CONCURRENCY) ?? 2 },
 );
 const appOrigins = resolveAppOrigins(
   process.env.APP_ORIGIN,

@@ -23,13 +23,16 @@ import {
 } from './context-compaction.js';
 import { magicCompactMessages } from './magic-compaction.js';
 import { EMPTY_RAG, searchRag, type RagHit } from './rag.js';
-import { readFirstChunk, rebuildResponse } from './ttft.js';
+import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
 import { classifyModelError } from './model-errors.js';
 import {
+  isTransientStatus,
   retargetChatCompletions,
+  retryDelayMs,
   sameChatTarget,
   shouldFailover,
+  sleep,
   type ChatTarget,
 } from './model-failover.js';
 import { AbstractAgent } from '@ag-ui/client';
@@ -96,6 +99,10 @@ const channelError = () => ({
 });
 /** Wall-clock ceiling for one chat turn (env AGENT_TURN_TIMEOUT_MS). */
 const DEFAULT_TURN_TIME_LIMIT_MS = 60 * 60_000;
+/** Flux modèle muet après son premier morceau : coupé au-delà (5 min). */
+const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 5 * 60_000;
+/** Relances d'une erreur passagère du provider (429/5xx/réseau), hors loopback. */
+const MODEL_TRANSIENT_RETRIES = 2;
 /**
  * Safety cap on model turns inside one chat turn (env
  * AGENT_MAX_ITERATIONS). The loop stops naturally as soon as the model
@@ -989,7 +996,46 @@ export class DotAgent extends AbstractAgent {
         // preserving abort signals and non-model errors untouched.
         // Le wrapper est scopé au run via AsyncLocalStorage (voir
         // `ensureFetchDispatcher`) : le global reste le répartiteur stable.
-        const wrappedFetch = (async (
+        /**
+         * Relance la même requête sur une erreur passagère (429/5xx, panne
+         * réseau), en respectant `Retry-After`. Remplace les relances du SDK
+         * (`maxRetries: 0`) : celui-ci voyait nos erreurs HTTP comme des
+         * pannes réseau et relançait aussi les 400/401/403, sans attendre
+         * `Retry-After`. Pas de relance en loopback (diagnostic local direct)
+         * ni quand le Dot a changé de modèle (la bascule prend le relais).
+         */
+        const fetchModelWithRetry = async (
+          input: RequestInfo | URL,
+          init?: RequestInit,
+        ): Promise<Response> => {
+          for (let attempt = 0; ; attempt++) {
+            const last =
+              attempt >= MODEL_TRANSIENT_RETRIES ||
+              isLoopbackTarget() ||
+              moveToCurrentModel(init) !== null;
+            let response: Response;
+            try {
+              response = await reasoningFetch(input as never, init);
+            } catch (error) {
+              if (last || isAbortLike(error, init?.signal)) throw error;
+              await sleep(retryDelayMs(null, attempt) ?? 0, init?.signal);
+              continue;
+            }
+            if (response.ok || last || !isTransientStatus(response.status))
+              return response;
+            const delay = retryDelayMs(
+              response.headers.get('retry-after'),
+              attempt,
+            );
+            if (delay === null) return response;
+            await response.body?.cancel().catch(() => {});
+            console.warn(
+              `[model] HTTP ${response.status} — relance ${attempt + 1}/${MODEL_TRANSIENT_RETRIES} dans ${delay} ms`,
+            );
+            await sleep(delay, init?.signal);
+          }
+        };
+        const baseFetch = (async (
           input: RequestInfo | URL,
           init?: RequestInit,
         ) => {
@@ -1013,10 +1059,9 @@ export class DotAgent extends AbstractAgent {
             }
           }
           try {
-            const response = await reasoningFetch(
-              requestInput as never,
-              requestInit,
-            );
+            const response = isModelCall
+              ? await fetchModelWithRetry(requestInput, requestInit)
+              : await reasoningFetch(requestInput as never, requestInit);
             if (isModelCall && !response.ok) {
               lastModelFailure = { status: response.status };
               // Échec du provider : si le Dot a changé de modèle, on
@@ -1109,6 +1154,25 @@ export class DotAgent extends AbstractAgent {
             });
           }
         }) as typeof fetch;
+        const streamIdleTimeoutMs =
+          this.config.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+        const wrappedFetch = (async (
+          input: RequestInfo | URL,
+          init?: RequestInit,
+        ) => {
+          const response = await baseFetch(input, init);
+          const url =
+            typeof input === 'string'
+              ? input
+              : input instanceof URL
+                ? input.href
+                : input.url;
+          return response.ok &&
+            streamIdleTimeoutMs > 0 &&
+            isChatCompletions(url)
+            ? withIdleTimeout(response, streamIdleTimeoutMs)
+            : response;
+        }) as typeof fetch;
         // Le répartiteur global reste en place (stable entre les runs) : la
         // restauration par run est devenue inutile — le contexte meurt seul.
         restoreFetch = () => {};
@@ -1117,7 +1181,8 @@ export class DotAgent extends AbstractAgent {
           apiKey,
           baseURL: baseUrl,
           api: 'chat-completions',
-          maxRetries: 1,
+          // Relances gérées par fetchModelWithRetry (statut + Retry-After).
+          maxRetries: 0,
         });
         // Un fichier produit (generate_file, pdf_edit/ocr) doit être
         // immédiatement rattaché au compte : sans claim, le lien de

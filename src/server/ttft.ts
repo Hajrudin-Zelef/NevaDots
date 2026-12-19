@@ -83,3 +83,66 @@ export function rebuildResponse(
     headers,
   });
 }
+
+/** Erreur levée quand un flux modèle ne renvoie plus rien. */
+export class StreamIdleError extends Error {
+  constructor(ms: number) {
+    super(
+      `Le modèle n’envoie plus rien depuis ${Math.round(ms / 1000)} s : flux coupé. Dis « continue » pour reprendre.`,
+    );
+    this.name = 'StreamIdleError';
+  }
+}
+
+/**
+ * Coupe un flux qui reste muet plus de `ms` après son premier morceau. Le
+ * premier morceau n'est pas borné ici (pré-remplissage long, raisonnement :
+ * c'est le rôle du garde TTFT et de la limite de tour). Sans cette garde, un
+ * provider figé en plein flux bloquait le tour jusqu'à sa limite (60 min).
+ */
+export function withIdleTimeout(response: Response, ms: number): Response {
+  if (!response.body || !(ms > 0)) return response;
+  const reader = response.body.getReader();
+  let started = false;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const read = reader.read();
+        const result = started
+          ? await Promise.race([
+              read,
+              new Promise<'idle'>((resolve) => {
+                timer = setTimeout(() => resolve('idle'), ms);
+              }),
+            ])
+          : await read;
+        if (result === 'idle') {
+          void reader.cancel().catch(() => {});
+          controller.error(new StreamIdleError(ms));
+          return;
+        }
+        if (result.done) controller.close();
+        else {
+          started = true;
+          controller.enqueue(result.value);
+        }
+      } catch (error) {
+        controller.error(error);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    },
+    cancel(reason) {
+      void reader.cancel(reason).catch(() => {});
+    },
+  });
+  const headers = new Headers(response.headers);
+  headers.delete('content-encoding');
+  headers.delete('content-length');
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}

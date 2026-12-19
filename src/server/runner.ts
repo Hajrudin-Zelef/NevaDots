@@ -9,8 +9,15 @@ function formatTimeout(ms: number): string {
   if (ms >= 1000) return `${Math.round(ms / 1000)} s`;
   return `${ms} ms`;
 }
+/** Renouvellement du bail d'une tâche en cours (bail initial : 3 min). */
+const LEASE_RENEW_MS = 60_000;
+export interface RunnerOptions {
+  /** Tâches planifiées exécutées en parallèle (défaut 1). Env SCHEDULER_CONCURRENCY. */
+  concurrency?: number;
+}
 export class Runner {
   private timer?: ReturnType<typeof setInterval>;
+  private readonly concurrency: number;
   /** Runs actifs : contrôleur + propriétaire (un compte ne tue que les siens). */
   private active = new Map<
     string,
@@ -25,7 +32,11 @@ export class Runner {
       signal: AbortSignal,
       progress: (text: string) => void,
     ) => Promise<Result>,
-  ) {}
+    options: RunnerOptions = {},
+  ) {
+    const wanted = Math.floor(options.concurrency ?? 1);
+    this.concurrency = Number.isFinite(wanted) && wanted >= 1 ? wanted : 1;
+  }
   start() {
     if (!this.timer) {
       this.timer = setInterval(() => void this.tick(), 1000);
@@ -79,19 +90,40 @@ export class Runner {
       );
     }
   }
+  /**
+   * Réclame des tâches tant qu'il reste des places, puis attend celles
+   * lancées par ce tick. Les ticks suivants (intervalle 1 s) comblent les
+   * places libérées sans attendre la fin des runs longs.
+   */
   private async runTick() {
-    if (this.active.size) return;
-    const claim = this.store.claim();
-    if (!claim) return;
+    const launched: Promise<void>[] = [];
+    while (this.active.size < this.concurrency) {
+      const claim = this.store.claim();
+      if (!claim) break;
+      launched.push(this.runClaim(claim));
+    }
+    if (!launched.length) return;
+    const results = await Promise.allSettled(launched);
+    if (results.some((result) => result.status === 'rejected'))
+      throw new Error('Background run failed.');
+  }
+  private async runClaim(claim: Claim) {
     // L'exécution est portée par le propriétaire de la tâche : réglages,
     // mémoires, événements, finish/fail ne voient que son monde.
     const scoped = this.store.forUser(claim.userId);
     const controller = new AbortController();
     this.active.set(claim.id, { controller, userId: claim.userId });
+    let lastRenew = Date.now();
     const ownershipCheck = setInterval(() => {
       try {
         if (!scoped.owns(claim))
           controller.abort(new Error('Run permission or lease was revoked.'));
+        // Bail renouvelé : avec plusieurs runs en parallèle, un claim
+        // concurrent interromprait sinon un run de plus de 3 min.
+        else if (Date.now() - lastRenew >= LEASE_RENEW_MS) {
+          lastRenew = Date.now();
+          scoped.renewLease(claim);
+        }
       } catch {
         controller.abort(new Error('Run ownership check failed.'));
       }
