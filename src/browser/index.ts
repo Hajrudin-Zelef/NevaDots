@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { timingSafeEqual } from 'node:crypto';
 import { chromium } from 'playwright';
 import { z } from 'zod';
+import { BrowserGate, envInt } from './gate.js';
 import { validateUrl } from './security.js';
 import { readResource } from './transport.js';
 
@@ -24,15 +25,19 @@ app.use('*', async (c, next) => {
     return c.json({ error: 'Unauthorized' }, 401);
   await next();
 });
-let busy = false;
+// Chaque requête lance son propre Chromium (isolation) : la concurrence est
+// bornée pour la RAM et le tmpfs /tmp du conteneur (256 Mo dans compose.yml).
+const gate = new BrowserGate(
+  envInt(process.env.BROWSER_CONCURRENCY, 2, 1, 16),
+  envInt(process.env.BROWSER_QUEUE_MAX, 8, 0, 100),
+  envInt(process.env.BROWSER_QUEUE_TIMEOUT_MS, 30_000, 0, 120_000),
+);
 app.post('/browse', async (c) => {
   const parsed = z
     .object({ url: z.string().url().max(2048) })
     .safeParse(await c.req.json().catch(() => null));
   if (!parsed.success)
     return c.json({ error: 'A valid URL is required.' }, 400);
-  if (busy) return c.json({ error: 'Browser is busy. Retry shortly.' }, 429);
-  busy = true;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   const controller = new AbortController();
   const abort = () => {
@@ -44,6 +49,14 @@ app.post('/browse', async (c) => {
   };
   c.req.raw.signal.addEventListener('abort', abort, { once: true });
   c.env.outgoing.on('close', disconnected);
+  const release = await gate.acquire(controller.signal);
+  if (!release) {
+    c.req.raw.signal.removeEventListener('abort', abort);
+    c.env.outgoing.off('close', disconnected);
+    c.header('Retry-After', '5');
+    return c.json({ error: 'Browser is busy. Retry shortly.' }, 429);
+  }
+  // Le délai de 40 s ne court qu'une fois le créneau obtenu.
   const deadline = setTimeout(abort, 40_000);
   let mainError: string | undefined;
   try {
@@ -123,11 +136,13 @@ app.post('/browse', async (c) => {
     try {
       await browser?.close();
     } finally {
-      busy = false;
+      release();
     }
   }
 });
-app.get('/health', (c) => c.json({ ok: true }));
+app.get('/health', (c) =>
+  c.json({ ok: true, running: gate.running, queued: gate.queued }),
+);
 serve({
   fetch: app.fetch,
   hostname: process.env.BROWSER_HOST ?? '127.0.0.1',

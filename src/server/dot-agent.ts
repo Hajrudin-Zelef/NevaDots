@@ -434,6 +434,10 @@ export class DotAgent extends AbstractAgent {
                         signal: controller.signal,
                       },
                     );
+                    if (response.status === 429)
+                      throw new Error(
+                        'Browser is busy (too many pages being read at once). Retry this URL in a few seconds.',
+                      );
                     if (!response.ok)
                       throw new Error(
                         `Browser returned HTTP ${response.status}. Provide a public canonical page URL; redirects and private addresses are blocked.`,

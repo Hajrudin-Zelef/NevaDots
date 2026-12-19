@@ -9,6 +9,11 @@ services:
       OWNER_TOKEN: ${OWNER_TOKEN:?Set a 24+ character OWNER_TOKEN in .env}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:4310}
       OWNER_ID: ${OWNER_ID:-opendots-owner}
+      # Le serveur refuse de démarrer sans lui : on échoue dès `docker compose up`.
+      ADMIN_MASTER_PASSWORD: ${ADMIN_MASTER_PASSWORD:?Set ADMIN_MASTER_PASSWORD in .env}
+      # Optionnel au démarrage, mais sans lui aucun secret (clé provider, token
+      # MCP, identifiant connecteur) ne peut être enregistré.
+      SECRETS_KEY: ${SECRETS_KEY:-}
       INTELLIGENCE_API_KEY: ${INTELLIGENCE_API_KEY:-}
       CPK_INTELLIGENCE_API_KEY: ${CPK_INTELLIGENCE_API_KEY:-}
       CPK_TELEMETRY_ID: ${CPK_TELEMETRY_ID:-}
@@ -50,6 +55,9 @@ services:
       target: browser
     environment:
       BROWSER_SECRET: ${BROWSER_SECRET:-}
+      BROWSER_CONCURRENCY: ${BROWSER_CONCURRENCY:-2}
+      BROWSER_QUEUE_MAX: ${BROWSER_QUEUE_MAX:-8}
+      BROWSER_QUEUE_TIMEOUT_MS: ${BROWSER_QUEUE_TIMEOUT_MS:-30000}
     networks:
       - browser-link
       - browser-egress

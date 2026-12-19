@@ -1,5 +1,11 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventType, type RunAgentInput } from '@ag-ui/core';
@@ -18,6 +24,21 @@ import { connectionActionTool } from '../src/shared/connection-types.js';
 import type { PlatformConfig } from '../src/server/platform-config.js';
 
 const databases: Array<{ close(): void }> = [];
+// Le groupe pdf n'est exposé que si pdfcraft-cli existe : faux binaire local
+// pour que ces tests ne dépendent pas de la machine qui les lance.
+const origPdfcraft = process.env.PDFCRAFT_CLI_PATH;
+const pdfcraftDir = mkdtempSync(join(tmpdir(), 'pdfcraft-stub-'));
+beforeAll(() => {
+  const stub = join(pdfcraftDir, 'pdfcraft-cli');
+  writeFileSync(stub, '#!/bin/sh\nexit 1\n');
+  chmodSync(stub, 0o755);
+  process.env.PDFCRAFT_CLI_PATH = stub;
+});
+afterAll(() => {
+  if (origPdfcraft === undefined) delete process.env.PDFCRAFT_CLI_PATH;
+  else process.env.PDFCRAFT_CLI_PATH = origPdfcraft;
+  rmSync(pdfcraftDir, { recursive: true, force: true });
+});
 afterEach(() => {
   vi.restoreAllMocks();
   databases.splice(0).forEach((db) => db.close());

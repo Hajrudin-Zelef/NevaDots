@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { defineTool } from '@copilotkit/runtime/v2';
 import { z } from 'zod';
 import { attachmentDir, readMeta } from './attachment-routes.js';
@@ -23,8 +23,26 @@ const CLI_TIMEOUT_MS = 15_000;
 /** Un rendu de page au-delà de ce poids n'est pas transmis (cap mémoire). */
 const PNG_SIZE_CAP = 8 * 1024 * 1024;
 
+/** Ancien emplacement codé en dur : gardé en dernier recours pour ne pas
+ * casser une installation existante qui ne définit pas PDFCRAFT_CLI_PATH. */
+const LEGACY_PDFCRAFT_CLI = '/home/sam/.local/bin/pdfcraft-cli';
+
+/** PDFCRAFT_CLI_PATH > PATH > ~/.local/bin > ancien chemin. Si rien n'existe,
+ * renvoie ~/.local/bin/pdfcraft-cli : existsSync() échoue et les outils PDF
+ * sont simplement masqués (aucun chemin propre à une machine). */
 export function pdfcraftCliPath(): string {
-  return process.env.PDFCRAFT_CLI_PATH ?? '/home/sam/.local/bin/pdfcraft-cli';
+  const configured = process.env.PDFCRAFT_CLI_PATH?.trim();
+  if (configured) return configured;
+  const home = join(homedir(), '.local', 'bin', 'pdfcraft-cli');
+  const candidates = [
+    ...(process.env.PATH ?? '')
+      .split(delimiter)
+      .filter((dir) => dir.startsWith('/'))
+      .map((dir) => join(dir, 'pdfcraft-cli')),
+    home,
+    LEGACY_PDFCRAFT_CLI,
+  ];
+  return candidates.find((path) => existsSync(path)) ?? home;
 }
 
 function runCli(args: string[], signal?: AbortSignal): Promise<string> {

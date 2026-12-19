@@ -125,6 +125,9 @@ Détails par provider : [08 — Providers LLM](08-providers-llm.md), [09 — LLM
 | `BROWSER_SECRET` | vide | Secret partagé app ↔ navigateur, **≥ 24 caractères**. Absent côté service : il refuse de démarrer (`src/browser/index.ts:10-12`). |
 | `BROWSER_HOST` | `127.0.0.1` | Interface d'écoute du service (`browser/index.ts:133`). |
 | `BROWSER_PORT` | `4311` | Port du service (`browser/index.ts:134`). |
+| `BROWSER_CONCURRENCY` | `2` | Chromium lancés en parallèle (1-16). Au-delà, la requête attend son tour (`src/browser/gate.ts`). |
+| `BROWSER_QUEUE_MAX` | `8` | Requêtes en attente au maximum ; au-delà, réponse 429 immédiate. |
+| `BROWSER_QUEUE_TIMEOUT_MS` | `30000` | Attente max dans la file avant un 429 (`Retry-After: 5`). |
 
 ---
 
@@ -194,7 +197,7 @@ Recommandation pour un hébergement privé : couper (`COPILOTKIT_TELEMETRY_DISAB
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
 | `SKILLS_DIR` | `data/skills` | Bibliothèque de skills (`index.ts:107`, `skills-library.ts:266`). |
-| `PDFCRAFT_CLI_PATH` | chemin codé en dur propre à l'auteur du fork | Binaire d'édition PDF (`pdf-tools.ts:27`). **Définissez-la** : le défaut n'existe pas chez vous. |
+| `PDFCRAFT_CLI_PATH` | recherche `pdfcraft-cli` dans le `PATH`, puis `~/.local/bin` | Binaire d'édition PDF (`pdf-tools.ts`). Introuvable : les outils PDF sont masqués. |
 | `OCRMYPDF_PATH` | `/usr/bin/ocrmypdf` | Binaire d'OCR (`pdf-write-tools.ts:29`). |
 
 Sans ces binaires, `read_pdf`/`pdf_edit`/`pdf_ocr` ne s'enregistrent simplement pas.
