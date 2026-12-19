@@ -57,6 +57,23 @@ afterEach(() => {
 });
 
 describe('SessionBrainSummarizer', () => {
+  it('compte l’usage même quand rien de durable n’est retenu (lot tokens)', async () => {
+    const store = fixture();
+    const onUsage = vi.fn();
+    const summarizer = new SessionBrainSummarizer();
+    const fetchImpl = vi.fn().mockResolvedValue(reply('NONE'));
+    await expect(
+      summarizer.summarizeNow(
+        request(store, { fetchImpl: fetchImpl as never, onUsage }),
+      ),
+    ).resolves.toBe(false);
+    expect(onUsage).toHaveBeenCalledWith({
+      promptTokens: 100,
+      completionTokens: 10,
+      cachedTokens: null,
+    });
+  });
+
   it('fusionne le tour dans les notes et remonte l’usage', async () => {
     const store = fixture();
     const onUsage = vi.fn();
@@ -71,6 +88,7 @@ describe('SessionBrainSummarizer', () => {
     expect(onUsage).toHaveBeenCalledWith({
       promptTokens: 100,
       completionTokens: 10,
+      cachedTokens: null,
     });
     expect(fetchImpl).toHaveBeenCalledWith(
       'https://model.example/v1/chat/completions',

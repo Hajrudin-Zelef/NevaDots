@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { archiveResult } from './tool-archive.js';
+import { usageFromCompletion } from './reasoning.js';
 import {
   compactionBudgets,
   estimateTokens,
@@ -19,7 +20,49 @@ import {
 
 const MIN_REDUCTION = 0.2;
 const SUMMARY_MAX_TOKENS = 2000;
+/** Taille max d'un appel de résumé ; au-delà, plusieurs appels (rien n'est sauté). */
 const SUMMARY_INPUT_CHARS = 24_000;
+/**
+ * Résumés déjà faits, par conversation et par texte exact du tour (lot
+ * tokens) : un tour résumé ne repart jamais au modèle, et son résumé reste
+ * identique d'un tour à l'autre (préfixe stable pour le cache fournisseur).
+ */
+const turnSummaries = new Map<string, string>();
+const MAX_TURN_SUMMARIES = 2000;
+const UNAVAILABLE = '(résumé indisponible)';
+
+function turnKey(threadId: string, text: string): string {
+  return `${threadId}\u0000${createHash('sha1').update(text).digest('hex')}`;
+}
+
+function rememberTurn(key: string, summary: string) {
+  if (summary.includes(UNAVAILABLE)) return;
+  turnSummaries.delete(key);
+  turnSummaries.set(key, summary);
+  if (turnSummaries.size > MAX_TURN_SUMMARIES) {
+    const oldest = turnSummaries.keys().next().value;
+    if (oldest) turnSummaries.delete(oldest);
+  }
+}
+
+/** Regroupe les tours en appels de taille bornée, sans jamais en couper un. */
+function batches(turns: AssistantTurn[]): AssistantTurn[][] {
+  const out: AssistantTurn[][] = [];
+  let current: AssistantTurn[] = [];
+  let size = 0;
+  for (const turn of turns) {
+    const cost = turn.text.length + 16;
+    if (current.length && size + cost > SUMMARY_INPUT_CHARS) {
+      out.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(turn);
+    size += cost;
+  }
+  if (current.length) out.push(current);
+  return out;
+}
 const TOOL_IO_LIMIT = 2000;
 const MAGIC_MARKER = '[MAGIC COMPACTED]';
 
@@ -68,10 +111,11 @@ async function summarizeTurns(
   turns: AssistantTurn[],
   deps: CompactionDeps,
 ): Promise<string[]> {
+  // Un tour plus long que le budget est lu en entier jusqu'à la borne ; les
+  // autres tours ont chacun leur appel (voir batches).
   const input = turns
-    .map((t) => `[Tour ${t.index}]\n${t.text}`)
-    .join('\n\n')
-    .slice(0, SUMMARY_INPUT_CHARS);
+    .map((t) => `[Tour ${t.index}]\n${t.text.slice(0, SUMMARY_INPUT_CHARS)}`)
+    .join('\n\n');
   const response = await deps.fetchImpl(
     `${deps.baseUrl.replace(/\/$/, '')}/chat/completions`,
     {
@@ -101,6 +145,8 @@ async function summarizeTurns(
   const data = (await response.json()) as {
     choices?: { message?: { content?: string } }[];
   };
+  const usage = usageFromCompletion(data);
+  if (usage) deps.onUsage?.(usage);
   const raw = data.choices?.[0]?.message?.content?.trim() ?? '';
   // Découpe par marqueur [Tour N] ; repli : un résumé par tour dans l'ordre.
   const blocks = raw
@@ -114,7 +160,7 @@ async function summarizeTurns(
     .map((l) => l.trim())
     .filter(Boolean);
   return turns.map(
-    (_, i) => lines[i] ?? `[Tour ${turns[i].index}] (résumé indisponible)`,
+    (_, i) => lines[i] ?? `[Tour ${turns[i].index}] ${UNAVAILABLE}`,
   );
 }
 
@@ -159,29 +205,32 @@ export async function magicCompactMessages(
     }
   });
 
-  // 2) Résumés par tour (un seul appel LLM).
-  let summaries: string[] = [];
-  if (turns.length > 0) {
-    const cacheKey = createHash('sha1')
-      .update(
-        `${deps.threadId}\n${turns.map((t) => t.text.slice(0, 500)).join('\n')}`,
-      )
-      .digest('hex');
-    try {
-      summaries = await summarizeTurns(turns, deps);
-    } catch {
-      return {
-        messages,
-        compacted: false,
-        archivedIds: [],
-        reason: 'summary failed',
-      };
-    }
-    void cacheKey;
+  // 2) Résumés par tour : seuls les tours jamais résumés partent au modèle,
+  // par lots bornés (tous les tours sont lus, aucun n'est tronqué au lot).
+  const summaryByIndex = new Map<number, string>();
+  const missing: AssistantTurn[] = [];
+  for (const turn of turns) {
+    const known = turnSummaries.get(turnKey(deps.threadId, turn.text));
+    if (known) summaryByIndex.set(turn.index, known);
+    else missing.push(turn);
   }
-  const summaryByIndex = new Map(
-    turns.map((t, i) => [t.index, summaries[i] ?? '']),
-  );
+  try {
+    for (const batch of batches(missing)) {
+      const summaries = await summarizeTurns(batch, deps);
+      batch.forEach((turn, i) => {
+        const summary = summaries[i] ?? '';
+        summaryByIndex.set(turn.index, summary);
+        rememberTurn(turnKey(deps.threadId, turn.text), summary);
+      });
+    }
+  } catch {
+    return {
+      messages,
+      compacted: false,
+      archivedIds: [],
+      reason: 'summary failed',
+    };
+  }
 
   // 3) Reconstruit le torse : users intacts, assistants résumés, tools élagués.
   const compactedTorso: ChatMessage[] = [];

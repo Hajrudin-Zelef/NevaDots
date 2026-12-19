@@ -1,3 +1,4 @@
+import { clipHeadTail } from './prompt-cache.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { RE2 } from 're2';
 import { z } from 'zod';
@@ -67,6 +68,16 @@ const SEND_FILE_MAX_BYTES = 2_500_000;
 /** Quote POSIX sûr pour un chemin validé (aucun `..`, relatif). */
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+/**
+ * Borne une sortie de commande en gardant début ET fin (lot tokens) : les
+ * erreurs de build/test sont à la fin. Même borne pour UI, modèle et API.
+ */
+function boundOutput(value: unknown): string {
+  return clipHeadTail(
+    typeof value === 'string' ? value : '',
+    ACTIVITY_OUTPUT_MAX,
+  );
 }
 function boundText(value: unknown, max: number): string {
   const text = typeof value === 'string' ? value : '';
@@ -560,8 +571,8 @@ export class ComputerService {
           phase: 'end',
           at: Date.now(),
           exitCode: asNumber(shell.exitCode),
-          stdout: boundText(shell.stdout, ACTIVITY_OUTPUT_MAX),
-          stderr: boundText(shell.stderr, ACTIVITY_OUTPUT_MAX),
+          stdout: boundOutput(shell.stdout),
+          stderr: boundOutput(shell.stderr),
           truncated: asBool(shell.truncated),
           timedOut: asBool(shell.timedOut),
           elapsedMs: asNumber(shell.elapsedMs),
@@ -1133,8 +1144,8 @@ export class ComputerService {
       (Number.isFinite(totalOut) && totalOut > ACTIVITY_OUTPUT_MAX) ||
       (Number.isFinite(totalErr) && totalErr > ACTIVITY_OUTPUT_MAX);
     return {
-      stdout: truncated ? boundText(tailOut, ACTIVITY_OUTPUT_MAX) : tailOut,
-      stderr: truncated ? boundText(tailErr, ACTIVITY_OUTPUT_MAX) : tailErr,
+      stdout: truncated ? boundOutput(tailOut) : tailOut,
+      stderr: truncated ? boundOutput(tailErr) : tailErr,
       truncated,
     };
   }
@@ -1321,8 +1332,8 @@ export class ComputerService {
           (Number.isFinite(totalErr) && totalErr > ACTIVITY_OUTPUT_MAX) ||
           endOutB64 === undefined;
         return {
-          stdout: truncated ? boundText(tailOut, ACTIVITY_OUTPUT_MAX) : tailOut,
-          stderr: truncated ? boundText(tailErr, ACTIVITY_OUTPUT_MAX) : tailErr,
+          stdout: truncated ? boundOutput(tailOut) : tailOut,
+          stderr: truncated ? boundOutput(tailErr) : tailErr,
           exitCode,
           truncated,
           elapsedMs: Date.now() - startedAt,
@@ -1335,7 +1346,7 @@ export class ComputerService {
         goneWithoutCode++;
         if (goneWithoutCode >= 10)
           return {
-            stdout: boundText(outText, ACTIVITY_OUTPUT_MAX),
+            stdout: boundOutput(outText),
             stderr: `${errText}\n[processus terminé sans code de sortie]`.slice(
               -ACTIVITY_OUTPUT_MAX,
             ),
@@ -1663,8 +1674,7 @@ export class ComputerService {
               typeof copy[key] === 'string' &&
               (copy[key] as string).length > ACTIVITY_OUTPUT_MAX
             ) {
-              copy[key] =
-                `${(copy[key] as string).slice(0, ACTIVITY_OUTPUT_MAX)}…[tronqué]`;
+              copy[key] = boundOutput(copy[key]);
               copy.truncated = true;
             }
           }

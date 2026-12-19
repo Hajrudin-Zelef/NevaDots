@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { archiveResult } from './tool-archive.js';
+import { usageFromCompletion, type CompletionUsage } from './reasoning.js';
 
 /**
  * Automatic context compaction. When the incoming transcript would exceed the
@@ -27,6 +28,8 @@ export interface CompactionDeps {
   reserveTokens?: number;
   fetchImpl: typeof fetch;
   signal: AbortSignal;
+  /** Comptage des appels de résumé (lot tokens) : best-effort. */
+  onUsage?: (usage: CompletionUsage) => void;
 }
 
 export interface CompactionResult {
@@ -40,7 +43,6 @@ const TRIGGER_FRAC = 0.5;
 const KEEP_TAIL_FRAC = 0.2;
 const SUMMARY_MAX_TOKENS = 1200;
 const MIN_REDUCTION = 0.2;
-const SUMMARY_INPUT_CHARS = 24_000;
 const COMPACTED_MARKER = '[CONTEXT COMPACTED]';
 /** Évite de compacter les très petits transcripts à chaque tour. */
 export const MIN_COMPACT_TRIGGER_TOKENS = 2_000;
@@ -102,12 +104,70 @@ export function compactionBudgets(
   };
 }
 
-// Reuse a summary for an identical head+torso prefix across turns.
-const summaryCache = new Map<
-  string,
-  { summary: string; archivedIds: string[] }
->();
+/**
+ * Résumé courant par conversation (lot tokens). Il couvre exactement les
+ * `count` premiers messages après le contexte de tête, dont `digest` est
+ * l'empreinte COMPLÈTE : un début modifié n'est jamais réutilisé. Tant que
+ * la suite tient sous le seuil, le même marqueur est rendu à l'identique
+ * (préfixe stable, aucun appel modèle) ; sinon le résumé est prolongé avec
+ * les seuls nouveaux messages.
+ */
+interface ThreadSummary {
+  count: number;
+  digest: string;
+  summary: string;
+  archivedIds: string[];
+}
+const threadSummaries = new Map<string, ThreadSummary>();
 const MAX_CACHE = 50;
+/** Taille d'un morceau résumé en un appel : tout le milieu est lu, par morceaux. */
+export const SUMMARY_CHUNK_CHARS = 64_000;
+
+function digestOf(messages: ChatMessage[]): string {
+  const hash = createHash('sha1');
+  for (const message of messages)
+    hash.update(`${message.role}\u0000${textOf(message)}\u0001`);
+  return hash.digest('hex');
+}
+
+function remember(threadId: string, state: ThreadSummary) {
+  threadSummaries.delete(threadId);
+  threadSummaries.set(threadId, state);
+  if (threadSummaries.size > MAX_CACHE) {
+    const oldest = threadSummaries.keys().next().value;
+    if (oldest) threadSummaries.delete(oldest);
+  }
+}
+
+function markerFor(state: ThreadSummary): ChatMessage {
+  return {
+    id: `compacted-${state.digest.slice(0, 8)}`,
+    role: 'user',
+    content: `${COMPACTED_MARKER}\nSummary of earlier conversation:\n${state.summary}\n\n(Older messages archived as ${state.archivedIds.join(', ')}. Use recall(id=…) to read any of them verbatim.)`,
+  };
+}
+
+/** Découpe le texte en morceaux ≤ max, de préférence entre deux messages. */
+function chunks(lines: string[], max: number): string[] {
+  const pieces = lines.flatMap((line) =>
+    line.length <= max
+      ? [line]
+      : Array.from({ length: Math.ceil(line.length / max) }, (_, i) =>
+          line.slice(i * max, (i + 1) * max),
+        ),
+  );
+  const out: string[] = [];
+  let current = '';
+  for (const piece of pieces) {
+    if (current && current.length + 1 + piece.length > max) {
+      out.push(current);
+      current = '';
+    }
+    current = current ? `${current}\n${piece}` : piece;
+  }
+  if (current) out.push(current);
+  return out;
+}
 
 function textOf(message: ChatMessage): string {
   const content = message.content;
@@ -176,69 +236,93 @@ export async function compactMessages(
 
   let head = 0;
   while (head < messages.length && isLeadingContext(messages[head])) head += 1;
+  const leading = messages.slice(0, head);
+
+  // 1) Résumé déjà fait pour ce début exact de conversation ?
+  let state = threadSummaries.get(deps.threadId);
+  if (
+    state &&
+    (head + state.count > messages.length ||
+      digestOf(messages.slice(head, head + state.count)) !== state.digest)
+  )
+    state = undefined;
+  if (state) {
+    const reused = [
+      ...leading,
+      markerFor(state),
+      ...messages.slice(head + state.count),
+    ];
+    if (estimateTokens(reused) < budgets.trigger)
+      return {
+        messages: reused,
+        compacted: true,
+        archivedIds: state.archivedIds,
+      };
+  }
+
+  // 2) Prolonge (ou crée) le résumé jusqu'au début de la queue gardée.
   const start = tailStart(messages, budgets.tail);
-  if (start <= head)
+  const from = head + (state?.count ?? 0);
+  if (start <= from) {
+    if (state)
+      return {
+        messages: [...leading, markerFor(state), ...messages.slice(from)],
+        compacted: true,
+        archivedIds: state.archivedIds,
+      };
     return {
       messages,
       compacted: false,
       archivedIds: [],
       reason: 'nothing to compact',
     };
-
-  const torso = messages.slice(head, start);
-  const tail = messages.slice(start);
-  const leading = messages.slice(0, head);
-  const torsoText = torso.map((m) => `${m.role}: ${textOf(m)}`).join('\n');
-  const cacheKey = createHash('sha1')
-    .update(`${deps.threadId}\n${torsoText.slice(0, 4000)}`)
-    .digest('hex');
-
-  let summary: string;
-  let archivedIds: string[];
-  const cached = summaryCache.get(cacheKey);
-  if (cached) {
-    summary = cached.summary;
-    archivedIds = cached.archivedIds;
-  } else {
-    archivedIds = torso.map(
-      (message, index) =>
-        archiveResult(
-          deps.threadId,
-          `${cacheKey}:${index}:${textOf(message).length}`,
-          `${message.role} message`,
-          textOf(message),
-        ).id,
-    );
-    try {
-      summary = await summarize(torsoText.slice(0, SUMMARY_INPUT_CHARS), deps);
-    } catch {
-      return {
-        messages,
-        compacted: false,
-        archivedIds: [],
-        reason: 'summary failed',
-      };
-    }
-    if (summary.length < 40)
-      return {
-        messages,
-        compacted: false,
-        archivedIds: [],
-        reason: 'empty summary',
-      };
-    summaryCache.set(cacheKey, { summary, archivedIds });
-    if (summaryCache.size > MAX_CACHE) {
-      const oldest = summaryCache.keys().next().value;
-      if (oldest) summaryCache.delete(oldest);
-    }
   }
 
-  const marker: ChatMessage = {
-    id: `compacted-${cacheKey.slice(0, 8)}`,
-    role: 'user',
-    content: `${COMPACTED_MARKER}\nSummary of earlier conversation:\n${summary}\n\n(Older messages archived as ${archivedIds.join(', ')}. Use recall(id=…) to read any of them verbatim.)`,
+  const fresh = messages.slice(from, start);
+  const newIds = fresh.map(
+    (message, index) =>
+      archiveResult(
+        deps.threadId,
+        `compact:${from + index}:${digestOf([message])}`,
+        `${message.role} message`,
+        textOf(message),
+      ).id,
+  );
+  let summary = state?.summary ?? '';
+  try {
+    for (const chunk of chunks(
+      fresh.map((m) => `${m.role}: ${textOf(m)}`),
+      SUMMARY_CHUNK_CHARS,
+    ))
+      summary = await summarize(
+        summary
+          ? `Earlier summary:\n${summary}\n\nNew messages to merge into it:\n${chunk}`
+          : chunk,
+        deps,
+      );
+  } catch {
+    return {
+      messages,
+      compacted: false,
+      archivedIds: [],
+      reason: 'summary failed',
+    };
+  }
+  if (summary.length < 40)
+    return {
+      messages,
+      compacted: false,
+      archivedIds: [],
+      reason: 'empty summary',
+    };
+
+  const nextState: ThreadSummary = {
+    count: start - head,
+    digest: digestOf(messages.slice(head, start)),
+    summary,
+    archivedIds: [...(state?.archivedIds ?? []), ...newIds],
   };
-  const next = [...leading, marker, ...tail];
+  const next = [...leading, markerFor(nextState), ...messages.slice(start)];
   const after = estimateTokens(next);
   if (after > total * (1 - MIN_REDUCTION))
     return {
@@ -248,7 +332,12 @@ export async function compactMessages(
       reason: 'insufficient reduction',
     };
 
-  return { messages: next, compacted: true, archivedIds };
+  remember(deps.threadId, nextState);
+  return {
+    messages: next,
+    compacted: true,
+    archivedIds: nextState.archivedIds,
+  };
 }
 
 async function summarize(text: string, deps: CompactionDeps): Promise<string> {
@@ -281,5 +370,7 @@ async function summarize(text: string, deps: CompactionDeps): Promise<string> {
   const data = (await response.json()) as {
     choices?: { message?: { content?: string } }[];
   };
+  const usage = usageFromCompletion(data);
+  if (usage) deps.onUsage?.(usage);
   return data.choices?.[0]?.message?.content?.trim() ?? '';
 }

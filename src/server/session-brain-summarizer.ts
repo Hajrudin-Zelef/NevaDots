@@ -1,8 +1,10 @@
+import { usageFromCompletion } from './reasoning.js';
 import type { SessionBrainScope, SessionBrainStore } from './session-brain.js';
 
 export interface SessionSummaryUsage {
   promptTokens: number | null;
   completionTokens: number | null;
+  cachedTokens?: number | null;
 }
 
 export interface SessionSummaryRequest {
@@ -221,8 +223,10 @@ export class SessionBrainSummarizer {
     if (!response.ok) return false;
     const data = (await response.json()) as {
       choices?: { message?: { content?: string } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    // Lot tokens : l'appel est payé même quand il ne rapporte aucune note.
+    const usage = usageFromCompletion(data);
+    if (usage) request.onUsage?.(usage);
     const content = data.choices?.[0]?.message?.content;
     if (typeof content !== 'string') return false;
     const notes = content.trim();
@@ -243,10 +247,6 @@ export class SessionBrainSummarizer {
       : `# Session notes\n\n${additions}\n`;
     const written = await request.store.write(request.scope, next);
     if (!written.ok) return false;
-    request.onUsage?.({
-      promptTokens: data.usage?.prompt_tokens ?? null,
-      completionTokens: data.usage?.completion_tokens ?? null,
-    });
     return true;
   }
 }

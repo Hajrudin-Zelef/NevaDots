@@ -656,12 +656,36 @@ it('injecte les notes du cerveau de session et expose ses outils', async () => {
     const system = request.messages.find(
       (message) => message.role === 'system',
     );
+    // Lot tokens : la règle reste dans le prompt système, les notes (qui
+    // changent d'un tour à l'autre) partent en tête du dernier message
+    // utilisateur, après l'historique.
     expect(system?.content).toContain('SESSION MEMORY');
-    expect(system?.content).toContain('Décision de session à retenir.');
+    expect(system?.content).not.toContain('Décision de session à retenir.');
+    const lastUser = request.messages.filter((m) => m.role === 'user').at(-1);
+    expect(JSON.stringify(lastUser?.content)).toContain('[TURN CONTEXT]');
+    expect(JSON.stringify(lastUser?.content)).toContain(
+      'Décision de session à retenir.',
+    );
     const names = (request.tools ?? []).map((tool) => tool.function?.name);
     expect(names).toContain('session_brain_note');
     expect(names).toContain('session_brain_read');
     expect(names).toContain('session_brain_write');
+    // Une nouvelle note ne change pas le prompt système : préfixe caché.
+    await store.append(
+      { userId: 'owner', dotId: f.dot.id, threadId: 'thread' },
+      'Deuxième note.',
+    );
+    network.mockResolvedValueOnce(
+      completion({ role: 'assistant', content: 'ok' }),
+    );
+    await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    const second = JSON.parse(String(network.mock.calls[1][1]?.body)) as {
+      messages: { role: string; content: string }[];
+    };
+    expect(second.messages[0]).toEqual(request.messages[0]);
+    expect(JSON.stringify(second.messages.at(-1)?.content)).toContain(
+      'Deuxième note.',
+    );
   } finally {
     await store.close();
     rmSync(root, { recursive: true, force: true });

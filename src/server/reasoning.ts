@@ -75,6 +75,27 @@ function toNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Usage d'une réponse chat-completions non streamée (appels annexes). */
+export interface CompletionUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+  cachedTokens: number | null;
+}
+
+/** Lit `usage` d'un corps JSON chat-completions ; null si absent. */
+export function usageFromCompletion(data: unknown): CompletionUsage | null {
+  const usage =
+    data && typeof data === 'object'
+      ? (data as { usage?: SseUsage | null }).usage
+      : null;
+  if (!usage || typeof usage !== 'object') return null;
+  return {
+    promptTokens: toNumber(usage.prompt_tokens),
+    completionTokens: toNumber(usage.completion_tokens),
+    cachedTokens: extractCachedTokens(usage),
+  };
+}
+
 /** Tokens cache-hit selon le format du provider (premier trouvé). */
 function extractCachedTokens(usage: SseUsage): number | null {
   const deepseek = toNumber(usage.prompt_cache_hit_tokens);

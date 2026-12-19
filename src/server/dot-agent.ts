@@ -77,7 +77,12 @@ import {
 } from './reasoning.js';
 import { StepTracker, stepLabelForTool } from './agent-steps.js';
 import { pickAutoReasoningEffort } from './reasoning-effort.js';
-import { buildSystemPrompt } from './agent-prompt.js';
+import { buildPromptParts } from './agent-prompt.js';
+import {
+  clipHeadTail,
+  prependTurnContext,
+  withCacheSession,
+} from './prompt-cache.js';
 import { captureExplicitMemory } from './memory-capture.js';
 import { suggestSkills } from './skills-routing.js';
 import { injectAttachedImages } from './attached-images.js';
@@ -1017,6 +1022,8 @@ export class DotAgent extends AbstractAgent {
          * `Retry-After`. Pas de relance en loopback (diagnostic local direct)
          * ni quand le Dot a changé de modèle (la bascule prend le relais).
          */
+        // Lot tokens : clé de conversation pour le routage collant d'OpenRouter.
+        const cacheSessionId = input.threadId;
         const fetchModelWithRetry = async (
           input: RequestInfo | URL,
           init?: RequestInit,
@@ -1070,6 +1077,15 @@ export class DotAgent extends AbstractAgent {
               requestInit = moved.init;
               effectiveTarget = moved.target;
             }
+            requestInit = withCacheSession(
+              typeof requestInput === 'string'
+                ? requestInput
+                : requestInput instanceof URL
+                  ? requestInput.href
+                  : requestInput.url,
+              requestInit,
+              cacheSessionId,
+            );
           }
           try {
             const response = isModelCall
@@ -1418,7 +1434,9 @@ export class DotAgent extends AbstractAgent {
                 }
               }
             }
-            const prompt = buildSystemPrompt({
+            // Lot tokens : `prompt` est stable d'un tour à l'autre (préfixe
+            // caché chez le fournisseur) ; `turnContext` part après l'historique.
+            const { system: prompt, turnContext } = buildPromptParts({
               dotName: dot.name,
               instructions: dot.instructions,
               memories,
@@ -1459,7 +1477,7 @@ export class DotAgent extends AbstractAgent {
                 : [screenshotMiddleware(dot.id)]
             ) as [ChatMiddleware, ...ChatMiddleware[]];
             const reserveTokens = estimateReserveTokens(
-              prompt,
+              `${prompt}\n\n${turnContext}`,
               effectiveTools
                 ? [
                     ...coreServerTools,
@@ -1484,6 +1502,27 @@ export class DotAgent extends AbstractAgent {
                 reserveTokens,
                 fetchImpl: previousFetch,
                 signal: ctx.abortSignal,
+                // Lot tokens : les résumés de compaction comptent dans l'usage.
+                onUsage: (usage) => {
+                  try {
+                    this.store.recordUsage({
+                      ts: Date.now(),
+                      dotId: dot.id,
+                      model,
+                      promptTokens: usage.promptTokens,
+                      completionTokens: usage.completionTokens,
+                      cachedTokens: usage.cachedTokens,
+                      costUsd: estimateCostUsd(
+                        model,
+                        usage.promptTokens,
+                        usage.completionTokens,
+                        usage.cachedTokens,
+                      ),
+                    });
+                  } catch {
+                    // Usage best-effort.
+                  }
+                },
               },
             );
             check();
@@ -1495,6 +1534,16 @@ export class DotAgent extends AbstractAgent {
               this.store,
             );
             check();
+            // Contexte du tour en tête du dernier message utilisateur ; sans
+            // message utilisateur (reprise d'approbation), repli sur
+            // l'ancien placement dans le prompt système.
+            const placed = prependTurnContext(
+              withImages as ChatMessage[],
+              turnContext,
+            );
+            const systemPrompt = placed.injected
+              ? prompt
+              : `${prompt}\n\n${turnContext}`;
             const converted = convertInputToTanStackAI({
               ...ctx.input,
               // H2 : le convertisseur promeut `context` et `state` en prompts
@@ -1504,7 +1553,7 @@ export class DotAgent extends AbstractAgent {
               context: [],
               state: undefined,
               // Match BuiltInAgent's default trust boundary for client messages.
-              messages: (withImages as RunAgentInput['messages'])
+              messages: (placed.messages as RunAgentInput['messages'])
                 .filter(
                   (message) =>
                     message.role !== 'system' && message.role !== 'developer',
@@ -1526,7 +1575,8 @@ export class DotAgent extends AbstractAgent {
                   );
                   return {
                     ...message,
-                    content: `${message.content.slice(0, TOOL_RESULT_LIMIT)}\n…[résultat tronqué — contenu complet archivé sous l’id "${id}", utilise recall(id="${id}")]`,
+                    // Début + fin (lot tokens) : la fin porte souvent l'erreur.
+                    content: `${clipHeadTail(message.content, TOOL_RESULT_LIMIT)}\n…[résultat tronqué — contenu complet archivé sous l’id "${id}", utilise recall(id="${id}")]`,
                   };
                 }),
             });
@@ -1536,7 +1586,7 @@ export class DotAgent extends AbstractAgent {
             return chat({
               adapter,
               messages: converted.messages,
-              systemPrompts: [prompt, ...converted.systemPrompts],
+              systemPrompts: [systemPrompt, ...converted.systemPrompts],
               abortController: ctx.abortController,
               threadId: ctx.input.threadId,
               runId: ctx.input.runId,
@@ -1716,12 +1766,12 @@ export class DotAgent extends AbstractAgent {
                                   model: effectiveTarget.model,
                                   promptTokens: usage.promptTokens,
                                   completionTokens: usage.completionTokens,
-                                  cachedTokens: 0,
+                                  cachedTokens: usage.cachedTokens ?? 0,
                                   costUsd: estimateCostUsd(
                                     effectiveTarget.model,
                                     usage.promptTokens,
                                     usage.completionTokens,
-                                    0,
+                                    usage.cachedTokens ?? 0,
                                   ),
                                 });
                               } catch {
