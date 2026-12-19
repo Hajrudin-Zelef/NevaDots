@@ -88,6 +88,8 @@ samp,
 }
 
 /* --- Palette brute (valeurs OpenCode, noms `--nd-*` propres) --- */
+
+/* --- Couche sémantique — thème clair (défaut) --- */
 :root {
   --nd-grey-50: #ffffff;
   --nd-grey-100: #fafafa;
@@ -108,10 +110,6 @@ samp,
   --nd-blue-600: #3b5cf6;
   --nd-blue-700: #0b34f4;
   --nd-blue-800: #3250df;
-}
-
-/* --- Couche sémantique — thème clair (défaut) --- */
-:root {
   color-scheme: light;
 
   /* Fonds */
@@ -419,28 +417,17 @@ body {
 .palette-swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   margin-top: 10px;
 }
 .palette-swatch {
-  width: 24px;
-  height: 24px;
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
   cursor: pointer;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease;
 }
 .palette-swatch:hover {
   transform: scale(1.1);
-}
-.palette-swatch.active {
-  border-color: var(--nd-text);
-}
-.palette-swatch:focus-visible {
-  outline: 2px solid var(--nd-accent);
-  outline-offset: 2px;
 }
