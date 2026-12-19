@@ -127,7 +127,7 @@ Aucune autre sonde n'existe : pour les autres providers, les outils sont suppos�
 - `pending` pour tout provider autre qu'OpenRouter (aucune source fiable, rien d'inventé) ;
 - `unknown` en cas d'échec réseau ou de modèle inconnu (fail-open : tout est affiché).
 
-Un niveau absent du natif est grisé dans l'UI, jamais envoyé. Le mode « auto » est une heuristique déterministe, sans appel modèle (`src/server/reasoning-effort.ts`) : salutation → `none`, code ou mot-clé complexe → `high`, question courte → `low`, sinon `medium`. La valeur part telle quelle en `reasoning_effort` ; la passerelle la transmet ou l'ignore selon le modèle.
+Un niveau absent du natif est grisé dans l'UI, jamais envoyé. Le mode « auto » est une heuristique déterministe, sans appel modèle (`src/server/reasoning-effort.ts`) : salutation → `none`, code, tâche lourde ou demande explicite de réflexion → `high`, mot-clé de diagnostic courant (erreur, bug, SQL…) → `high` dès 300 caractères et `medium` en dessous, question courte → `low`, sinon `medium`. La valeur part telle quelle en `reasoning_effort` ; la passerelle la transmet ou l'ignore selon le modèle.
 
 ---
 

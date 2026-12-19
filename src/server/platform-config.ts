@@ -2,8 +2,10 @@ import type { WebConfig } from './parallel.js';
 import type { ProviderConfig, ProviderRegistry } from './providers.js';
 import type { ExternalAccounts } from './external-accounts.js';
 import type { SetupStatus } from '../shared/types.js';
+import type { AuxModelConfig } from './aux-model.js';
 
-export interface PlatformConfig extends WebConfig {
+/** `AuxModelConfig` : modèle des appels annexes (env AGENT_AUX_*). */
+export interface PlatformConfig extends WebConfig, AuxModelConfig {
   /** SQLite file shared by the stores and the durable transcript runner. */
   databasePath?: string;
   /** Default model for the default provider. */

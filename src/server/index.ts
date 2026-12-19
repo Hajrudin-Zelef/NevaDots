@@ -19,6 +19,7 @@ import { ExternalAccounts } from './external-accounts.js';
 import { resolveLegacySecretKey, resolveSecretKey } from './secrets.js';
 import { attachComputerStream } from './computer-stream.js';
 import type { PlatformConfig } from './platform-config.js';
+import { auxConfigFromEnv } from './aux-model.js';
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 4310);
 // Phase B (comptes) : l'auth par jeton OWNER_TOKEN est retirée — la
@@ -120,6 +121,8 @@ const config: PlatformConfig = {
       ? 0
       : positiveInt(process.env.AGENT_STREAM_IDLE_TIMEOUT_MS),
   fallbackModel: process.env.AGENT_FALLBACK_MODEL,
+  // Lot tokens 6 : modèle des appels annexes (notes, compaction).
+  ...auxConfigFromEnv(process.env),
   fallbackProvider: process.env.AGENT_FALLBACK_PROVIDER,
   computerSupervisorUrl: process.env.COMPUTER_SUPERVISOR_URL,
   computerSupervisorToken: process.env.COMPUTER_SUPERVISOR_TOKEN,
@@ -143,6 +146,11 @@ if (config.ragUrl) {
   );
 } else {
   console.log('[corpus] RAG désactivé (RAG_URL vide)');
+}
+if (config.auxModel || config.auxReasoningEffort) {
+  console.log(
+    `[model] appels annexes : ${config.auxModel ?? 'modèle du tour'} (${config.auxProvider ?? 'provider du tour'}), effort ${config.auxReasoningEffort ?? 'non envoyé'}`,
+  );
 }
 if (config.ttftTimeoutMs && config.fallbackModel) {
   console.log(

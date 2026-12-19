@@ -22,10 +22,12 @@ import {
 } from './tool-archive.js';
 import {
   compactMessages,
+  compactionWindow,
   estimateReserveTokens,
   type ChatMessage,
 } from './context-compaction.js';
 import { magicCompactMessages } from './magic-compaction.js';
+import { createAuxFetch, resolveAuxTarget } from './aux-model.js';
 import { EMPTY_RAG, searchRag, type RagHit } from './rag.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
@@ -945,6 +947,13 @@ export class DotAgent extends AbstractAgent {
             baseUrl: base,
           };
         };
+        /** Lot tokens 6 : fetch des appels annexes depuis la cible `main`. */
+        const auxFetchFor = (main: ChatTarget) =>
+          createAuxFetch(previousFetch, {
+            main,
+            aux: resolveAuxTarget(main, this.config, this.config.providers),
+            reasoningEffort: this.config.auxReasoningEffort,
+          });
         const failureText = async (response: Response) => {
           const body = await response
             .clone()
@@ -1487,6 +1496,8 @@ export class DotAgent extends AbstractAgent {
                   ]
                 : [],
             );
+            // Lot tokens 6 : résumés sur le modèle annexe s'il est réglé.
+            const compactionFetch = auxFetchFor(effectiveTarget);
             const compacted = await compact(
               ctx.input.messages as ChatMessage[],
               {
@@ -1495,25 +1506,28 @@ export class DotAgent extends AbstractAgent {
                 apiKey: apiKey ?? '',
                 baseUrl,
                 // Phase 6 : budget par Dot (chat général 8K–32K) ;
-                // null = agentique → contexte natif maximal (256K+).
-                contextWindow:
-                  dot.contextBudget ??
-                  Math.max(this.config.contextWindow ?? 0, 256000),
+                // null = agentique → fenêtre native (256K par défaut).
+                // Lot tokens 8 : OPENAI_CONTEXT_WINDOW borne toujours.
+                contextWindow: compactionWindow(
+                  dot.contextBudget,
+                  this.config.contextWindow,
+                ),
                 reserveTokens,
-                fetchImpl: previousFetch,
+                fetchImpl: compactionFetch.fetch,
                 signal: ctx.abortSignal,
                 // Lot tokens : les résumés de compaction comptent dans l'usage.
                 onUsage: (usage) => {
+                  const served = compactionFetch.servedModel();
                   try {
                     this.store.recordUsage({
                       ts: Date.now(),
                       dotId: dot.id,
-                      model,
+                      model: served,
                       promptTokens: usage.promptTokens,
                       completionTokens: usage.completionTokens,
                       cachedTokens: usage.cachedTokens,
                       costUsd: estimateCostUsd(
-                        model,
+                        served,
                         usage.promptTokens,
                         usage.completionTokens,
                         usage.cachedTokens,
@@ -1742,6 +1756,10 @@ export class DotAgent extends AbstractAgent {
                         threadId: input.threadId,
                       };
                       const reply = assistantText;
+                      // Lot tokens 6 : cible figée en fin de tour, puis
+                      // modèle annexe s'il est réglé (repli : celle-ci).
+                      const notesTarget = { ...effectiveTarget };
+                      const notesFetch = auxFetchFor(notesTarget);
                       void brains
                         .read(scope)
                         .then((current) => {
@@ -1754,21 +1772,22 @@ export class DotAgent extends AbstractAgent {
                             assistantText: reply,
                             // Cible courante : le résumé suit une bascule
                             // de modèle faite pendant le tour.
-                            model: effectiveTarget.model,
-                            baseUrl: effectiveTarget.baseUrl,
-                            apiKey: effectiveTarget.apiKey,
-                            fetchImpl: previousFetch,
+                            model: notesTarget.model,
+                            baseUrl: notesTarget.baseUrl,
+                            apiKey: notesTarget.apiKey,
+                            fetchImpl: notesFetch.fetch,
                             onUsage: (usage) => {
+                              const served = notesFetch.servedModel();
                               try {
                                 this.store.recordUsage({
                                   ts: Date.now(),
                                   dotId: dot.id,
-                                  model: effectiveTarget.model,
+                                  model: served,
                                   promptTokens: usage.promptTokens,
                                   completionTokens: usage.completionTokens,
                                   cachedTokens: usage.cachedTokens ?? 0,
                                   costUsd: estimateCostUsd(
-                                    effectiveTarget.model,
+                                    served,
                                     usage.promptTokens,
                                     usage.completionTokens,
                                     usage.cachedTokens ?? 0,

@@ -76,6 +76,34 @@ export function estimateReserveTokens(
   return system + schemas;
 }
 
+/** Fenêtre native supposée quand rien ne la précise (Dot agentique). */
+export const DEFAULT_CONTEXT_WINDOW = 256_000;
+
+/**
+ * Fenêtre servant aux seuils de compaction (lot tokens 8). `dotBudget` est le
+ * budget du Dot (null = agentique) ; `configWindow` vient de
+ * OPENAI_CONTEXT_WINDOW, la vraie fenêtre du modèle : elle borne toujours le
+ * résultat, plus petite comme plus grande que 256K.
+ */
+export function compactionWindow(
+  dotBudget: number | null | undefined,
+  configWindow: number | undefined,
+): number {
+  const model =
+    configWindow !== undefined &&
+    Number.isFinite(configWindow) &&
+    configWindow > 0
+      ? configWindow
+      : undefined;
+  const budget =
+    dotBudget != null && Number.isFinite(dotBudget) && dotBudget > 0
+      ? dotBudget
+      : undefined;
+  if (budget !== undefined)
+    return model !== undefined ? Math.min(budget, model) : budget;
+  return model ?? DEFAULT_CONTEXT_WINDOW;
+}
+
 /**
  * Source unique des seuils de compaction. La réserve n'est soustraite qu'ici :
  * les appelants passent la fenêtre et la réserve d'origine, jamais une fenêtre

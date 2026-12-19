@@ -135,7 +135,7 @@ Un **provider** est un endpoint compatible OpenAI (`/chat/completions`) : OpenCo
 Le **budget de contexte** est la fenêtre allouée à un Dot, en tokens : 32 768, 65 536 ou 131 072. `null` signifie « Max » : le contexte natif du modèle, au moins 256 000.
 
 - **Stockage** : colonne `dots.contextBudget`, `src/server/workspace.ts` ligne 85.
-- **Référence** : route `PUT /api/dots/:id/context-budget` (`workspace-routes.ts` lignes 581-598), utilisation dans `dot-agent.ts` (`contextWindow: dot.contextBudget ?? Math.max(config.contextWindow ?? 0, 256000)`).
+- **Référence** : route `PUT /api/dots/:id/context-budget` (`workspace-routes.ts` lignes 581-598), utilisation dans `dot-agent.ts` via `compactionWindow(dot.contextBudget, config.contextWindow)` : budget du Dot (256K s'il est nul), toujours borné par `OPENAI_CONTEXT_WINDOW` quand il est défini.
 
 ## Compaction
 

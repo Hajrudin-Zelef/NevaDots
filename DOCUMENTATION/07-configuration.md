@@ -76,6 +76,9 @@ Un tour s'arrête naturellement quand le modèle rend une réponse finale. Les v
 | `AGENT_TTFT_TIMEOUT_MS` | désactivé | Si défini et si `AGENT_FALLBACK_MODEL` existe : bascule vers le modèle de repli quand le premier token tarde (`index.ts:142-148`). |
 | `AGENT_FALLBACK_MODEL` | vide | Modèle de repli. Doit exister chez le provider ciblé. |
 | `AGENT_FALLBACK_PROVIDER` | provider courant | Provider du modèle de repli. |
+| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session et résumés de compaction (`aux-model.ts`). Refusé → une relance sur le modèle du tour. |
+| `AGENT_AUX_PROVIDER` | provider du tour | Provider du modèle annexe (id). Inconnu → provider du tour. |
+| `AGENT_AUX_REASONING_EFFORT` | non envoyé | `none`, `minimal`, `low`, `medium` ou `high`, envoyé en `reasoning_effort` sur les appels annexes seulement. Valeur inconnue ignorée. |
 
 ---
 
@@ -100,7 +103,7 @@ Complément :
 | --- | --- | --- |
 | `TRANSLATE_MODEL` | `nvidia/nemotron-3-super-120b-a12b:free` | Modèle du bouton « Traduire » (`workspace-routes.ts:244-248`). |
 | `MAX_COMPLETION_TOKENS` | `8192` | Plafond de tokens de sortie (`platform-config.ts:16`). |
-| `OPENAI_CONTEXT_WINDOW` | non défini | Fenêtre de contexte imposée au provider par défaut (`index.ts:98-100`). |
+| `OPENAI_CONTEXT_WINDOW` | non défini | Vraie fenêtre du modèle. Borne la fenêtre de compaction de tous les Dots, plus petite comme plus grande que 256K ; sans elle, 256K (`compactionWindow`, `context-compaction.ts`). |
 
 **Priorité** : une clé saisie dans l'interface écrase la variable d'environnement, et une liste de modèles enregistrée en base écrase `*_MODELS` (`providers.ts:239-260`). En cas de comportement inattendu, vérifiez d'abord Réglages avant de douter du `.env`.
 
