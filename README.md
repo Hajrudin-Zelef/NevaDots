@@ -150,9 +150,9 @@ cp .env.example .env
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173**. You can create Spaces, write pages, and configure Dots before connecting services. To start chatting, add a provider key (`OPENAI_API_KEY` / `OPENAI_MODEL`, or configure keys in Settings → API & Models) and set `OWNER_TOKEN` and `SECRETS_KEY` in `.env`.
+Open **http://127.0.0.1:5173**. You can create Spaces, write pages, and configure Dots before connecting services. To start chatting, add a provider key (`OPENAI_API_KEY` / `OPENAI_MODEL`, or configure keys in Settings → API & Models) and set `ADMIN_MASTER_PASSWORD` and `SECRETS_KEY` in `.env`.
 
-Conversations are persisted locally in SQLite — no Intelligence project, no sign-in. `OWNER_TOKEN` (24+ characters) is required by default, even on loopback; without it the server refuses to start. `SECRETS_KEY` is the only key that seals stored secrets (provider keys, MCP tokens, connector credentials); without it, storing a secret is refused.
+Conversations are persisted locally in SQLite — no Intelligence project. Authentication is an account plus a server session (set `ADMIN_MASTER_PASSWORD` in `.env` to bootstrap the first Admin account; the server refuses to start without it). `OWNER_TOKEN` is **no longer an authentication token**: it is only an optional legacy read fallback for secrets sealed before `SECRETS_KEY` (unnecessary on a fresh install). `SECRETS_KEY` is the only key that seals stored secrets (provider keys, MCP tokens, connector credentials); without it, storing a secret is refused.
 
 Do not run `copilotkit onboard` in this folder. NevaDots already contains its CopilotKit integration, and onboarding adds a second, generic one.
 

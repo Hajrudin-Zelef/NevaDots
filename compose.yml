@@ -6,7 +6,9 @@ services:
     ports:
       - '127.0.0.1:4310:4310'
     environment:
-      OWNER_TOKEN: ${OWNER_TOKEN:?Set a 24+ character OWNER_TOKEN in .env}
+      # Legacy lecture seule (secrets scellés avant SECRETS_KEY) — l'auth est la
+      # session (comptes) ; optionnel, inutile sur une installation neuve.
+      OWNER_TOKEN: ${OWNER_TOKEN:-}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:4310}
       OWNER_ID: ${OWNER_ID:-opendots-owner}
       # Le serveur refuse de démarrer sans lui : on échoue dès `docker compose up`.

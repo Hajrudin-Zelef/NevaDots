@@ -29,24 +29,26 @@ L'API répond alors sur http://127.0.0.1:4310. Gardez le serveur lancé pour les
 
 Éditez `.env` puis **redémarrez le serveur** après tout changement :
 
-| Variable                         | Rôle                                                               |
-| -------------------------------- | ------------------------------------------------------------------ |
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | Credential et identifiant de modèle (provider par défaut)          |
-| `OPENAI_BASE_URL`                | Endpoint compatible OpenAI (provider direct ou passerelle locale)  |
-| `OPENAI_MODELS`                  | Liste des modèles proposés au sélecteur (virgules)                 |
-| `OWNER_ID`                       | Identité stable de ce déploiement (conversations persistantes)     |
-| `DATABASE_PATH`                  | Fichier SQLite (pages, espace, métadonnées, transcrits)            |
-| `OWNER_TOKEN`                    | Jeton d'accès à l'app ; **requis** si `HOST` n'est pas en loopback |
-| `APP_ORIGIN`                     | Origines navigateur exactes derrière un proxy ou domaine custom    |
-| `SECRETS_KEY`                    | Clé de chiffrement au repos des secrets (voir ci-dessous)          |
-| `DATABASE_PATH`                  | Sauvegardez ce fichier : il contient tout le contenu               |
+| Variable                         | Rôle                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------- |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Credential et identifiant de modèle (provider par défaut)                  |
+| `OPENAI_BASE_URL`                | Endpoint compatible OpenAI (provider direct ou passerelle locale)          |
+| `OPENAI_MODELS`                  | Liste des modèles proposés au sélecteur (virgules)                         |
+| `OWNER_ID`                       | Identité stable de ce déploiement (conversations persistantes)             |
+| `DATABASE_PATH`                  | Fichier SQLite (pages, espace, métadonnées, transcrits)                    |
+| `OWNER_TOKEN`                    | Legacy lecture seule (anciens secrets scellés) — plus une auth, optionnel  |
+| `ADMIN_MASTER_PASSWORD`          | **Obligatoire** : bootstrap du premier compte Admin et gestion des comptes |
+| `APP_ORIGIN`                     | Origines navigateur exactes derrière un proxy ou domaine custom            |
+| `SECRETS_KEY`                    | Clé de chiffrement au repos des secrets (voir ci-dessous)                  |
+| `DATABASE_PATH`                  | Sauvegardez ce fichier : il contient tout le contenu                       |
 
 Les clés de modèles peuvent aussi être saisies dans **Réglages → API et Modèles** : elles sont chiffrées au repos (AES-256-GCM, sel par valeur) et jamais renvoyées au navigateur.
 
-### Jeton d'accès et liaisons externes
+### Authentification et comptes
 
-- `OWNER_TOKEN` (24 caractères minimum) est exigé par défaut, même en loopback : sans jeton, le serveur refuse de démarrer.
-- `REQUIRE_OWNER_TOKEN=false` désactive cette exigence (dev local uniquement) ; sans jeton, tout processus local peut appeler l'API (vérifications host/origin seulement) — un warning le signale au démarrage.
+- L'authentification est un **compte + session serveur** (`nevadots-session`), pas un jeton d'API.
+- `ADMIN_MASTER_PASSWORD` est **obligatoire au démarrage** : il sert à créer le premier compte Admin et à créer/supprimer les comptes.
+- `OWNER_TOKEN` **n'authentifie plus** : il n'est accepté qu'en lecture legacy pour les secrets scellés avant `SECRETS_KEY` (optionnel, inutile sur une installation neuve). `REQUIRE_OWNER_TOKEN` n'existe plus.
 
 ### Clé de chiffrement au repos
 
