@@ -1,0 +1,23 @@
+[Unit]
+Description=NevaDots - pare-feu des ordinateurs des Dots (Internet public uniquement)
+Documentation=file:///home/sam/OpenDots/docs/Nevadots/COMPUTERS.md
+After=docker.service network-online.target
+Wants=docker.service network-online.target
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=COMPUTER_SUBNET=172.17.0.0/16
+Environment=COMPUTER_NAMESPACE=opendots
+# Défaut : nameservers IPv4 de /etc/resolv.conf (autorisés udp/tcp 53 avant
+# les DROP). Si Docker a une config DNS dédiée, décommenter et adapter :
+# Environment=COMPUTER_DNS_SERVERS=1.1.1.1 8.8.8.8
+# Refus si docker0 contient un conteneur non-Dot (prérequis, voir la doc).
+# Pour assumer que ces autres conteneurs seront filtrés aussi :
+# Environment=COMPUTER_ALLOW_SHARED_BRIDGE=1
+ExecStart=/usr/local/sbin/opendots-computers-firewall apply
+ExecStop=/usr/local/sbin/opendots-computers-firewall remove
+
+[Install]
+WantedBy=multi-user.target

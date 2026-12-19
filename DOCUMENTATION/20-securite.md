@@ -79,7 +79,7 @@ Ce qui est chiffré : clés de providers (saisies dans Réglages ou via `.env` p
 
 - `validateUrl` : HTTP/HTTPS uniquement, pas de credentials dans l'URL, ports 80/443 par défaut, refus de `localhost`, `.local`, et de toute adresse non publique après résolution DNS.
 - `isPublicAddress` bloque : `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.168/16`, `224/4`, les plages de test, `2001:db8::/32`, `2002::/16`, etc.
-- `validateMcpUrl` exempte le loopback (serveur MCP local, n'importe quel port) ; le reste doit être public.
+- `validateMcpUrl` réserve le loopback au compte **Admin** (serveur MCP local, n'importe quel port) ; un compte Utilisateur ne peut viser que le public, et les redirections MCP sont revalidées à chaque saut (max 3, `Authorization` retiré en changement d'origine).
 - Le service browser **épingle la résolution DNS** et refuse tout redirect avant que Playwright ne voie le `Location` (`src/browser/transport.ts:4-41`), avec un plafond de 5 Mo et un timeout de 10 s.
 
 Résidus assumés : la vérification DNS et le fetch sont deux moments distincts (TOCTOU). Pour MCP, le SDK re-résout à chaque appel ; pour le navigateur, le fetch se fait dans le conteneur et n'est pas épinglable. Ce n'est pas une garantie absolue, c'est une réduction de surface.
@@ -88,23 +88,25 @@ Résidus assumés : la vérification DNS et le fetch sont deux moments distincts
 
 ## 6. Bornes d'exécution (sandbox, fichiers, PDF)
 
-| Borne | Valeur | Source |
-| --- | --- | --- |
-| Commande shell (`exec`) | 600 s | `computer-service.ts:101` |
-| Action navigateur/fichiers | 45 s | `computer-service.ts:96` |
-| Clone git | `--depth 1 --single-branch`, 500 Mo, kill du groupe au dépassement | `computer-service.ts:114`, `computer-service.ts:975` |
-| `.git/config` | neutralisé après clone, échec = clone supprimé + erreur | `computer-service.ts:990-1020` |
-| Upload | 20 fichiers max, 50 Mo/fichier, 60 Mo agrégat | `attachment-routes.ts:12-14` |
-| Type réel du fichier | magic bytes (PDF, PNG, JPEG, GIF, WebP, BMP, TIFF, ICO) ; mismatch → type `other` | `magic-bytes.ts` |
-| Rendu PDF | PNG ≤ 8 Mo/page, page signalée au-delà | `pdf-tools.ts:24` |
-| Spec de pages PDF | ≤ 64 caractères, cap vérifié **avant** expansion | `pdf-tools.ts:54` |
-| Capture d'écran | file bornée à 8 par Dot | `computer-screenshots.ts:8` |
-| CPU / RAM ordinateur | 2 cœurs, 2 GiB par défaut (`COMPUTER_CPUS`, `COMPUTER_MEMORY_BYTES`) | `compose.computers.yml:43-44` |
-| Sortie live terminal | 200 000 octets, tail 9 000 | `computer-service.ts:121-122` |
+| Borne                      | Valeur                                                                            | Source                                               |
+| -------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Commande shell (`exec`)    | 600 s                                                                             | `computer-service.ts:101`                            |
+| Action navigateur/fichiers | 45 s                                                                              | `computer-service.ts:96`                             |
+| Clone git                  | `--depth 1 --single-branch`, 500 Mo, kill du groupe au dépassement                | `computer-service.ts:114`, `computer-service.ts:975` |
+| `.git/config`              | neutralisé après clone, échec = clone supprimé + erreur                           | `computer-service.ts:990-1020`                       |
+| Upload                     | 20 fichiers max, 50 Mo/fichier, 60 Mo agrégat                                     | `attachment-routes.ts:12-14`                         |
+| Type réel du fichier       | magic bytes (PDF, PNG, JPEG, GIF, WebP, BMP, TIFF, ICO) ; mismatch → type `other` | `magic-bytes.ts`                                     |
+| Rendu PDF                  | PNG ≤ 8 Mo/page, page signalée au-delà                                            | `pdf-tools.ts:24`                                    |
+| Spec de pages PDF          | ≤ 64 caractères, cap vérifié **avant** expansion                                  | `pdf-tools.ts:54`                                    |
+| Capture d'écran            | file bornée à 8 par Dot                                                           | `computer-screenshots.ts:8`                          |
+| CPU / RAM ordinateur       | 2 cœurs, 2 GiB par défaut (`COMPUTER_CPUS`, `COMPUTER_MEMORY_BYTES`)              | `compose.computers.yml:43-44`                        |
+| Sortie live terminal       | 200 000 octets, tail 9 000                                                        | `computer-service.ts:121-122`                        |
 
 Attention : `docs/Nevadots/COMPUTERS.md` annonce « RAM 4 GiB ». Le défaut du template est **2 GiB** ; 4 GiB est une surcharge d'exploitation. Vérifiez votre `COMPUTER_MEMORY_BYTES`.
 
 **Action opérateur** : activer `COMPUTER_RUNTIME=runsc` (gVisor) si vous acceptez la complexité ; le superviseur garde le socket Docker, ce qui reste le plus gros risque unitaire (documenté dans `COMPUTERS.md`). Ne pas exposer le port du superviseur au-delà du loopback.
+
+**Action opérateur — réseau des ordinateurs** : en déploiement hôte, les conteneurs des Dots sont sur `docker0` et peuvent, sans filtrage, joindre le LAN, l'hôte et les autres conteneurs. Appliquer le pare-feu `deployment/computers/firewall.sh` (unité `opendots-computers-firewall.service`) : les Dots n'atteignent plus que l'Internet public (blocage des NEW vers les plages non-publiques, DROP `INPUT` depuis le sous-réseau, DNS autorisé, réponses établies préservées). Prérequis : `docker0` ne contient que des `opendots-computer-*` ; procédure et tests dans `docs/Nevadots/COMPUTERS.md`.
 
 ## 7. Rate limiting, santé, quarantaine
 

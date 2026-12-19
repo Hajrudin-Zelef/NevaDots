@@ -60,6 +60,57 @@ Le paquet configure Docker automatiquement quand Docker est installé. Vérifier
 
 gVisor peut refuser certains appels système exotiques et ralentir les charges lourdes — si un Dot se comporte bizarrement sous runsc, tester sans pour isoler.
 
+## Réseau et pare-feu des ordinateurs
+
+En déploiement hôte (app systemd), les ordinateurs des Dots tournent sur le **bridge Docker par défaut `docker0`** (`172.17.0.0/16`) et `COMPUTER_NETWORK` doit rester **vide** dans `compose.computers.yml`. Avec un réseau dédié, le superviseur OpenBot ne publie plus les ports des ordinateurs (`127.0.0.1:<port>`) et l'app hôte — qui ne résout pas `<conteneur>:4100` — perd l'écran, le terminal et le navigateur des Dots.
+
+Sans filtrage, un conteneur Dot peut joindre le LAN (`10.10.10.0/24` : NevaDots, RAG, autres LXC, routeur), l'hôte (`10.10.10.102:4310`, SSH…) et les autres réseaux Docker. Le script `deployment/computers/firewall.sh` (à lancer en **root sur l'hôte**) restreint les ordinateurs des Dots à l'**Internet public uniquement** :
+
+- chaîne `NEVADOTS-COMPUTERS-FWD` en tête de `DOCKER-USER` : DROP des connexions **NEW** depuis le sous-réseau des Dots vers toutes les plages non-publiques (miroir de `isPublicAddress` : `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16`, `127/8`, `224/4`, `240/4`, plages de test, etc.) ;
+- chaîne `NEVADOTS-COMPUTERS-IN` en tête d'`INPUT` : DROP des connexions NEW des Dots vers l'hôte (l'app garde son écoute : pas besoin de la lier à loopback) ;
+- seules les connexions **NEW** sont coupées : les réponses des conteneurs (ESTABLISHED/RELATED) vers l'app et le superviseur passent toujours.
+
+### Prérequis : `docker0` dédié aux ordinateurs des Dots
+
+Le filtrage s'applique à **tout** le sous-réseau `docker0` : il ne doit contenir que des conteneurs `opendots-computer-*`. Le script refuse de s'appliquer si un autre conteneur est attaché au bridge (`COMPUTER_ALLOW_SHARED_BRIDGE=1` pour l'assumer, ces conteneurs seraient alors filtrés aussi). Vérifier avant :
+
+```sh
+docker network inspect bridge --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'
+```
+
+Si un service non-Dot partage `docker0`, le déplacer sur un autre réseau (ou accepter qu'il soit restreint à l'Internet public lui aussi).
+
+### DNS
+
+Sur le bridge par défaut, il n'y a pas de DNS interne Docker (`127.0.0.11`) : le conteneur interroge directement les `nameserver` de l'hôte. Le script lit `/etc/resolv.conf` (ou `COMPUTER_DNS_SERVERS`) et place un **ACCEPT UDP/TCP 53** vers ces résolveurs IPv4 avant les DROP — indispensable si le résolveur est dans `10.0.0.0/8` (sinon toute la navigation casse). Alternative : fixer des DNS publics dans `/etc/docker/daemon.json` (`{"dns": ["1.1.1.1", "9.9.9.9"]}`) puis recréer les conteneurs Dots.
+
+### Installation (root sur la 102)
+
+```sh
+sudo install -m 755 deployment/computers/firewall.sh /usr/local/sbin/opendots-computers-firewall
+sudo install -m 644 deployment/computers/opendots-computers-firewall.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now opendots-computers-firewall.service
+```
+
+Le script est idempotent (`apply|remove|status`) ; la unité est `PartOf=docker.service` et réapplique les règles à chaque redémarrage de Docker (elle attend la chaîne `DOCKER-USER`). Contrôle : `systemctl status opendots-computers-firewall`, `sudo iptables -S NEVADOTS-COMPUTERS-FWD`, `sudo iptables -S NEVADOTS-COMPUTERS-IN`.
+
+### Vérifier depuis un vrai conteneur Dot
+
+```sh
+DOT=$(docker ps --filter name=opendots-computer- --format '{{.Names}}' | head -1)
+# Bloqués (timeout / refus) :
+docker exec "$DOT" curl -m 3 -sS http://10.10.10.103:4500/health
+docker exec "$DOT" curl -m 3 -sS http://10.10.10.102:4310/health
+docker exec "$DOT" curl -m 3 -sS http://10.10.10.1/
+# Autorisés :
+docker exec "$DOT" getent hosts example.com     # DNS
+docker exec "$DOT" curl -m 5 -sS -o /dev/null -w '%{http_code}\n' https://example.com
+docker exec "$DOT" git clone --depth 1 https://github.com/octocat/Hello-World.git /tmp/hw
+```
+
+Vérifier aussi dans l'app : écran, terminal et navigateur d'un Dot toujours fonctionnels, puis après `sudo systemctl restart docker` que les règles sont toujours là. Limite : filtrage IPv4 (le bridge par défaut est sans IPv6 sur la 102).
+
 ## Risque accepté : socket Docker du superviseur
 
 Le superviseur monte le socket Docker de l'hôte (`compose.computers.yml:47` : `${ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`). C'est volontaire — c'est comme ça qu'il crée les conteneurs des Dots — mais c'est le plus gros risque unitaire du système.

@@ -39,6 +39,11 @@ services:
       # 0 keeps each Dot's Chromium resident (fast, no idle-close relaunch hang).
       # Set a millisecond value to reclaim idle browsers instead (e.g. 21600000 = 6h).
       COMPUTER_BROWSER_IDLE_MS: ${COMPUTER_BROWSER_IDLE_MS:-0}
+      # Hôte systemd (102) : garder VIDE. Non vide = le superviseur ne publie
+      # plus les ports des ordinateurs (127.0.0.1:<port>) et l'app hôte, qui
+      # ne résout pas les noms de conteneurs, ne peut plus les joindre
+      # (écran, terminal, navigateur). Le bridge docker0 est filtré par
+      # deployment/computers/firewall.sh (Internet public uniquement).
       COMPUTER_NETWORK: ''
       COMPUTER_MEMORY_BYTES: ${COMPUTER_MEMORY_BYTES:-2147483648}
       COMPUTER_CPUS: ${COMPUTER_CPUS:-2}
