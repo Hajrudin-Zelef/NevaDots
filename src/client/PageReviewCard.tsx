@@ -62,7 +62,7 @@ export function PageReviewCard({
           setError(
             cause instanceof Error
               ? cause.message
-              : 'Could not restore this review.',
+              : 'Impossible de restaurer cette relecture.',
           );
       });
     return () => {
@@ -109,7 +109,7 @@ export function PageReviewCard({
       setError(
         cause instanceof Error
           ? cause.message
-          : 'Could not save the approved draft.',
+          : 'Impossible d’enregistrer le brouillon approuvé.',
       );
     } finally {
       pending.current = false;
@@ -117,36 +117,41 @@ export function PageReviewCard({
     }
   };
   return (
-    <section className="page-review-card" aria-label="Review page draft">
+    <section
+      className="page-review-card"
+      aria-label="Relire le brouillon de page"
+    >
       <header>
         <FileText size={17} />
         <strong>
           {conflict
-            ? 'Review changed'
+            ? 'Relecture modifiée'
             : removed
-              ? 'Saved, then deleted'
+              ? 'Enregistrée, puis supprimée'
               : saved
-                ? 'Saved to your Space'
+                ? 'Enregistrée dans ton espace'
                 : !receiptReady
-                  ? 'Checking saved review…'
+                  ? 'Vérification de la relecture…'
                   : finished
-                    ? 'Review ended'
-                    : 'Ready for your review'}
+                    ? 'Relecture terminée'
+                    : 'Prête pour ta relecture'}
         </strong>
         <span>
           {conflict
-            ? 'Needs new review'
+            ? 'Nouvelle relecture nécessaire'
             : saved
-              ? 'Approved'
+              ? 'Approuvée'
               : !receiptReady
-                ? 'Checking'
+                ? 'Vérification'
                 : finished
-                  ? 'Not saved'
-                  : 'You decide'}
+                  ? 'Non enregistrée'
+                  : 'À toi de décider'}
         </span>
       </header>
       <div className="page-review-body">
-        <h3>{draft.success ? draft.data.title : 'Preparing your draft…'}</h3>
+        <h3>
+          {draft.success ? draft.data.title : 'Préparation du brouillon…'}
+        </h3>
         {draft.success && (
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
@@ -158,8 +163,8 @@ export function PageReviewCard({
       </div>
       {conflict && (
         <p role="alert">
-          This review was saved with a different draft. Start a new review for
-          the changed draft.
+          Cette relecture a été enregistrée avec un autre brouillon. Lance une
+          nouvelle relecture pour le brouillon modifié.
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -168,7 +173,7 @@ export function PageReviewCard({
           type="button"
           onClick={() => setRestoreAttempt((attempt) => attempt + 1)}
         >
-          Retry review
+          Réessayer la relecture
         </button>
       )}
       <footer>
@@ -182,7 +187,7 @@ export function PageReviewCard({
               )
             }
           >
-            {conflict ? 'Open saved page' : 'Open page'}{' '}
+            {conflict ? 'Ouvrir la page enregistrée' : 'Ouvrir la page'}{' '}
             <ArrowUpRight size={15} />
           </button>
         )}
@@ -196,10 +201,10 @@ export function PageReviewCard({
             >
               <Check size={15} />
               {busy
-                ? 'Saving…'
+                ? 'Enregistrement…'
                 : saved
-                  ? 'Continue conversation'
-                  : 'Approve & save'}
+                  ? 'Continuer la conversation'
+                  : 'Approuver et enregistrer'}
             </button>
             {!saved && (
               <button
@@ -207,7 +212,7 @@ export function PageReviewCard({
                 disabled={busy}
                 onClick={() => void decide(false)}
               >
-                Decline
+                Refuser
               </button>
             )}
           </>
@@ -215,10 +220,10 @@ export function PageReviewCard({
         {!saved && !conflict && (
           <small>
             {!receiptReady
-              ? 'Checking whether this draft was already saved.'
+              ? 'Vérification : ce brouillon est-il déjà enregistré ?'
               : finished
-                ? 'No page was saved.'
-                : 'Nothing is saved until you approve.'}
+                ? 'Aucune page n’a été enregistrée.'
+                : 'Rien n’est enregistré avant ton accord.'}
           </small>
         )}
       </footer>

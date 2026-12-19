@@ -48,7 +48,7 @@ export async function decidePageReview(
   if (previous) {
     if (!matchesReviewedDraft(previous, args))
       throw new Error(
-        'This review was saved with a different draft. Start a new review for the changed draft.',
+        'Cette relecture a été enregistrée avec un autre brouillon. Lance une nouvelle relecture pour le brouillon modifié.',
       );
     return previous;
   }

@@ -46,7 +46,7 @@ export default function RichEditor({
     editorProps: {
       attributes: {
         class: 'document-prose',
-        'aria-label': 'Page content',
+        'aria-label': 'Contenu de la page',
         role: 'textbox',
         'aria-multiline': 'true',
       },

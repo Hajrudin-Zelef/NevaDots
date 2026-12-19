@@ -35,14 +35,14 @@ export async function api<T>(
         window.location.href = '/login';
       });
   }
-  const data = (await response
-    .json()
-    .catch(() => ({ error: 'Server returned an unreadable response.' }))) as {
+  const data = (await response.json().catch(() => ({
+    error: 'Le serveur a renvoyé une réponse illisible.',
+  }))) as {
     error?: string;
   };
   if (!response.ok)
     throw new ApiError(
-      data.error ?? `Request failed (${response.status}).`,
+      data.error ?? `La requête a échoué (${response.status}).`,
       response.status,
     );
   return data as T;

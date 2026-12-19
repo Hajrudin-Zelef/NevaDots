@@ -197,7 +197,9 @@ export function ComputerPanel({
     } catch (cause) {
       if (!lifecycle.current.active) return;
       setError(
-        cause instanceof Error ? cause.message : 'Computer action failed.',
+        cause instanceof Error
+          ? cause.message
+          : 'L’action sur l’ordinateur a échoué.',
       );
     } finally {
       lifecycle.current.busy = false;

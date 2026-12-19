@@ -261,16 +261,16 @@ export function WorkspaceDialog({
     dialog.type === 'space'
       ? dialog.space
         ? 'Modifier cet espace.'
-        : 'A space for something.'
+        : 'Un nouvel espace.'
       : dialog.type === 'dot'
         ? dialog.dot
-          ? 'Make this Dot yours.'
-          : 'Meet your next specialist.'
+          ? 'Personnaliser ce Dot.'
+          : 'Un nouveau spécialiste.'
         : dialog.type === 'settings'
           ? 'Paramètres'
           : dialog.type === 'memory'
             ? 'Quelque chose à retenir.'
-            : 'Let your Dot keep time.';
+            : 'Planifier une tâche.';
   // Phase F (menu avatar) : Profil et FAQ = petits modaux dédiés.
   if (dialog.type === 'profile') return <ProfileDialog onClose={onClose} />;
   if (dialog.type === 'faq') return <FaqDialog onClose={onClose} />;
@@ -286,7 +286,7 @@ export function WorkspaceDialog({
       >
         <button
           className="modal-close icon-button"
-          aria-label="Close dialog"
+          aria-label="Fermer"
           onClick={onClose}
         >
           <X size={18} />
@@ -366,14 +366,16 @@ export function WorkspaceDialog({
             }
             if (await mutate(path, method, body)) onClose();
             else
-              setError('Could not save. Review the workspace error and retry.');
+              setError(
+                'Enregistrement impossible. Vérifie l’erreur puis réessaie.',
+              );
             setBusy(false);
           }}
         >
           {(dialog.type === 'space' || dialog.type === 'dot') && (
             <>
               <label className="field-label" htmlFor="entity-name">
-                Name
+                Nom
               </label>
               <input
                 id="entity-name"
@@ -411,7 +413,11 @@ export function WorkspaceDialog({
             </>
           )}
           {dialog.type === 'dot' && (
-            <div className="dot-tabs" role="tablist" aria-label="Dot settings">
+            <div
+              className="dot-tabs"
+              role="tablist"
+              aria-label="Réglages du Dot"
+            >
               {(
                 [
                   ['general', 'Général'],
@@ -468,9 +474,9 @@ export function WorkspaceDialog({
           )}
           {dialog.type === 'dot' && dotTab === 'access' && (
             <fieldset className="space-access-fields">
-              <legend>Space access</legend>
+              <legend>Accès aux espaces</legend>
               <p className="muted">
-                Choose where this Dot can read and edit pages.
+                Choisis où ce Dot peut lire et modifier des pages.
               </p>
               {workspace.spaces.map((space) => (
                 <label className="permission-row" key={space.id}>
@@ -490,7 +496,7 @@ export function WorkspaceDialog({
                 </label>
               ))}
               <label className="field-label" htmlFor="default-space">
-                Default destination for saved pages
+                Destination par défaut des pages enregistrées
               </label>
               <select
                 id="default-space"
@@ -499,7 +505,7 @@ export function WorkspaceDialog({
                 onChange={(event) => setDefaultSpace(event.target.value)}
               >
                 <option value="" disabled>
-                  Choose a Space
+                  Choisir un espace
                 </option>
                 {workspace.spaces
                   .filter((space) => spaceIds.includes(space.id))
@@ -520,10 +526,10 @@ export function WorkspaceDialog({
                   onChange={(e) => setResearch(e.target.checked)}
                 />
                 <span>
-                  <strong>Public-page research</strong>
+                  <strong>Recherche sur pages publiques</strong>
                   <small>
-                    Allow the server-side read-only browser tool. Global
-                    settings always take precedence.
+                    Autorise le navigateur en lecture seule côté serveur. Les
+                    réglages globaux priment toujours.
                   </small>
                 </span>
               </label>
@@ -534,10 +540,10 @@ export function WorkspaceDialog({
                   onChange={(e) => setMemory(e.target.checked)}
                 />
                 <span>
-                  <strong>Use saved memories</strong>
+                  <strong>Utiliser la mémoire</strong>
                   <small>
-                    Include your preferences in new turns. Changing permission
-                    stops active work.
+                    Ajoute tes préférences aux nouveaux tours. Changer ce droit
+                    arrête le travail en cours.
                   </small>
                 </span>
               </label>

@@ -41,8 +41,8 @@ it('offers pause for a completed task waiting on its next scheduled run', () => 
       onSchedule={() => {}}
     />,
   );
-  expect(html).toContain('Pause schedule');
-  expect(html).toContain('Edit schedule');
+  expect(html).toContain('Suspendre la planification');
+  expect(html).toContain('Modifier la planification');
 });
 it('offers resume for a paused task without claiming to be running', () => {
   const html = renderToStaticMarkup(
@@ -54,8 +54,8 @@ it('offers resume for a paused task without claiming to be running', () => {
       onSchedule={() => {}}
     />,
   );
-  expect(html).toContain('Resume task');
-  expect(html).not.toContain('Pause schedule');
+  expect(html).toContain('Reprendre la tâche');
+  expect(html).not.toContain('Suspendre la planification');
 });
 it('labels an interrupted task for owner review before retry', () => {
   const html = renderToStaticMarkup(
@@ -67,8 +67,8 @@ it('labels an interrupted task for owner review before retry', () => {
       onSchedule={() => {}}
     />,
   );
-  expect(html).toContain('Retry after review');
-  expect(html).not.toContain('Pause task');
+  expect(html).toContain('Relancer après vérification');
+  expect(html).not.toContain('Mettre en pause');
 });
 it('offers resume-schedule (no immediate run) for a failed recurring task', () => {
   const html = renderToStaticMarkup(
@@ -80,14 +80,14 @@ it('offers resume-schedule (no immediate run) for a failed recurring task', () =
       onSchedule={() => {}}
     />,
   );
-  expect(html).toContain('Resume schedule');
-  expect(html).toContain('Retry task');
+  expect(html).toContain('Reprendre la planification');
+  expect(html).toContain('Relancer la tâche');
 });
 it('shows the next run in the task list (Dots-V4)', () => {
   const nextRunAt = Date.now() + 3600000;
   const html = renderToStaticMarkup(
     <TaskRow task={{ ...task, nextRunAt }} onClick={() => {}} />,
   );
-  expect(html).toContain('Next');
+  expect(html).toContain('Prochaine');
   expect(html).toContain(String(new Date(nextRunAt).getFullYear()));
 });

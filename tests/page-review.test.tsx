@@ -61,7 +61,7 @@ it('rejects a changed draft for a review whose page was deleted', async () => {
       { title: 'Brief', content: 'Changed', spaceId: 'space' },
       true,
     ),
-  ).rejects.toThrow('different draft');
+  ).rejects.toThrow('autre brouillon');
 });
 
 it('does not decide or save when receipt recovery fails', async () => {
@@ -111,7 +111,7 @@ it('rejects a changed restored draft before sending a decision or another save',
   ]) {
     await expect(
       decidePageReview('thread', 'call', changed, true),
-    ).rejects.toThrow('different draft');
+    ).rejects.toThrow('autre brouillon');
   }
   expect(
     vi.mocked(api).mock.calls.filter((call) => call[1] === 'POST'),
@@ -129,10 +129,12 @@ it('hides decisions and unsaved claims until the persisted receipt is checked', 
       onSaved={() => {}}
     />,
   );
-  expect(html).toContain('Checking whether this draft was already saved.');
-  expect(html).not.toContain('Decline');
-  expect(html).not.toContain('Approve &amp; save');
-  expect(html).not.toContain('Nothing is saved');
+  expect(html).toContain(
+    'Vérification : ce brouillon est-il déjà enregistré ?',
+  );
+  expect(html).not.toContain('Refuser');
+  expect(html).not.toContain('Approuver et enregistrer');
+  expect(html).not.toContain('Rien n’est enregistré');
 });
 
 it('does not claim a canceled or declined review was unsaved before recovering its receipt', () => {
@@ -151,9 +153,11 @@ it('does not claim a canceled or declined review was unsaved before recovering i
         onSaved={() => {}}
       />,
     );
-    expect(html).toContain('Checking whether this draft was already saved.');
-    expect(html).not.toContain('No page was saved.');
-    expect(html).not.toContain('Decline');
+    expect(html).toContain(
+      'Vérification : ce brouillon est-il déjà enregistré ?',
+    );
+    expect(html).not.toContain('Aucune page n’a été enregistrée.');
+    expect(html).not.toContain('Refuser');
   }
 });
 

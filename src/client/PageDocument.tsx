@@ -104,7 +104,7 @@ export function PageDocument({
   const latest = async () => {
     if (
       !window.confirm(
-        'Load the latest saved page and replace this draft? Download your draft first if you want to keep it.',
+        'Charger la dernière version enregistrée et remplacer ce brouillon ? Télécharge d’abord ton brouillon si tu veux le garder.',
       )
     )
       return;
@@ -118,7 +118,7 @@ export function PageDocument({
       setNotice(
         error instanceof Error
           ? error.message
-          : 'Could not load the latest page. Your draft is unchanged.',
+          : 'Impossible de charger la dernière version. Ton brouillon n’a pas changé.',
       );
     }
   };
@@ -140,26 +140,26 @@ export function PageDocument({
     state.status === 'saving'
       ? 'Saving…'
       : state.status === 'saved'
-        ? 'All changes saved'
+        ? 'Modifications enregistrées'
         : state.status === 'dirty'
           ? 'Unsaved changes'
           : state.status === 'conflict'
-            ? 'Changes need review'
-            : 'Could not save';
+            ? 'Modifications à vérifier'
+            : 'Enregistrement impossible';
   return (
     <section
       className={`document-session ${chatOpen ? 'chat-visible' : ''}`}
-      aria-label="Document workspace"
+      aria-label="Espace de travail du document"
     >
       <div className="document-column">
         <header className="document-topbar">
           <button className="document-back" onClick={onHome}>
             <ArrowLeft size={16} />
-            <span>All pages</span>
+            <span>Toutes les pages</span>
           </button>
           <button
             className="document-icon"
-            aria-label="Toggle page outline"
+            aria-label="Afficher ou masquer le plan"
             onClick={onOutline}
           >
             <PanelLeft size={17} />
@@ -179,7 +179,7 @@ export function PageDocument({
           <DocumentMenu
             items={[
               {
-                label: 'Save now · ⌘/Ctrl S',
+                label: 'Enregistrer · ⌘/Ctrl S',
                 action: () => void controller.flush(true),
               },
               {
@@ -187,30 +187,31 @@ export function PageDocument({
                 action: () => {
                   if (sourceMode && !safety.supported) {
                     setNotice(
-                      safety.reason ?? 'This document needs source mode.',
+                      safety.reason ??
+                        'Ce document doit être édité en mode source.',
                     );
                     return;
                   }
                   setSource(!sourceMode);
                 },
               },
-              { label: 'Move page', action: () => setMove(!move) },
-              { label: 'New subpage', action: onSubpage },
-              { label: 'Download Markdown', action: download },
+              { label: 'Déplacer la page', action: () => setMove(!move) },
+              { label: 'Nouvelle sous-page', action: onSubpage },
+              { label: 'Télécharger en Markdown', action: download },
               ...(page.sourceThreadId
                 ? [
                     {
-                      label: 'Open source conversation',
+                      label: 'Ouvrir la conversation d’origine',
                       action: () => onThread(page.sourceThreadId!),
                     },
                   ]
                 : []),
               {
-                label: 'Delete page',
+                label: 'Supprimer la page',
                 action: async () => {
                   if (
                     !window.confirm(
-                      `Delete "${draft.title || 'Untitled'}"? This can't be undone. Any subpages will move to this page's parent.`,
+                      `Supprimer « ${draft.title || 'Sans titre'} » ? C’est définitif. Ses sous-pages remontent vers la page parente.`,
                     )
                   )
                     return;
@@ -233,7 +234,7 @@ export function PageDocument({
                     setNotice(
                       error instanceof Error
                         ? error.message
-                        : 'Could not delete page.',
+                        : 'Impossible de supprimer la page.',
                     );
                   }
                 },
@@ -252,10 +253,10 @@ export function PageDocument({
                 <div>
                   {state.status === 'error' && (
                     <button onClick={() => void controller.flush(true)}>
-                      Retry save
+                      Réessayer l’enregistrement
                     </button>
                   )}
-                  <button onClick={download}>Download draft</button>
+                  <button onClick={download}>Télécharger le brouillon</button>
                   {state.status === 'conflict' && (
                     <button onClick={() => void latest()}>Load latest</button>
                   )}
@@ -276,16 +277,16 @@ export function PageDocument({
                 }}
               >
                 <label>
-                  Move under
+                  Déplacer sous
                   <select
                     autoFocus
-                    aria-label="Parent page"
+                    aria-label="Page parente"
                     value={draft.parentId ?? ''}
                     onChange={(e) =>
                       controller.edit({ parentId: e.target.value || null })
                     }
                   >
-                    <option value="">Space root</option>
+                    <option value="">Racine de l’espace</option>
                     {pages
                       .filter((p) => !descendants.has(p.id))
                       .map((p) => (
@@ -295,13 +296,13 @@ export function PageDocument({
                       ))}
                   </select>
                 </label>
-                <button onClick={() => setMove(false)}>Done</button>
+                <button onClick={() => setMove(false)}>Terminé</button>
               </div>
             )}
             <input
               className="document-title"
-              aria-label="Page title"
-              placeholder="Untitled page"
+              aria-label="Titre de la page"
+              placeholder="Page sans titre"
               maxLength={160}
               value={draft.title}
               onChange={(event) =>
@@ -319,7 +320,7 @@ export function PageDocument({
                 )}
                 <textarea
                   className="document-source"
-                  aria-label="Page Markdown"
+                  aria-label="Markdown de la page"
                   spellCheck={false}
                   value={draft.content}
                   maxLength={100000}
@@ -330,7 +331,9 @@ export function PageDocument({
               </>
             ) : (
               <Suspense
-                fallback={<div className="editor-loading">Loading editor…</div>}
+                fallback={
+                  <div className="editor-loading">Chargement de l’éditeur…</div>
+                }
               >
                 <RichEditor
                   value={draft.content}

@@ -332,7 +332,7 @@ describe('ErrorBoundary', () => {
         );
       });
       expect(JSON.stringify(renderer!.toJSON())).toContain(
-        'Something went wrong',
+        'Une erreur est survenue',
       );
       let ok: TestRenderer.ReactTestRenderer;
       act(() => {

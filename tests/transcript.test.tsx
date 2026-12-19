@@ -37,9 +37,9 @@ it('keeps call receipts between the anchored message and later conversation turn
     />,
   );
   expect(html.indexOf('Before the call')).toBeLessThan(
-    html.indexOf('Call ended'),
+    html.indexOf('Appel terminé'),
   );
-  expect(html.indexOf('Call ended')).toBeLessThan(
+  expect(html.indexOf('Appel terminé')).toBeLessThan(
     html.indexOf('Later message'),
   );
 });
@@ -106,7 +106,7 @@ it('visually labels scheduled prompts while keeping ordinary user messages uncha
 
   expect(html).toContain('Manual request');
   expect(html).toContain('Scheduled request body');
-  expect(html).toContain('Scheduled');
+  expect(html).toContain('Planifié');
   expect(html).toContain('chat-bubble user scheduled');
   expect(html).toContain(
     '<div class="chat-bubble user"><div class="user-text"><p>Manual request</p></div></div>',
@@ -148,7 +148,7 @@ it('retains the scheduled label when history replay provides only the durable me
     />,
   );
 
-  expect(html).toContain('Scheduled');
+  expect(html).toContain('Planifié');
   expect(html).toContain('Replayed scheduled prompt');
   expect(html).toContain('chat-bubble user scheduled');
 });

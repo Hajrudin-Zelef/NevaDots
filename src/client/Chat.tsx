@@ -191,7 +191,7 @@ export function Chat({
       .catch(() => {
         if (active)
           setContextError(
-            'Conversation context could not load. Retry before sending your message.',
+            'Le contexte de la conversation n’a pas pu se charger. Réessaie avant d’envoyer ton message.',
           );
       });
     return () => {
@@ -773,7 +773,9 @@ export function Chat({
         // Replay impossible : on rend à l'écran ce qu'il affichait avant.
         if (!agent.messages.length) agent.setMessages(previousMessages);
         setError(
-          e instanceof Error ? e.message : 'Conversation could not connect.',
+          e instanceof Error
+            ? e.message
+            : 'Connexion de la conversation impossible.',
         );
       });
     return () => {
@@ -1585,7 +1587,7 @@ export function Chat({
         <div className="chat-error" role="alert">
           {contextError}
           <button onClick={() => setContextAttempt((value) => value + 1)}>
-            Retry context
+            Réessayer le contexte
           </button>
         </div>
       )}
@@ -1733,7 +1735,7 @@ export function Chat({
                 setError(
                   e instanceof Error
                     ? e.message
-                    : 'Could not save conversation.',
+                    : 'Impossible d’enregistrer la conversation.',
                 );
               }
             }}
@@ -1751,12 +1753,14 @@ export function Chat({
           <button
             className={`icon-button ${voice.status === 'active' ? 'on-call' : ''}`}
             aria-label={
-              voice.status === 'idle' ? 'Start voice call' : 'End voice call'
+              voice.status === 'idle'
+                ? 'Démarrer un appel vocal'
+                : 'Terminer l’appel vocal'
             }
             title={
               voiceReady
-                ? 'Talk with your Dot'
-                : 'Voice setup requires VOICE_API_KEY and VOICE_MODEL'
+                ? 'Parler avec ton Dot'
+                : 'La voix demande VOICE_API_KEY et VOICE_MODEL'
             }
             disabled={!voiceReady || paused || !loaded || !contextReady}
             onClick={() =>
@@ -1950,12 +1954,8 @@ export function Chat({
             </button>
           ) : undefined
         }
-        note={
-          <>
-            {dot.name} · {modelControls.selectedModelLabel || 'défaut'}
-            {paused ? ' · en pause' : ''}
-          </>
-        }
+        // Le modèle est dans le sélecteur : la note ne sert qu'à la pause.
+        note={paused ? `${dot.name} est en pause` : null}
         attachmentCards={
           <AttachmentBar ref={attachmentBar} attachments={attachments} />
         }

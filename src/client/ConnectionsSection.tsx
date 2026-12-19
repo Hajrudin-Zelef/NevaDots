@@ -25,7 +25,7 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
           setError(
             cause instanceof Error
               ? cause.message
-              : 'Could not load connections.',
+              : 'Impossible de charger les connexions.',
           ),
       );
     return () => {
@@ -38,7 +38,7 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
     try {
       return await request();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Request failed.');
+      setError(cause instanceof Error ? cause.message : 'La requête a échoué.');
     } finally {
       setBusy('');
     }
@@ -67,11 +67,11 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
   };
   return (
     <fieldset className="space-access-fields connections-fields">
-      <legend>Connections</legend>
+      <legend>Connexions</legend>
       <p className="muted">
-        Give this Dot tools from MCP servers. Read-only tools run on their own;
-        anything else asks you in chat before it runs. Tokens stay on the
-        server.
+        Donne à ce Dot des outils venant de serveurs MCP. Les outils en lecture
+        seule s’exécutent seuls ; les autres te demandent dans le chat avant de
+        s’exécuter. Les jetons restent sur le serveur.
       </p>
       {connections?.map((connection) => (
         <div className="connection" key={connection.id}>
@@ -81,7 +81,7 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
               <strong>{connection.name}</strong>
               <small>
                 {safeHost(connection.url) ?? ''}
-                {connection.hasToken ? ' · token saved' : ''}
+                {connection.hasToken ? ' · jeton enregistré' : ''}
               </small>
             </span>
             <button
@@ -105,10 +105,10 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
             <button
               type="button"
               className="icon-button"
-              aria-label={`Remove ${connection.name}`}
+              aria-label={`Retirer ${connection.name}`}
               disabled={!!busy}
               onClick={async () => {
-                if (!window.confirm(`Remove ${connection.name} from this Dot?`))
+                if (!window.confirm(`Retirer ${connection.name} de ce Dot ?`))
                   return;
                 const done = await run(connection.id, () =>
                   api(`/connections/${connection.id}`, 'DELETE'),
@@ -128,7 +128,7 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
             </p>
           )}
           {!connection.tools.length && (
-            <p className="muted">This server offers no tools.</p>
+            <p className="muted">Ce serveur ne propose aucun outil.</p>
           )}
           <ul className="connection-tools">
             {connection.tools.map((tool) => {
@@ -159,7 +159,7 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
                     <span>
                       <strong>
                         {tool.title}
-                        {tool.readOnly && <em>read-only</em>}
+                        {tool.readOnly && <em>lecture seule</em>}
                       </strong>
                       {tool.description && <small>{tool.description}</small>}
                     </span>
@@ -173,7 +173,7 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
                         void patch({ requiresApproval: event.target.checked })
                       }
                     />
-                    Ask first
+                    Demander d’abord
                   </label>
                 </li>
               );
@@ -183,18 +183,18 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
       ))}
       <div className="connection-add">
         <label className="field-label" htmlFor="connection-name">
-          Add an MCP server
+          Ajouter un serveur MCP
         </label>
         <input
           id="connection-name"
-          placeholder="Name, e.g. GitHub"
+          placeholder="Nom, ex. GitHub"
           maxLength={40}
           value={name}
           onKeyDown={stayInSection}
           onChange={(event) => setName(event.target.value)}
         />
         <input
-          aria-label="MCP server URL"
+          aria-label="URL du serveur MCP"
           placeholder="https://example.com/mcp"
           type="url"
           value={url}
@@ -202,8 +202,8 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
           onChange={(event) => setUrl(event.target.value)}
         />
         <input
-          aria-label="Bearer token (optional)"
-          placeholder="Bearer token (optional)"
+          aria-label="Jeton Bearer (facultatif)"
+          placeholder="Jeton Bearer (facultatif)"
           type="password"
           autoComplete="off"
           value={token}
@@ -216,7 +216,7 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
           disabled={!!busy || !name.trim() || !url.trim()}
           onClick={() => void add()}
         >
-          {busy === 'add' ? 'Connecting…' : 'Connect'}
+          {busy === 'add' ? 'Connexion…' : 'Connecter'}
         </button>
       </div>
       {error && (

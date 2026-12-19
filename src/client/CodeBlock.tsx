@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Check, Copy, Download, Maximize2, X } from 'lucide-react';
 import hljs from 'highlight.js/lib/core';
 import xml from 'highlight.js/lib/languages/xml';
@@ -118,15 +118,20 @@ export function CodeBlock({
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const supported = !!language && !!hljs.getLanguage(language.toLowerCase());
+  // Coloration bridée pendant le streaming : React la recalcule en basse
+  // priorité (valeur différée), le texte qui arrive reste fluide.
+  const deferredCode = useDeferredValue(code);
   const html = useMemo(() => {
     try {
       if (supported)
-        return hljs.highlight(code, { language: language.toLowerCase() }).value;
+        return hljs.highlight(deferredCode, {
+          language: language.toLowerCase(),
+        }).value;
     } catch {
       /* repli : texte brut échappé ci-dessous */
     }
-    return escapeHtml(code);
-  }, [language, code, supported]);
+    return escapeHtml(deferredCode);
+  }, [language, deferredCode, supported]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(source);

@@ -53,7 +53,7 @@ it('drops the saved page when a refreshed receipt reports it deleted', async () 
       }),
     );
   });
-  expect(text(root.toJSON())).toContain('Open page');
+  expect(text(root.toJSON())).toContain('Ouvrir la page');
   const button = root.root.findAll(
     (node) =>
       node.type === 'button' && text(node.props.children).includes('Continue'),
@@ -62,8 +62,8 @@ it('drops the saved page when a refreshed receipt reports it deleted', async () 
     await button.props.onClick();
   });
   const view = text(root.toJSON());
-  expect(view).toContain('Saved, then deleted');
-  expect(view).not.toContain('Open page');
+  expect(view).toContain('Enregistrée, puis supprimée');
+  expect(view).not.toContain('Ouvrir la page');
   expect(respond).toHaveBeenCalledWith(
     expect.objectContaining({ approved: true, deleted: true }),
   );

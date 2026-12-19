@@ -45,20 +45,20 @@ export function CallView({
   const label = voice.reconnecting
     ? `Reconnexion… (${voice.reconnectAttempt}/5)`
     : voice.status === 'connecting'
-      ? 'Connecting…'
+      ? 'Connexion…'
       : voice.status === 'ending'
-        ? 'Saving call…'
+        ? 'Enregistrement de l’appel…'
         : voice.muted
-          ? 'Microphone muted'
+          ? 'Micro coupé'
           : voice.phase === 'speaking'
-            ? `${dot.name} is speaking`
+            ? `${dot.name} parle`
             : voice.phase === 'thinking'
-              ? 'Working on it…'
-              : 'Listening';
+              ? 'Je m’en occupe…'
+              : 'À l’écoute';
   return (
     <section
       className={`call-view ${minimized ? 'minimized' : ''}`}
-      aria-label={`Voice call with ${dot.name}`}
+      aria-label={`Appel vocal avec ${dot.name}`}
     >
       <div className="call-heading">
         <span>
@@ -66,7 +66,7 @@ export function CallView({
         </span>
         <button
           className="call-minimize"
-          aria-label={minimized ? 'Expand call view' : 'Minimize call view'}
+          aria-label={minimized ? 'Agrandir l’appel' : 'Réduire l’appel'}
           onClick={() => setMinimized(!minimized)}
         >
           {minimized ? <Maximize2 size={18} /> : <ChevronDown size={20} />}
@@ -75,7 +75,7 @@ export function CallView({
       <div className={`call-persona ${voice.phase}`}>
         <Mascot identity={dot.id} name={dot.name} avatar={dot.avatar} />
         <h2>{dot.name}</h2>
-        <span className="call-timer" aria-label="Call duration">
+        <span className="call-timer" aria-label="Durée de l’appel">
           {duration}
         </span>
         <p role="status">
@@ -97,7 +97,7 @@ export function CallView({
           ))}
           <p>
             <small>{dot.name}</small>
-            {voice.caption || 'Speak naturally. Your Dot is here with you.'}
+            {voice.caption || 'Parle naturellement, ton Dot t’écoute.'}
           </p>
         </div>
       )}
@@ -117,7 +117,9 @@ export function CallView({
       <div className="call-controls">
         <button
           aria-label={
-            voice.speakerMuted ? 'Enable call audio' : 'Mute call audio'
+            voice.speakerMuted
+              ? 'Activer le son de l’appel'
+              : 'Couper le son de l’appel'
           }
           aria-pressed={voice.speakerMuted}
           onClick={voice.toggleSpeaker}
@@ -128,27 +130,29 @@ export function CallView({
         </button>
         <button
           className="call-end"
-          aria-label="End voice call"
+          aria-label="Terminer l’appel vocal"
           onClick={() => void voice.end()}
           disabled={voice.status === 'ending'}
         >
           <span>
             <PhoneOff />
           </span>
-          <small>End</small>
+          <small>Raccrocher</small>
         </button>
         <button
-          aria-label={voice.muted ? 'Unmute microphone' : 'Mute microphone'}
+          aria-label={voice.muted ? 'Réactiver le micro' : 'Couper le micro'}
           aria-pressed={voice.muted}
           onClick={voice.toggleMute}
           disabled={voice.status !== 'active'}
         >
           <span>{voice.muted ? <MicOff /> : <Mic />}</span>
-          <small>{voice.muted ? 'Unmute' : 'Mute'}</small>
+          <small>{voice.muted ? 'Réactiver' : 'Couper'}</small>
         </button>
       </div>
       {!minimized && (
-        <p className="call-footer">Text and voice share this conversation</p>
+        <p className="call-footer">
+          Texte et voix partagent cette conversation
+        </p>
       )}
     </section>
   );

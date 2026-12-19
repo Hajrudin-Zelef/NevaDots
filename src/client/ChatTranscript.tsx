@@ -20,6 +20,7 @@ import {
   parseUserMessageWithAttachments,
 } from './attachments';
 import { markdownComponents } from './markdown-components';
+import { splitStableBlocks } from './streaming-markdown';
 import { MessageActions, type SpeechTtsSettings } from './MessageActions';
 import { StepCard } from './StepCard';
 import { ProducedFiles } from './ProducedFiles';
@@ -54,15 +55,12 @@ export function isInternalVoiceReceipt(message: Message): boolean {
 }
 
 // Time-based follower: the revealed cursor trails arrivals by ~150 ms so bursts
-// flow instead of stuttering. Rendering is plain text while streaming (cheap),
-// so this can run every frame without the old adaptive re-parse throttle.
+// flow instead of stuttering.
 const SMOOTH_TAU_MS = 150;
 const MIN_CHARS_PER_FRAME = 0.4;
-// A word stays an animated span for this long, then settles into plain text.
-const TOKEN_FADE_MS = 340;
-// Above this length, skip per-word spans (plain text) to stay smooth on weak
-// hardware and very long messages.
-const MAX_ANIMATED_CHARS = 6000;
+// Markdown progressif : au plus une mise à jour du rendu toutes les 60 ms
+// (≈ 16/s). Les blocs terminés sont mémoïsés ; seul le dernier est re-parsé.
+const STREAM_RENDER_MS = 60;
 
 /**
  * Markdown for a settled message, memoized so a streaming token elsewhere does
@@ -81,10 +79,11 @@ const StaticMarkdown = memo(function StaticMarkdown({
 });
 
 /**
- * Renders an assistant message. While `streaming`, the text is revealed through
- * a time-based follower and rendered as plain text (no Markdown re-parse); each
- * freshly-revealed word fades in (accent → final colour). When the turn ends it
- * renders the final Markdown.
+ * Renders an assistant message. While `streaming`, the text is revealed
+ * through a time-based follower and rendered as Markdown as it arrives
+ * (titres, listes, code dans sa carte), like the big chat apps: finished
+ * blocks are parsed once and memoized, only the block being written is
+ * re-parsed, at most every 60 ms. No jump when the turn ends.
  */
 export function StreamingMarkdown({
   content,
@@ -93,29 +92,20 @@ export function StreamingMarkdown({
   content: string;
   streaming: boolean;
 }) {
-  const contentRef = useRef(content);
   const targetLenRef = useRef(content.length);
   const shownRef = useRef(content.length);
-  const [view, setView] = useState(() => ({
-    shown: content.length,
-    settled: content.length,
-  }));
-  contentRef.current = content;
+  const [shown, setShown] = useState(content.length);
   targetLenRef.current = content.length;
 
   useEffect(() => {
     if (!streaming) {
-      shownRef.current = contentRef.current.length;
-      setView({
-        shown: contentRef.current.length,
-        settled: contentRef.current.length,
-      });
+      shownRef.current = targetLenRef.current;
+      setShown(targetLenRef.current);
       return;
     }
     let frame = 0;
     let last = performance.now();
-    // (time, revealedLength) so `settled` can trail `shown` by TOKEN_FADE_MS.
-    const history: { t: number; len: number }[] = [];
+    let lastRender = 0;
     const loop = (now: number) => {
       const dt = Math.min(50, now - last);
       last = now;
@@ -128,60 +118,37 @@ export function StreamingMarkdown({
           shownRef.current +
             Math.max(MIN_CHARS_PER_FRAME, (remaining * dt) / SMOOTH_TAU_MS),
         );
-      const shown = Math.floor(shownRef.current);
-      history.push({ t: now, len: shown });
-      while (history.length > 2 && now - history[0].t > TOKEN_FADE_MS)
-        history.shift();
-      const settled = history[0].len;
-      setView((prev) =>
-        prev.shown === shown && prev.settled === settled
-          ? prev
-          : { shown, settled },
-      );
+      if (now - lastRender >= STREAM_RENDER_MS) {
+        lastRender = now;
+        const next = Math.floor(shownRef.current);
+        setShown((prev) => (prev === next ? prev : next));
+      }
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
   }, [streaming]);
 
-  if (!streaming)
-    return (
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={markdownComponents}
-      >
-        {content}
-      </ReactMarkdown>
-    );
+  const visible = streaming
+    ? content.slice(0, Math.min(shown, content.length))
+    : content;
+  const blocks = useMemo(() => splitStableBlocks(visible), [visible]);
 
-  const shown = Math.min(view.shown, content.length);
-  // Snap the settled boundary down to a word boundary so animated spans are
-  // whole words (a word only leaves the animated tail once its fade is done).
-  let settled = Math.min(view.settled, shown);
-  const snap = content.lastIndexOf(' ', settled);
-  if (snap > 0 && snap < settled) settled = snap + 1;
-
-  const head = content.slice(0, settled);
-  const tail = content.slice(settled, shown);
-  const animate = content.length <= MAX_ANIMATED_CHARS;
-
-  let offset = settled;
+  if (!streaming) return <StaticMarkdown content={content} />;
   return (
-    <span className="stream-text">
-      {head}
-      {animate &&
-        tail.split(/(\s+)/).map((token) => {
-          const key = offset;
-          offset += token.length;
-          return token === '' ? null : (
-            <span key={key} className="tok">
-              {token}
-            </span>
-          );
-        })}
-      {!animate && tail}
-      <span className="stream-caret" aria-hidden="true" />
-    </span>
+    <div className="stream-md">
+      {blocks.stable.map((block, index) => (
+        <StaticMarkdown key={index} content={block} />
+      ))}
+      {blocks.tail && (
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={markdownComponents}
+        >
+          {blocks.tail}
+        </ReactMarkdown>
+      )}
+    </div>
   );
 }
 
@@ -320,10 +287,10 @@ function Receipt({ call }: { call: CallReceipt }) {
       <PhoneOff size={13} />
       <span>
         {call.status === 'failed'
-          ? 'Call failed'
+          ? 'Appel échoué'
           : call.endedAt
-            ? `${Math.round((call.endedAt - call.startedAt) / 1000)}s · Call ended`
-            : 'Call in progress'}
+            ? `${Math.round((call.endedAt - call.startedAt) / 1000)} s · Appel terminé`
+            : 'Appel en cours'}
       </span>
       {call.error && <small>{call.error}</small>}
     </div>
@@ -576,7 +543,7 @@ export function ChatTranscript({
                   ) : null;
                 })()}
               {isScheduledTaskMessage(message) && (
-                <span className="scheduled-message-label">Scheduled</span>
+                <span className="scheduled-message-label">Planifié</span>
               )}
               {message.role === 'user' ? (
                 <UserMessageContent content={String(message.content)} />

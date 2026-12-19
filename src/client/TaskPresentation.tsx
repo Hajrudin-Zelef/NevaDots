@@ -12,10 +12,20 @@ export const relative = (value: number) => {
         ? `${Math.floor(minutes / 60)}h ago`
         : new Date(value).toLocaleDateString();
 };
+/** Statuts de tâche affichés (le code garde les valeurs anglaises). */
+const STATUS_LABELS: Record<Task['status'], string> = {
+  queued: 'En file',
+  running: 'En cours',
+  paused: 'En pause',
+  completed: 'Terminée',
+  failed: 'Échouée',
+  interrupted: 'Interrompue',
+  cancelled: 'Annulée',
+};
 export const statusLabel = (task: Task) =>
   task.status === 'completed' && task.nextRunAt
-    ? 'Scheduled'
-    : task.status.charAt(0).toUpperCase() + task.status.slice(1);
+    ? 'Planifiée'
+    : STATUS_LABELS[task.status];
 export function Status({ task }: { task: Task }) {
   return (
     <span className={`status ${task.status}`}>
@@ -47,12 +57,12 @@ export function TaskRow({
         <strong>{task.prompt}</strong>
         <span>
           {task.nextRunAt
-            ? `Next ${new Date(task.nextRunAt).toLocaleString()} · `
+            ? `Prochaine : ${new Date(task.nextRunAt).toLocaleString('fr-FR')} · `
             : ''}
           {task.cron
             ? `Cron ${task.cron} · `
             : task.intervalSeconds
-              ? `Repeats every ${task.intervalSeconds < 3600 ? task.intervalSeconds / 60 + ' min' : task.intervalSeconds / 3600 + ' hr'} · `
+              ? `Toutes les ${task.intervalSeconds < 3600 ? task.intervalSeconds / 60 + ' min' : task.intervalSeconds / 3600 + ' h'} · `
               : ''}
           {relative(task.updatedAt)}
         </span>

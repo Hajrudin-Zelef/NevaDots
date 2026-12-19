@@ -277,7 +277,9 @@ export function AccountsPanel() {
       await load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Could not save the account.',
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’enregistrer le compte.',
       );
     } finally {
       setBusy(false);
@@ -302,7 +304,9 @@ export function AccountsPanel() {
       await load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Could not change the password.',
+        err instanceof Error
+          ? err.message
+          : 'Impossible de changer le mot de passe.',
       );
     } finally {
       setBusy(false);
@@ -329,7 +333,9 @@ export function AccountsPanel() {
       await load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Could not delete the account.',
+        err instanceof Error
+          ? err.message
+          : 'Impossible de supprimer le compte.',
       );
     } finally {
       setBusy(false);

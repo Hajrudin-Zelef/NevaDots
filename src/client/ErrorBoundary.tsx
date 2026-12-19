@@ -19,8 +19,8 @@ export class ErrorBoundary extends Component<
     if (this.state.error) {
       return (
         <div role="alert" className="error-boundary">
-          <h2>Something went wrong.</h2>
-          <p>Reload the page to try again.</p>
+          <h2>Une erreur est survenue.</h2>
+          <p>Recharge la page pour réessayer.</p>
         </div>
       );
     }

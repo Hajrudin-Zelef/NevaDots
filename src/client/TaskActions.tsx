@@ -20,7 +20,7 @@ export function TaskActions({
       {active ? (
         <button disabled={busy} onClick={() => onAction('pause')}>
           <Pause size={14} />
-          Pause task
+          Mettre en pause
         </button>
       ) : (
         <button
@@ -29,12 +29,12 @@ export function TaskActions({
         >
           <Play size={14} />
           {task.status === 'interrupted'
-            ? 'Retry after review'
+            ? 'Relancer après vérification'
             : task.status === 'failed'
-              ? 'Retry task'
+              ? 'Relancer la tâche'
               : task.status === 'paused'
-                ? 'Resume task'
-                : 'Run again'}
+                ? 'Reprendre la tâche'
+                : 'Relancer'}
         </button>
       )}
       {/* Reprise au prochain créneau (sans exécution immédiate) : distinct
@@ -47,18 +47,20 @@ export function TaskActions({
           task.status === 'cancelled') && (
           <button disabled={busy} onClick={() => onAction('resume')}>
             <RotateCcw size={14} />
-            Resume schedule
+            Reprendre la planification
           </button>
         )}
       {task.status === 'completed' && recurring && (
         <button disabled={busy} onClick={() => onAction('pause')}>
           <Pause size={14} />
-          Pause schedule
+          Suspendre la planification
         </button>
       )}
       <button onClick={onSchedule}>
         <Clock3 size={14} />
-        {task.intervalSeconds || task.cron ? 'Edit schedule' : 'Set a schedule'}
+        {task.intervalSeconds || task.cron
+          ? 'Modifier la planification'
+          : 'Planifier'}
       </button>
       {task.status !== 'cancelled' && (
         <button
@@ -67,7 +69,7 @@ export function TaskActions({
           onClick={() => onAction('cancel')}
         >
           <Square size={12} />
-          Cancel
+          Annuler
         </button>
       )}
     </div>

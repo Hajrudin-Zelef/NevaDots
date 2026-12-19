@@ -59,7 +59,7 @@ export function ResultPane({
         </div>
         <button
           className="icon-button"
-          aria-label="Close result panel"
+          aria-label="Fermer le panneau de résultat"
           onClick={() => onClose()}
         >
           <X size={16} />
@@ -72,7 +72,7 @@ export function ResultPane({
             <select
               value={computerDot?.id ?? ''}
               onChange={(event) => setComputerDotId(event.target.value)}
-              aria-label="Select Dot computer"
+              aria-label="Choisir l’ordinateur du Dot"
             >
               {dots.map((dot) => (
                 <option key={dot.id} value={dot.id}>
@@ -90,7 +90,7 @@ export function ResultPane({
             />
           ) : (
             <p className="computer-panel">
-              Create a Dot to give it a computer.
+              Crée un Dot pour lui donner un ordinateur.
             </p>
           )}
         </>
@@ -98,11 +98,11 @@ export function ResultPane({
         <div className="result-content">
           <div className="result-meta">
             <span className="eyebrow">
-              {latest.sample ? 'FICTIONAL SAMPLE BRIEF' : 'RESEARCH BRIEF'}
+              {latest.sample ? 'EXEMPLE FICTIF' : 'SYNTHÈSE DE RECHERCHE'}
             </span>
             <button
               className="icon-button"
-              aria-label="Download brief"
+              aria-label="Télécharger la synthèse"
               onClick={() => {
                 const blob = new Blob(
                   [
@@ -127,8 +127,8 @@ export function ResultPane({
           </div>
           {latest.sample && (
             <div className="sample-note">
-              An example of what Dot can do. The findings and sources below are
-              invented.
+              Un exemple de ce qu’un Dot sait faire. Les résultats et sources
+              ci-dessous sont inventés.
             </div>
           )}
           <article className="brief">
@@ -201,11 +201,11 @@ export function ResultPane({
             name={dots.find((dot) => dot.id === defaultDotId)?.name}
             state={dotState}
           />
-          <h3>A little space for your findings.</h3>
+          <h3>Tes résultats s’afficheront ici.</h3>
           <p>
             {status === 'failed'
-              ? 'Resolve the error and retry to create a research brief.'
-              : 'Your brief and sources will appear here after a successful run.'}
+              ? 'Corrige l’erreur et relance pour obtenir une synthèse.'
+              : 'La synthèse et ses sources apparaîtront ici après une exécution réussie.'}
           </p>
         </div>
       )}

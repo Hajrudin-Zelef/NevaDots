@@ -6738,3 +6738,77 @@ button.tool-run-line:hover {
   color: var(--nd-text-muted);
   font-size: 12px;
 }
+
+/* Lot 2 (2026-12-19) : Markdown progressif pendant le streaming. Le curseur
+   suit le dernier bloc rendu (paragraphe, liste, carte de code). */
+.stream-md > :last-child::after {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--nd-accent, #22c55e);
+  animation: stream-caret-blink 1s steps(2, start) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stream-md > :last-child::after {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Lot 2 (2026-12-19) : accueil épuré. Couche finale : ces règles priment.
+   --------------------------------------------------------------------- */
+/* « Tout supprimer » dans l'en-tête de la liste, discret jusqu'au survol. */
+.template-app .conversation-list-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.template-app .conversation-list-label .sidebar-delete-all {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nd-text-muted);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.template-app .sidebar-list:hover .sidebar-delete-all:not(:disabled),
+.template-app .conversation-list-label .sidebar-delete-all:focus-visible {
+  opacity: 1;
+}
+.template-app
+  .conversation-list-label
+  .sidebar-delete-all:hover:not(:disabled) {
+  color: var(--nd-danger);
+  background: color-mix(in srgb, var(--nd-danger) 10%, transparent);
+}
+@media (hover: none) {
+  .template-app .conversation-list-label .sidebar-delete-all:not(:disabled) {
+    opacity: 1;
+  }
+}
+/* Réflexion : icône + select, un seul contrôle. */
+.template-app .reasoning-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--nd-text-secondary);
+}
+.template-app .reasoning-control.active {
+  color: var(--nd-accent);
+}
+.template-app .reasoning-control .reasoning-select {
+  width: auto;
+}
+/* Nom du modèle lisible en entier sur bureau. */
+@media (min-width: 761px) {
+  .template-app .chat-compose-tools .model-selector-trigger {
+    max-width: 240px;
+  }
+}

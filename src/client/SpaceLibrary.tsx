@@ -52,10 +52,7 @@ export function SpaceLibrary({
     [pages, query, sort],
   );
   return (
-    <section
-      className="space-library"
-      aria-label={`${space.name} page library`}
-    >
+    <section className="space-library" aria-label={`Pages de ${space.name}`}>
       <header className="library-heading">
         <div>
           <span className="library-eyebrow">SPACE</span>
@@ -63,15 +60,15 @@ export function SpaceLibrary({
           {space.description && <p>{space.description}</p>}
         </div>
         <button className="document-primary" onClick={onNew}>
-          <Plus size={17} /> New page
+          <Plus size={17} /> Nouvelle page
         </button>
       </header>
       <div className="library-tools">
         <label className="library-search">
           <Search size={17} />
           <input
-            aria-label="Search pages"
-            placeholder="Search pages"
+            aria-label="Rechercher des pages"
+            placeholder="Rechercher des pages"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -79,28 +76,28 @@ export function SpaceLibrary({
         <label className="library-sort">
           <span className="sr-only">Sort pages</span>
           <select
-            aria-label="Sort pages"
+            aria-label="Trier les pages"
             value={sort}
             onChange={(e) => setSort(e.target.value)}
           >
             <option value="recent">Recently edited</option>
-            <option value="name">Name A–Z</option>
+            <option value="name">Nom A–Z</option>
           </select>
         </label>
         <div
           className="library-view-toggle"
           role="group"
-          aria-label="Library view"
+          aria-label="Affichage"
         >
           <button
-            aria-label="Grid view"
+            aria-label="Grille"
             aria-pressed={layout === 'grid'}
             onClick={() => setLayout('grid')}
           >
             <LayoutGrid size={17} />
           </button>
           <button
-            aria-label="List view"
+            aria-label="Liste"
             aria-pressed={layout === 'list'}
             onClick={() => setLayout('list')}
           >
@@ -109,7 +106,7 @@ export function SpaceLibrary({
         </div>
       </div>
       <div className="library-section-label">
-        <h2>{query ? 'Search results' : 'All pages'}</h2>
+        <h2>{query ? 'Résultats' : 'Toutes les pages'}</h2>
         <span>
           {filtered.length} {filtered.length === 1 ? 'page' : 'pages'}
         </span>
@@ -128,8 +125,7 @@ export function SpaceLibrary({
               <div className="library-card-body">
                 <h3>{page.title}</h3>
                 <p>
-                  {pageExcerpt(page.content) ||
-                    'An empty page, ready to write.'}
+                  {pageExcerpt(page.content) || 'Page vide, prête à écrire.'}
                 </p>
                 <div className="library-page-meta">
                   <span title={new Date(page.updatedAt).toLocaleString()}>
@@ -156,15 +152,17 @@ export function SpaceLibrary({
       ) : (
         <div className="library-empty">
           <FileText size={30} strokeWidth={1.3} />
-          <h2>{query ? 'No matching pages' : 'No pages yet'}</h2>
+          <h2>
+            {query ? 'Aucune page trouvée' : 'Aucune page pour l’instant'}
+          </h2>
           <p>
             {query
-              ? 'Try a different title or phrase.'
-              : 'Create your first page to start organizing this Space.'}
+              ? 'Essaie un autre titre ou une autre phrase.'
+              : 'Crée ta première page pour organiser cet espace.'}
           </p>
           {!query && (
             <button className="document-primary" onClick={onNew}>
-              <Plus size={16} /> New page
+              <Plus size={16} /> Nouvelle page
             </button>
           )}
         </div>

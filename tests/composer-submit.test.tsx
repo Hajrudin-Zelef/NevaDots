@@ -141,33 +141,32 @@ it('globe reste une source quand aucun handler websearch (comportement historiqu
   expect(globe).toBeTruthy();
 });
 
-it('Brain = interrupteur Standard ↔ Désactivée', () => {
+it('réflexion : un seul select, « Aucune » désactive et « Auto » réactive (lot 2)', () => {
   const onSet = vi.fn();
   const renderer = renderComposer(undefined, false, undefined, {
     effort: 'high',
     onSet,
     levels: ['low', 'high'],
   });
-  const brain = renderer.root.findByProps({
-    'aria-label': 'Réflexion : haute',
+  // Plus de bouton cerveau séparé : un seul contrôle.
+  expect(
+    renderer.root.findAll(
+      (node) =>
+        node.type === 'button' &&
+        String(node.props['aria-label'] ?? '').startsWith('Réflexion :'),
+    ),
+  ).toEqual([]);
+  const select = renderer.root.findByProps({
+    'aria-label': 'Variante de raisonnement',
   });
   act(() => {
-    brain.props.onClick();
+    select.props.onChange({ target: { value: 'none' } });
   });
-  expect(onSet).toHaveBeenCalledTimes(1);
   expect(onSet).toHaveBeenCalledWith('none');
-  const onSet2 = vi.fn();
-  const renderer2 = renderComposer(undefined, false, undefined, {
-    effort: 'none',
-    onSet: onSet2,
-    levels: ['low', 'high'],
-  });
   act(() => {
-    renderer2.root
-      .findByProps({ 'aria-label': 'Réflexion : désactivée' })
-      .props.onClick();
+    select.props.onChange({ target: { value: 'auto' } });
   });
-  expect(onSet2).toHaveBeenCalledWith(null);
+  expect(onSet).toHaveBeenLastCalledWith(null);
 });
 
 it('option non native grisée avec motif au survol', () => {

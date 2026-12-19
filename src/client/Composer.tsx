@@ -192,16 +192,6 @@ export function Composer(props: ComposerProps) {
   // un clic charge le prompt, Échap la ferme.
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  // Icône Brain : interrupteur — éteint (`none`) si un niveau est actif,
-  // rallume au Standard (auto) si éteint. Le select à côté sert au
-  // choix direct d'une variante.
-  const toggleBrain = () => {
-    if (reasoningDisabled) return;
-    const current = reasoningEffort ?? 'auto';
-    if (current === 'none' || reasoningMandatory) onSetReasoningEffort(null);
-    else onSetReasoningEffort('none');
-  };
-
   return (
     <form
       className="chat-composer"
@@ -428,77 +418,72 @@ export function Composer(props: ComposerProps) {
               <span className="model-selector-label">Chargement…</span>
             </span>
           )}
-          <button
-            type="button"
-            className={`icon-button reasoning-button ${
-              reasoningEffort && reasoningEffort !== 'none' ? 'active' : ''
+          {/* Un seul contrôle de réflexion (lot 2) : l'icône identifie le
+              select, le select porte tous les choix (dont « Aucune »).
+              Avant : un bouton cerveau ET un select pour le même réglage. */}
+          <label
+            className={`reasoning-control${
+              reasoningEffort && reasoningEffort !== 'none' ? ' active' : ''
             }`}
-            aria-label={`Réflexion : ${reasoningEffortLabel(reasoningEffort)}`}
-            title={
-              (reasoningEffort ?? 'auto') === 'none'
-                ? 'Réflexion désactivée — cliquez pour activer (Standard, auto)'
-                : `Réflexion : ${reasoningEffortLabel(reasoningEffort)} — cliquez pour désactiver`
-            }
-            onClick={toggleBrain}
-            disabled={reasoningDisabled}
+            title={`Réflexion : ${reasoningEffortLabel(reasoningEffort)}`}
           >
-            <Brain size={17} />
-          </button>
-          {reasoningLevels === null ? (
-            <select
-              className="model-select reasoning-select"
-              aria-label="Variantes de raisonnement"
-              title="En attente — source native pas encore ajoutée pour ce provider"
-              disabled
-              value="auto"
-            >
-              <option value="auto">Standard (auto)</option>
-            </select>
-          ) : (
-            <select
-              className="model-select reasoning-select"
-              aria-label="Variante de raisonnement"
-              title="Niveau natif du modèle ; grisé = non supporté nativement"
-              value={reasoningEffort ?? 'auto'}
-              disabled={reasoningDisabled}
-              onChange={(e) =>
-                onSetReasoningEffort(
-                  e.target.value === 'auto' ? null : e.target.value,
-                )
-              }
-            >
-              <option value="auto">Standard (auto)</option>
-              <option value="none" disabled={reasoningMandatory}>
-                Désactivée
-              </option>
-              {(
-                [
-                  ['low', 'Basse'],
-                  ['medium', 'Moyenne'],
-                  ['high', 'Haute'],
-                  ['max', 'Max'],
-                ] as const
-              ).map(([value, label]) => {
-                const native =
-                  reasoningLevels === undefined ||
-                  reasoningLevels.includes(value);
-                return (
-                  <option
-                    key={value}
-                    value={value}
-                    disabled={!native}
-                    title={
-                      native
-                        ? undefined
-                        : `« ${label.toLowerCase()} » non supporté nativement par ce modèle`
-                    }
-                  >
-                    {label}
-                  </option>
-                );
-              })}
-            </select>
-          )}
+            <Brain size={16} aria-hidden="true" />
+            {reasoningLevels === null ? (
+              <select
+                className="model-select reasoning-select"
+                aria-label="Variantes de raisonnement"
+                title="En attente — source native pas encore ajoutée pour ce provider"
+                disabled
+                value="auto"
+              >
+                <option value="auto">Auto</option>
+              </select>
+            ) : (
+              <select
+                className="model-select reasoning-select"
+                aria-label="Variante de raisonnement"
+                title="Niveau de réflexion du modèle ; grisé = non supporté nativement"
+                value={reasoningEffort ?? 'auto'}
+                disabled={reasoningDisabled}
+                onChange={(e) =>
+                  onSetReasoningEffort(
+                    e.target.value === 'auto' ? null : e.target.value,
+                  )
+                }
+              >
+                <option value="auto">Auto</option>
+                <option value="none" disabled={reasoningMandatory}>
+                  Aucune
+                </option>
+                {(
+                  [
+                    ['low', 'Basse'],
+                    ['medium', 'Moyenne'],
+                    ['high', 'Haute'],
+                    ['max', 'Max'],
+                  ] as const
+                ).map(([value, label]) => {
+                  const native =
+                    reasoningLevels === undefined ||
+                    reasoningLevels.includes(value);
+                  return (
+                    <option
+                      key={value}
+                      value={value}
+                      disabled={!native}
+                      title={
+                        native
+                          ? undefined
+                          : `« ${label.toLowerCase()} » non supporté nativement par ce modèle`
+                      }
+                    >
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+          </label>
           {onToggleTools && (
             <button
               type="button"
@@ -550,7 +535,7 @@ export function Composer(props: ComposerProps) {
           )}
         </div>
       </div>
-      <div className="chat-compose-note">{note}</div>
+      {note && <div className="chat-compose-note">{note}</div>}
     </form>
   );
 }

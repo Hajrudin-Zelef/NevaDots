@@ -116,7 +116,7 @@ export function useVoice(
       setError(
         e instanceof Error
           ? e.message
-          : 'Call ended, but its receipt could not be saved.',
+          : 'Appel terminé, mais son reçu n’a pas pu être enregistré.',
       );
     } finally {
       closeMedia();
@@ -243,7 +243,7 @@ export function useVoice(
           void audio.play().catch(() => {
             if (!current.cancelled)
               setError(
-                'Audio playback was blocked. Check your browser audio permissions.',
+                'La lecture audio a été bloquée. Vérifie les autorisations audio du navigateur.',
               );
           });
         };
@@ -331,7 +331,7 @@ export function useVoice(
           }
           if (data.type === 'error')
             setError(
-              'The voice provider reported a session error. End the call and retry.',
+              'Le service vocal signale une erreur de session. Raccroche et réessaie.',
             );
           if (
             data.type !== 'response.function_call_arguments.done' ||
@@ -362,7 +362,7 @@ export function useVoice(
             );
             output = result.text;
           } catch (e) {
-            output = `Compute failed: ${e instanceof Error ? e.message : 'Unknown error'}`;
+            output = `Échec du calcul : ${e instanceof Error ? e.message : 'erreur inconnue'}`;
           }
           if (!current.cancelled && channel.readyState === 'open') {
             channel.send(
@@ -412,7 +412,7 @@ export function useVoice(
         session.current = undefined;
         setStatus('idle');
         setError(
-          e instanceof Error ? e.message : 'Could not connect the call.',
+          e instanceof Error ? e.message : 'Impossible de connecter l’appel.',
         );
       } finally {
         if (attempt === generation.current) connecting.current = false;

@@ -51,7 +51,9 @@ export function SpaceWorkspace({
         }
       } catch (e) {
         if (active)
-          setError(e instanceof Error ? e.message : 'Could not load pages.');
+          setError(
+            e instanceof Error ? e.message : 'Impossible de charger les pages.',
+          );
       }
     };
     void load();
@@ -84,19 +86,19 @@ export function SpaceWorkspace({
   const create = async (parentId: string | null) => {
     try {
       const next = await api<Page>(`/spaces/${space.id}/pages`, 'POST', {
-        title: 'Untitled page',
+        title: 'Page sans titre',
         content: '',
         parentId,
       });
       setPages((previous) => [...previous, next]);
       onPage(next.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create page.');
+      setError(e instanceof Error ? e.message : 'Impossible de créer la page.');
     }
   };
   return (
     <main
-      aria-label="Space documents"
+      aria-label="Documents de l’espace"
       className={`spaces-surface ${pageId ? 'writing' : 'library'}`}
     >
       {error && (
@@ -148,7 +150,7 @@ export function SpaceWorkspace({
         <div className="library-empty">
           <h2>
             {loaded ? (
-              'Page not found'
+              'Page introuvable'
             ) : (
               <>
                 <ThinkingOrb kind="loading" /> Chargement de la page…
@@ -157,7 +159,7 @@ export function SpaceWorkspace({
           </h2>
           {loaded && (
             <button className="document-primary" onClick={() => onPage()}>
-              Back to all pages
+              Retour à toutes les pages
             </button>
           )}
         </div>

@@ -168,7 +168,10 @@ export function App() {
   // Un simple réordonnancement ne suffit pas : `setView` retournait `void`,
   // donc le code après l'appel continuait de tourner malgré l'annulation.
   const setView = (next: typeof view): boolean => {
-    if (dirtyPage.current && !window.confirm('Leave your unsaved page draft?'))
+    if (
+      dirtyPage.current &&
+      !window.confirm('Quitter sans enregistrer le brouillon de la page ?')
+    )
       return false;
     dirtyPage.current = false;
     if (next !== 'space')
@@ -188,7 +191,7 @@ export function App() {
         if (dirtyPage.current && hash === acceptedHash) return;
         if (
           dirtyPage.current &&
-          !window.confirm('Leave your unsaved page draft?')
+          !window.confirm('Quitter sans enregistrer le brouillon de la page ?')
         ) {
           history.replaceState(null, '', acceptedHash || location.pathname);
           return;
@@ -219,7 +222,7 @@ export function App() {
       if (dirtyPage.current && location.hash === acceptedHash) return;
       if (
         dirtyPage.current &&
-        !window.confirm('Leave your unsaved page draft?')
+        !window.confirm('Quitter sans enregistrer le brouillon de la page ?')
       ) {
         history.replaceState(null, '', acceptedHash || location.pathname);
         return;
@@ -496,7 +499,7 @@ export function App() {
       setNotices((current) =>
         applyRefreshResult(
           current,
-          describeFailure(e, 'Could not connect to the server.'),
+          describeFailure(e, 'Connexion au serveur impossible.'),
         ),
       );
     }
@@ -524,7 +527,7 @@ export function App() {
           setNotices((current) =>
             applyCaptureResult(
               current,
-              describeFailure(e, 'Could not connect to the server.'),
+              describeFailure(e, 'Connexion au serveur impossible.'),
             ),
           );
         });
@@ -546,7 +549,7 @@ export function App() {
         setTaskDetail(await api<Detail>(`/tasks/${taskDetail.task.id}`));
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save.');
+      setError(e instanceof Error ? e.message : 'Enregistrement impossible.');
       return false;
     }
   };
@@ -664,7 +667,7 @@ export function App() {
       return true;
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : 'Could not create the conversation.',
+        e instanceof Error ? e.message : 'Impossible de créer la conversation.',
       );
       return false;
     } finally {
@@ -790,7 +793,9 @@ export function App() {
       return true;
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : 'Could not rename the conversation.',
+        e instanceof Error
+          ? e.message
+          : 'Impossible de renommer la conversation.',
       );
       await refresh();
       return false;
@@ -887,7 +892,9 @@ export function App() {
       await refresh();
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : 'Could not delete the conversation.',
+        e instanceof Error
+          ? e.message
+          : 'Impossible de supprimer la conversation.',
       );
       await refresh();
     }
@@ -912,7 +919,9 @@ export function App() {
       await refresh();
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : 'Could not delete the conversations.',
+        e instanceof Error
+          ? e.message
+          : 'Impossible de supprimer les conversations.',
       );
       await refresh();
     }
@@ -928,11 +937,11 @@ export function App() {
     return (
       <main className="unlock">
         <Mascot state="working" />
-        <h1>Finding your dots…</h1>
+        <h1>Recherche de tes Dots…</h1>
         {error && (
           <>
             <p className="chat-error">{error}</p>
-            <button onClick={() => void refresh()}>Retry</button>
+            <button onClick={() => void refresh()}>Réessayer</button>
           </>
         )}
       </main>
@@ -1054,7 +1063,22 @@ export function App() {
           </button>
         </div>
         <div className="sidebar-list">
-          <div className="conversation-list-label">Conversations</div>
+          {/* Lot 2 : « tout supprimer » quitte la barre du bas (rouge en
+              permanence au milieu des réglages) pour l'en-tête de la liste
+              qu'il vide, discret jusqu'au survol. Confirmation inchangée. */}
+          <div className="conversation-list-label">
+            <span>Conversations</span>
+            <button
+              type="button"
+              className="icon-button sidebar-delete-all"
+              aria-label="Supprimer toutes les conversations"
+              title="Supprimer toutes les conversations"
+              disabled={!workspace.conversations.length}
+              onClick={() => void deleteAllConversations()}
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
           {configured ? (
             <ThreadList
               dots={workspace.dots}
@@ -1180,7 +1204,7 @@ export function App() {
                           setError(
                             err instanceof Error
                               ? err.message
-                              : 'Could not log out.',
+                              : 'Déconnexion impossible.',
                           );
                         }
                       }}
@@ -1219,15 +1243,6 @@ export function App() {
               onClick={() => setDialog({ type: 'settings' })}
             >
               <Settings2 size={17} />
-            </button>
-            <button
-              className="icon-button sidebar-delete-all"
-              aria-label="Supprimer toutes les conversations"
-              title="Supprimer toutes les conversations"
-              disabled={!workspace.conversations.length}
-              onClick={() => void deleteAllConversations()}
-            >
-              <Trash2 size={16} />
             </button>
             {/* Dots, Spaces et Activité : leur contenu quitte le haut de la
                 sidebar, seules les icônes restent ici (clic = sélecteur). */}
@@ -1498,7 +1513,8 @@ export function App() {
         )}
         {state.settings.paused && (
           <div className="notice">
-            All Dots are paused. Active compute stops and scheduled tasks wait.
+            Tous les Dots sont en pause. Le travail en cours s’arrête et les
+            tâches planifiées attendent.
           </div>
         )}
         {view === 'space' ? (
@@ -1607,20 +1623,8 @@ export function App() {
                       </div>
                     )}
                   </div>
-                  <div className="chat-token-bar">
-                    <Mascot
-                      name={dot.name}
-                      avatar={dot.avatar}
-                      small
-                      animate
-                      decorative
-                      state={busy ? 'thinking' : 'idle'}
-                    />
-                    <span className="chat-token-info">
-                      ↑ 0 (entrée) · ↓ 0 (sortie) · ⇅ 0 en cache Tokens · Coût
-                      estimé : $0,0000
-                    </span>
-                  </div>
+                  {/* Pas de compteur de tokens avant le 1er message : il ne
+                      pouvait afficher que des zéros (texte figé). */}
                   <Composer
                     text={prompt}
                     onTextChange={onPromptChange}
@@ -1641,7 +1645,6 @@ export function App() {
                     }
                     submitTitle="Démarrer la conversation (Ctrl+Entrée)"
                     submitAriaLabel="Démarrer la conversation"
-                    submitLabel="Démarrer"
                     hideSource
                     toolsOn={homeCodingTools}
                     onToggleTools={() => void toggleHomeCodingTools()}
@@ -1721,12 +1724,8 @@ export function App() {
                         <Mic size={17} />
                       </button>
                     }
-                    note={
-                      <>
-                        {dot.name} ·{' '}
-                        {modelControls.selectedModelLabel || 'Modèle'}
-                      </>
-                    }
+                    // Le modèle est déjà dans le sélecteur : pas de note.
+                    note={null}
                     attachmentCards={
                       <AttachmentBar
                         ref={attachmentBar}
@@ -1773,14 +1772,12 @@ export function App() {
           <main className="main-content">
             <div className="page-heading">
               <div>
-                <span className="eyebrow">YOUR WORKSPACE</span>
-                <h1>
-                  {view === 'memories' ? 'Mémoire' : 'A little follow-through.'}
-                </h1>
+                <span className="eyebrow">TON ESPACE</span>
+                <h1>{view === 'memories' ? 'Mémoire' : 'Tâches planifiées'}</h1>
                 <p>
                   {view === 'memories'
                     ? 'Préférences que tu partages avec tes Dots.'
-                    : 'Scheduled turns run on the server in their original conversation.'}
+                    : 'Les tâches planifiées s’exécutent sur le serveur, dans leur conversation d’origine.'}
                 </p>
               </div>
               {view === 'memories' && (
@@ -1868,10 +1865,10 @@ export function App() {
                 {!state.tasks.length && (
                   <div className="large-empty">
                     <Clock3 size={32} />
-                    <h2>Let a thought come back around.</h2>
+                    <h2>Aucune tâche planifiée.</h2>
                     <p>
-                      Open a conversation and use the clock button to schedule a
-                      server-side task.
+                      Ouvre une conversation et utilise le bouton horloge pour
+                      planifier une tâche côté serveur.
                     </p>
                   </div>
                 )}

@@ -29,7 +29,7 @@ export function SpaceNav({
           setError('');
         }
       } catch {
-        if (current) setError('Could not load pages.');
+        if (current) setError('Impossible de charger les pages.');
       }
     };
     void load();
@@ -61,7 +61,7 @@ export function SpaceNav({
       <div className="space-nav-row">
         <button
           className="icon-button space-disclosure"
-          aria-label={`${expanded ? 'Collapse' : 'Expand'} ${space.name}`}
+          aria-label={`${expanded ? 'Replier' : 'Déplier'} ${space.name}`}
           aria-expanded={expanded}
           aria-controls={`space-pages-${space.id}`}
           onClick={() => setExpanded(!expanded)}

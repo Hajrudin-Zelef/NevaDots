@@ -213,13 +213,23 @@ it('le menu +, le globe, le micro et le raisonnement restent dans la rangée d\u
     tools.findByProps({ 'aria-label': 'Démarrer une conversation vocale' })
       .type,
   ).toBe('button');
+  // Lot 2 : un seul contrôle de réflexion (icône + select), plus de
+  // bouton cerveau séparé.
   const brain = tools.find(
     (node) =>
-      node.type === 'button' &&
-      typeof node.props['aria-label'] === 'string' &&
-      node.props['aria-label'].startsWith('Réflexion :'),
+      node.type === 'label' &&
+      typeof node.props.className === 'string' &&
+      node.props.className.startsWith('reasoning-control'),
   );
   expect(brain).toBeTruthy();
+  expect(
+    tools.findAll(
+      (node) =>
+        node.type === 'button' &&
+        typeof node.props['aria-label'] === 'string' &&
+        node.props['aria-label'].startsWith('Réflexion :'),
+    ),
+  ).toEqual([]);
   expect(
     tools.findByProps({ 'aria-label': 'Variante de raisonnement' }).type,
   ).toBe('select');
