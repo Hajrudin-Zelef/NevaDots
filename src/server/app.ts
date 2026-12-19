@@ -850,7 +850,8 @@ export function createApp({
 
   if (platform) app.route('/api', computerRoutes());
   app.route('/api', attachmentRoutes());
-  if (platform) app.route('/api', connectionRoutes());
+  if (platform)
+    app.route('/api', connectionRoutes(platform.config.externalAccounts));
   const voice = platform ? new VoiceService(platform) : undefined;
   if (platform && voice) app.route('/api', workspaceRoutes(platform, voice));
   if (platform) app.route('/api', providerRoutes(platform));

@@ -4,7 +4,11 @@ import { pageReviewTool } from '../shared/page-review.js';
 import { estimateCostUsd } from '../shared/pricing.js';
 import { ComputerService } from './computer-service.js';
 import { computerTools } from './computer-tools.js';
-import { externalAccountTools } from './external-tools.js';
+import {
+  EXTERNAL_APPROVAL_PREFIX,
+  EXTERNAL_TOOL_NAME,
+  externalAccountTools,
+} from './external-tools.js';
 import { ConnectionService } from './connections.js';
 import { connectionTools } from './connection-tools.js';
 import { connectionActionTool } from '../shared/connection-types.js';
@@ -1255,7 +1259,20 @@ export class DotAgent extends AbstractAgent {
               )
             : [],
           external: externalAccounts
-            ? externalAccountTools(externalAccounts, check, controller.signal)
+            ? externalAccountTools(externalAccounts, check, controller.signal, {
+                approvals,
+                // Même file que les MCP : l'appel exact est stocké, la carte
+                // de validation l'affiche, seule la route d'approbation
+                // l'exécute.
+                request: (call) =>
+                  this.workspace.connections.createApproval({
+                    threadId: input.threadId,
+                    dotId: dot.id,
+                    connectionId: `${EXTERNAL_APPROVAL_PREFIX}${call.service}`,
+                    tool: EXTERNAL_TOOL_NAME,
+                    arguments: { ...call },
+                  }),
+              })
             : [],
           skills:
             this.skills && skillsActive

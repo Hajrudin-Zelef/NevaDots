@@ -9,7 +9,14 @@ import {
 } from '../shared/connection-types.js';
 import { connectionInput, isUserFacingConnectionError } from './connections.js';
 import { errorResponse } from './error-response.js';
-export function connectionRoutes() {
+import type { ExternalAccounts } from './external-accounts.js';
+import {
+  EXTERNAL_APPROVAL_PREFIX,
+  EXTERNAL_TOOL_NAME,
+  externalCallSchema,
+  runApprovedExternalCall,
+} from './external-tools.js';
+export function connectionRoutes(externalAccounts?: ExternalAccounts) {
   const app = new Hono<{ Variables: AppVariables }>();
   type Ctx = Context<{ Variables: AppVariables }>;
   const ws = (c: Ctx) => c.get('workspace');
@@ -69,7 +76,7 @@ export function connectionRoutes() {
   });
   // An approval record is usable only from its own conversation, for an
   // hour, and only while the Dot still has that exact tool enabled.
-  const approvalFor = (c: Ctx, threadId: string, approvalId: string) => {
+  const storedApproval = (c: Ctx, threadId: string, approvalId: string) => {
     const approval = conn(c).store.approval(approvalId);
     if (!approval || approval.threadId !== threadId)
       throw new Error('Approval request not found.');
@@ -77,6 +84,34 @@ export function connectionRoutes() {
       throw new Error(
         'This approval request expired. Ask the Dot to try again.',
       );
+    return approval;
+  };
+  type Stored = ReturnType<typeof storedApproval>;
+  // Écriture external_service_call : le compte externe doit être encore
+  // connecté pour ce propriétaire, et le Dot exister ; les arguments sont
+  // ceux enregistrés côté serveur, jamais ceux du client.
+  const externalFor = (c: Ctx, approval: Stored) => {
+    const service = approval.connectionId.slice(
+      EXTERNAL_APPROVAL_PREFIX.length,
+    );
+    const accounts = externalAccounts?.forUser(ws(c));
+    const parsed = externalCallSchema.safeParse(approval.arguments);
+    if (
+      !accounts ||
+      approval.tool !== EXTERNAL_TOOL_NAME ||
+      !parsed.success ||
+      parsed.data.service !== service ||
+      !accounts.def(service)?.apiBase ||
+      !accounts.isConnected(service)
+    )
+      throw new Error('Connection not found.');
+    if (!ws(c).dot(approval.dotId)) throw new Error('Dot not found.');
+    return { accounts, call: parsed.data, name: accounts.def(service)!.name };
+  };
+  const isExternal = (approval: Stored) =>
+    approval.connectionId.startsWith(EXTERNAL_APPROVAL_PREFIX);
+  const approvalFor = (c: Ctx, threadId: string, approvalId: string) => {
+    const approval = storedApproval(c, threadId, approvalId);
     return {
       approval,
       exposed: conn(c).bound(
@@ -88,6 +123,19 @@ export function connectionRoutes() {
   };
   app.get('/conversations/:id/connection-approvals/:approvalId', (c) => {
     const thread = ws(c).requireThread(c.req.param('id'));
+    const stored = storedApproval(c, thread.id, c.req.param('approvalId'));
+    if (isExternal(stored)) {
+      const { call, name } = externalFor(c, stored);
+      return c.json({
+        id: stored.id,
+        connection: name,
+        title: `${call.method} ${call.path || '/'}`,
+        description:
+          'Écriture sur le service connecté (envoi, création, modification, suppression ou paiement), demandée par le Dot.',
+        arguments: stored.arguments,
+        expiresAt: stored.createdAt + APPROVAL_TTL_MS,
+      } satisfies PendingApproval);
+    }
     const { approval, exposed } = approvalFor(
       c,
       thread.id,
@@ -132,6 +180,32 @@ export function connectionRoutes() {
     };
     const earlier = recovered();
     if (earlier) return earlier;
+    const stored = storedApproval(c, thread.id, body.approvalId);
+    if (isExternal(stored)) {
+      const { accounts, call } = externalFor(c, stored);
+      if (
+        conn(c).store.claimApproval(stored.id, thread.id, body.toolCallId) ===
+        'different'
+      )
+        return c.json(
+          { error: 'This approval was already used by another action.' },
+          409,
+        );
+      if (
+        !conn(c).store.claimAction(
+          thread.id,
+          body.toolCallId,
+          stored.id,
+          stored.connectionId,
+          stored.tool,
+        )
+      )
+        return recovered()!;
+      // Toujours terminé (succès ou échec) : jamais de reçu bloqué « running ».
+      const result = await runApprovedExternalCall(accounts, call);
+      conn(c).store.finishAction(thread.id, body.toolCallId, result);
+      return c.json(result);
+    }
     const { approval, exposed } = approvalFor(c, thread.id, body.approvalId);
     // Single-use approval: the first (threadId, toolCallId) pair owns the
     // approvalId. A replay under another call is rejected without executing.

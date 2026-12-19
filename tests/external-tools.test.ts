@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalAccounts } from '../src/server/external-accounts.js';
-import { externalAccountTools } from '../src/server/external-tools.js';
+import {
+  callExternalService,
+  externalAccountTools,
+  isExternalWrite,
+  type ExternalCallInput,
+} from '../src/server/external-tools.js';
 import {
   encryptSecret,
   type SecretConfigStore,
@@ -119,14 +124,18 @@ describe('external_service_call', () => {
     );
   });
 
-  it('sends a JSON body on POST', async () => {
+  it('sends a JSON body on POST (approved call)', async () => {
     seed(store, 'slack', { token: 'xoxb-test' });
-    await tool()({
-      service: 'slack',
-      method: 'POST',
-      path: '/chat.postMessage',
-      body: { channel: 'C1', text: 'hi' },
-    });
+    await callExternalService(
+      accounts,
+      {
+        service: 'slack',
+        method: 'POST',
+        path: '/chat.postMessage',
+        body: { channel: 'C1', text: 'hi' },
+      },
+      new AbortController().signal,
+    );
     const [, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect((init.headers as Record<string, string>)['Content-Type']).toBe(
       'application/json',
@@ -337,5 +346,167 @@ describe('external_service_call', () => {
     await expect(
       tool()({ service: 'github', method: 'GET', path: '/x' }),
     ).rejects.toThrow(/rejected the stored credentials/);
+  });
+});
+
+describe('external_service_call : écritures soumises à validation', () => {
+  let store: SecretConfigStore;
+  let accounts: ExternalAccounts;
+  let fetchMock: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    store = memoryStore();
+    accounts = new ExternalAccounts(store, TEST_SECRET);
+    fetchMock = vi.fn(async () => new Response('{"ok":true}'));
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const call = (over: Partial<ExternalCallInput>): ExternalCallInput => ({
+    service: 'github',
+    method: 'GET',
+    path: '/user',
+    ...over,
+  });
+
+  it.each([
+    [call({}), false],
+    [call({ method: 'POST', path: '/repos/o/r/issues' }), true],
+    [call({ method: 'DELETE', path: '/repos/o/r' }), true],
+    [
+      call({
+        service: 'gmail',
+        method: 'POST',
+        path: '/users/me/messages/send',
+      }),
+      true,
+    ],
+    [call({ service: 'stripe', method: 'POST', path: '/refunds' }), true],
+    [
+      call({ service: 'slack', method: 'GET', path: '/chat.postMessage' }),
+      true,
+    ],
+    [
+      call({
+        service: 'slack',
+        method: 'POST',
+        path: '/conversations.history',
+      }),
+      false,
+    ],
+    [call({ service: 'notion', method: 'POST', path: '/search' }), false],
+    [
+      call({
+        service: 'notion',
+        method: 'POST',
+        path: '/databases/abc-123/query',
+      }),
+      false,
+    ],
+    [call({ service: 'notion', method: 'POST', path: '/pages' }), true],
+    [
+      call({ service: 'dropbox', method: 'POST', path: '/files/list_folder' }),
+      false,
+    ],
+    [
+      call({ service: 'dropbox', method: 'POST', path: '/files/delete_v2' }),
+      true,
+    ],
+    [
+      call({
+        service: 'linear',
+        method: 'POST',
+        path: '',
+        body: { query: '{ viewer { id } }' },
+      }),
+      false,
+    ],
+    [
+      call({
+        service: 'linear',
+        method: 'POST',
+        path: '',
+        body: { query: 'mutation { issueDelete(id: "x") { success } }' },
+      }),
+      true,
+    ],
+    [call({ service: 'linear', method: 'POST', path: '', body: {} }), true],
+  ])('classe %o → écriture=%s', (input, write) =>
+    expect(isExternalWrite(input)).toBe(write),
+  );
+
+  const tools = (gate?: Parameters<typeof externalAccountTools>[3]) =>
+    (
+      externalAccountTools(
+        accounts,
+        () => {},
+        new AbortController().signal,
+        gate,
+      )[0] as unknown as { execute: (input: unknown) => Promise<unknown> }
+    ).execute;
+
+  it("n'exécute jamais une écriture : approval_required avec l'appel exact", async () => {
+    seed(store, 'github', { token: 'ghp_test' });
+    const request = vi.fn(() => 'approval-1');
+    const input = {
+      service: 'github',
+      method: 'DELETE',
+      path: '/repos/o/r',
+    };
+    const result = await tools({ approvals: true, request })(input);
+    expect(result).toMatchObject({
+      status: 'approval_required',
+      approvalId: 'approval-1',
+    });
+    expect(request).toHaveBeenCalledWith(expect.objectContaining(input));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sans carte de validation (tâche planifiée, Slack…) : indisponible', async () => {
+    seed(store, 'gmail', { token: 'ya29' });
+    const request = vi.fn(() => 'x');
+    const result = await tools({ approvals: false, request })({
+      service: 'gmail',
+      method: 'POST',
+      path: '/users/me/messages/send',
+      body: { raw: 'x' },
+    });
+    expect(result).toMatchObject({ status: 'unavailable' });
+    expect(request).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Sans gate du tout : fermé aussi.
+    await expect(
+      tools()({
+        service: 'gmail',
+        method: 'DELETE',
+        path: '/users/me/messages/1',
+      }),
+    ).resolves.toMatchObject({ status: 'unavailable' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('les lectures restent directes', async () => {
+    seed(store, 'notion', { token: 'secret_x' });
+    const request = vi.fn(() => 'x');
+    await tools({ approvals: true, request })({
+      service: 'notion',
+      method: 'POST',
+      path: '/search',
+      body: { query: 'plan' },
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('refuse un chemin invalide avant de demander une validation', async () => {
+    seed(store, 'github', { token: 'ghp_test' });
+    const request = vi.fn(() => 'x');
+    await expect(
+      tools({ approvals: true, request })({
+        service: 'github',
+        method: 'POST',
+        path: '//evil.example/x',
+      }),
+    ).rejects.toThrow('Invalid path');
+    expect(request).not.toHaveBeenCalled();
   });
 });
