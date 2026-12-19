@@ -296,7 +296,12 @@ function Receipt({ call }: { call: CallReceipt }) {
     </div>
   );
 }
-export function ChatTranscript({
+/**
+ * Transcript mémoïsé (lot 3) : une frappe dans le composer, le minuteur du
+ * tour ou un état sans rapport ne le recalcule plus ; seuls des messages,
+ * étapes ou réglages qui changent le font.
+ */
+export const ChatTranscript = memo(function ChatTranscript({
   messages,
   calls,
   renderTools,
@@ -604,4 +609,4 @@ export function ChatTranscript({
       )}
     </div>
   );
-}
+});

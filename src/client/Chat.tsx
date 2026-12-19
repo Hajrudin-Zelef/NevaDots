@@ -9,6 +9,7 @@ import { contextualMessage, type PageContext } from './page-context';
 import { api } from './api';
 import type { Page } from '../server/pages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AssistantMessage } from '@ag-ui/core';
 import {
   CopilotChatToolCallsView,
   useHumanInTheLoop,
@@ -68,11 +69,9 @@ import {
   nextFollowState,
   type FollowState,
 } from './auto-scroll';
-import {
-  deriveTurnStatus,
-  shouldShowLocalPrefillNotice,
-  TURN_STATUS_LABELS,
-} from './turn-status';
+import { deriveTurnStatus, TURN_STATUS_LABELS } from './turn-status';
+import { LocalPrefillNotice, RunStats } from './RunClock';
+import { useEventCallback } from './useEventCallback';
 import { panelsMayAutoOpen } from './viewport';
 import { fetchResponseStatsForMessage } from './response-stats';
 import { useDotModelControls } from './useDotModelControls';
@@ -215,10 +214,10 @@ export function Chat({
   const quoteRef = useRef<{ text: string; comment: string } | null>(null);
   quoteRef.current = quote;
   /** Cite une sélection (« Répondre ») comme contexte du prochain message. */
-  const quoteSelection = (text: string) => {
+  const quoteSelection = useEventCallback((text: string) => {
     setQuote({ text, comment: '' });
     composerInputRef.current?.focus();
-  };
+  });
   // Lot 5, étape 3 : file en objets `{ id, text }` (même ordre, même
   // sémantique d'envoi — l'id stable permet ✕ / chargement en éditeur).
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
@@ -455,8 +454,9 @@ export function Chat({
   const reasonPanelText =
     (agent.messages.find((message) => message.id === reasonPanel?.id)
       ?.content as string | undefined) ?? '';
-  const openReasoning = (reasoningId: string) =>
-    setReasonPanel({ id: reasoningId, live: false });
+  const openReasoning = useEventCallback((reasoningId: string) =>
+    setReasonPanel({ id: reasoningId, live: false }),
+  );
   const translateReasoning = () => {
     if (translating || !reasonPanelText.trim()) return;
     setTranslating(true);
@@ -888,7 +888,7 @@ export function Chat({
   };
   /** Régénère la dernière réponse : tronque au dernier message user
    *  (le snapshot serveur est écrasé au prochain run — pas de fantôme). */
-  const retryTurn = () => {
+  const retryTurn = useEventCallback(() => {
     if (running) return;
     const msgs = agent.messages;
     let lastUser = -1;
@@ -901,7 +901,7 @@ export function Chat({
     // Régénération demandée : on repart du bas, comme pour un envoi.
     resumeFollow();
     void executeTurn();
-  };
+  });
   const send = (
     text: string,
     meta?: {
@@ -1227,24 +1227,29 @@ export function Chat({
   const mascotState = useRunMascotState();
   // Un id ne peut apparaître qu'une fois : un message rejoué (reconnexion,
   // replay serveur) ne doit jamais produire deux bulles identiques.
-  const seenMessageIds = new Set<string>();
-  const visible: typeof agent.messages = [];
-  for (const message of agent.messages) {
-    if (seenMessageIds.has(message.id)) continue;
-    const shown =
-      !isInternalVoiceReceipt(message) &&
-      ['user', 'assistant'].includes(message.role) &&
-      ((typeof message.content === 'string' && message.content.trim()) ||
-        (message.role === 'assistant' &&
-          // Lot 4 : tout appel d'outil rend le message visible, pas
-          // seulement les outils computer / page / connexion — sinon
-          // les tours « recherche seule » n'affichent jamais leurs
-          // blocs d'outils (repli transcript, étape 6).
-          (message.toolCalls?.length ?? 0) > 0));
-    if (!shown) continue;
-    seenMessageIds.add(message.id);
-    visible.push(message);
-  }
+  // Mémoïsé (lot 3) : même tableau tant que les messages ne changent pas,
+  // pour que le transcript mémoïsé ne se recalcule pas à chaque frappe.
+  const visible = useMemo(() => {
+    const seenMessageIds = new Set<string>();
+    const list: typeof agent.messages = [];
+    for (const message of agent.messages) {
+      if (seenMessageIds.has(message.id)) continue;
+      const shown =
+        !isInternalVoiceReceipt(message) &&
+        ['user', 'assistant'].includes(message.role) &&
+        ((typeof message.content === 'string' && message.content.trim()) ||
+          (message.role === 'assistant' &&
+            // Lot 4 : tout appel d'outil rend le message visible, pas
+            // seulement les outils computer / page / connexion — sinon
+            // les tours « recherche seule » n'affichent jamais leurs
+            // blocs d'outils (repli transcript, étape 6).
+            (message.toolCalls?.length ?? 0) > 0));
+      if (!shown) continue;
+      seenMessageIds.add(message.id);
+      list.push(message);
+    }
+    return list;
+  }, [agent.messages]);
   // Live activity feed (commands, websites, files, searches) + collapsed bubbles.
   // Dérivé dans RunStatusModel (miroir via `useRunActivity`).
   const activity = useRunActivity();
@@ -1284,31 +1289,13 @@ export function Chat({
     /** Vrai dès qu'un tour a un coût inconnu (modèle non tarifé). */
     unknownCost: false,
   });
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!running) return;
-    const start = Date.now();
-    setElapsed(0);
-    const timer = setInterval(
-      () => setElapsed(Math.floor((Date.now() - start) / 1000)),
-      500,
-    );
-    return () => clearInterval(timer);
-  }, [running]);
+  // Minuteur du tour : isolé dans RunStats / LocalPrefillNotice (lot 3),
+  // il ne re-rend plus tout le chat deux fois par seconde.
   const lastAssistant = agent.messages
     .filter((message) => message.role === 'assistant')
     .at(-1);
-  const liveOut =
-    typeof lastAssistant?.content === 'string'
-      ? Math.round(lastAssistant.content.length / 4)
-      : 0;
-  // Débit de génération seul : le temps de pré-remplissage (relecture du
-  // prompt système + outils, long sur CPU local) n'est pas du tok/s.
-  // Sans ça, un tour local affiche 5 tok/s alors que le décodage est à 14.
-  const [firstTokOffset, setFirstTokOffset] = useState<number | null>(null);
-  useEffect(() => {
-    if (running) setFirstTokOffset(null);
-  }, [running]);
+  const lastAssistantText =
+    typeof lastAssistant?.content === 'string' ? lastAssistant.content : '';
   /** Compteur de raisonnement à l'ouverture du tour : la notice locale
    *  disparaît dès qu'une réflexion arrive (activité visible). */
   const runStartReasoningCount = useRef(0);
@@ -1318,16 +1305,6 @@ export function Chat({
       runStartReasoningCount.current = reasoningMessages.length;
     prevRunningForReasoning.current = running;
   });
-  useEffect(() => {
-    if (!running || firstTokOffset !== null) return;
-    if (
-      typeof lastAssistant?.content === 'string' &&
-      lastAssistant.content.length > 0
-    )
-      setFirstTokOffset(elapsed);
-  }, [running, agent.messages, elapsed, firstTokOffset, lastAssistant]);
-  const decodeSecs = Math.max(1, elapsed - (firstTokOffset ?? 0));
-  const liveRate = liveOut > 0 ? Math.round(liveOut / decodeSecs) : 0;
   const prevRunForTokens = useRef(false);
   useEffect(() => {
     if (!prevRunForTokens.current || running) {
@@ -1425,14 +1402,6 @@ export function Chat({
     modelControls.models.providers.find(
       (provider) => provider.id === dot.provider,
     )?.local ?? false;
-  const showLocalPrefillNotice = shouldShowLocalPrefillNotice({
-    running,
-    providerLocal,
-    elapsed,
-    firstTokOffset,
-    reasoningCount: reasoningMessages.length,
-    runStartReasoningCount: runStartReasoningCount.current,
-  });
   // Repli transcript des blocs d'outils, mémoïsé par message (revue
   // finale, Important 4) : `stepsFromTranscriptMessage` fait `JSON.parse`
   // des arguments de chaque appel ; sans mémo, `renderTools` le relançait
@@ -1458,6 +1427,75 @@ export function Chat({
     }
     return byId;
   }, [agent.messages, history]);
+  // Rendu des outils d'un message : identité stable entre deux frappes
+  // (lot 3), recalculé seulement quand messages / historique changent.
+  const lastAssistantId = lastAssistant?.id;
+  const renderTools = useCallback(
+    (message: AssistantMessage) => {
+      // Phase 3 : la carte de progression remplace le rendu brut
+      // pour les tours qui ont des étapes enregistrées.
+      const recorded = history.find((h) => h.messageId === message.id);
+      if (recorded) {
+        return <StepCard steps={recorded.steps} live={false} dotId={dot.id} />;
+      }
+      // Lot 4, étape 6 : repli transcript — les outils non-computer
+      // ne rendent plus `null` (rechargement, historique live
+      // perdu). La carte computer reste rendue par
+      // `CopilotChatToolCallsView` juste après, tout comme les
+      // cartes dédiées `PageReviewCard` (pageReviewTool) et
+      // `ConnectionActionCard` (connectionActionTool) enregistrées
+      // via `useHumanInTheLoop` : le repli ne reprend ici que les
+      // outils sans carte dédiée (pas de doublon).
+      // Placement lot 3 inchangé : tout reste dans `renderTools`,
+      // après le bloc live et avant la bulle (voir ChatTranscript).
+      // Pendant le run, le tour courant est couvert par le bloc
+      // live : on ne double pas sa carte. Le repli est mémoïsé
+      // par message (voir `fallbackStepsByMessageId` ci-dessus).
+      const isCurrentTurn = running && message.id === lastAssistantId;
+      const fallback = isCurrentTurn
+        ? []
+        : (fallbackStepsByMessageId.get(message.id) ?? []);
+      return (
+        <>
+          {fallback.length > 0 && (
+            <StepCard steps={fallback} live={false} dotId={dot.id} />
+          )}
+          <CopilotChatToolCallsView
+            message={message}
+            messages={agent.messages}
+          />
+        </>
+      );
+    },
+    [
+      history,
+      running,
+      lastAssistantId,
+      fallbackStepsByMessageId,
+      dot.id,
+      agent.messages,
+    ],
+  );
+  const tts = useMemo(
+    () => ({
+      mode: settings?.ttsMode ?? 'browser',
+      voice: settings?.ttsVoice ?? '',
+      rate: settings?.ttsRate ?? 1,
+      pauseSentenceMs: settings?.ttsPauseSentenceMs ?? 300,
+      pauseParagraphMs: settings?.ttsPauseParagraphMs ?? 600,
+      provider: settings?.ttsProvider ?? null,
+      model: settings?.ttsModel ?? null,
+    }),
+    [
+      settings?.ttsMode,
+      settings?.ttsVoice,
+      settings?.ttsRate,
+      settings?.ttsPauseSentenceMs,
+      settings?.ttsPauseParagraphMs,
+      settings?.ttsProvider,
+      settings?.ttsModel,
+    ],
+  );
   return (
     <div className={`live-chat ${visible.length ? 'in-conversation' : ''}`}>
       {pageContext && (
@@ -1480,44 +1518,7 @@ export function Chat({
           messages={visible}
           calls={calls}
           scrollRef={transcript}
-          renderTools={(message) => {
-            // Phase 3 : la carte de progression remplace le rendu brut
-            // pour les tours qui ont des étapes enregistrées.
-            const recorded = history.find((h) => h.messageId === message.id);
-            if (recorded) {
-              return (
-                <StepCard steps={recorded.steps} live={false} dotId={dot.id} />
-              );
-            }
-            // Lot 4, étape 6 : repli transcript — les outils non-computer
-            // ne rendent plus `null` (rechargement, historique live
-            // perdu). La carte computer reste rendue par
-            // `CopilotChatToolCallsView` juste après, tout comme les
-            // cartes dédiées `PageReviewCard` (pageReviewTool) et
-            // `ConnectionActionCard` (connectionActionTool) enregistrées
-            // via `useHumanInTheLoop` : le repli ne reprend ici que les
-            // outils sans carte dédiée (pas de doublon).
-            // Placement lot 3 inchangé : tout reste dans `renderTools`,
-            // après le bloc live et avant la bulle (voir ChatTranscript).
-            // Pendant le run, le tour courant est couvert par le bloc
-            // live : on ne double pas sa carte. Le repli est mémoïsé
-            // par message (voir `fallbackStepsByMessageId` ci-dessus).
-            const isCurrentTurn = running && message.id === lastAssistant?.id;
-            const fallback = isCurrentTurn
-              ? []
-              : (fallbackStepsByMessageId.get(message.id) ?? []);
-            return (
-              <>
-                {fallback.length > 0 && (
-                  <StepCard steps={fallback} live={false} dotId={dot.id} />
-                )}
-                <CopilotChatToolCallsView
-                  message={message}
-                  messages={agent.messages}
-                />
-              </>
-            );
-          }}
+          renderTools={renderTools}
           reasoningForMessage={reasoningForMessage}
           onOpenReasoning={openReasoning}
           streaming={running}
@@ -1533,15 +1534,7 @@ export function Chat({
           interruptedIds={interruptedIds}
           statusLabel={turnStatus ? TURN_STATUS_LABELS[turnStatus] : null}
           statusKind={turnStatus}
-          tts={{
-            mode: settings?.ttsMode ?? 'browser',
-            voice: settings?.ttsVoice ?? '',
-            rate: settings?.ttsRate ?? 1,
-            pauseSentenceMs: settings?.ttsPauseSentenceMs ?? 300,
-            pauseParagraphMs: settings?.ttsPauseParagraphMs ?? 600,
-            provider: settings?.ttsProvider ?? null,
-            model: settings?.ttsModel ?? null,
-          }}
+          tts={tts}
         />
         {queued.map((item) => (
           <div className="chat-bubble user pending" key={item.id}>
@@ -1775,16 +1768,8 @@ export function Chat({
           </button>
         </div>
         <span className="chat-token-info">
-          {running && (
-            <>
-              ⏱ {elapsed}s
-              {firstTokOffset != null && firstTokOffset > 0
-                ? ` (dont ${firstTokOffset}s de pré-remplissage)`
-                : ''}{' '}
-              · ~{liveOut} tok · {liveRate} tok/s ·{' '}
-            </>
-          )}
-          ↑ {session.in} (input) ↓ {session.out} (output) ⇅ {session.cached} en
+          <RunStats running={running} content={lastAssistantText} />↑{' '}
+          {session.in} (input) ↓ {session.out} (output) ⇅ {session.cached} en
           cache
           {session.in > 0
             ? ` (${Math.round((session.cached / session.in) * 100)} %)`
@@ -1807,12 +1792,13 @@ export function Chat({
           )}
         </span>
       </div>
-      {showLocalPrefillNotice && (
-        <div className="local-prefill-note" role="status">
-          Pré-remplissage du modèle local en cours… Premier tour plus long
-          (cache froid), les suivants sont instantanés.
-        </div>
-      )}
+      <LocalPrefillNotice
+        running={running}
+        providerLocal={providerLocal}
+        hasContent={lastAssistantText.length > 0}
+        reasoningCount={reasoningMessages.length}
+        runStartReasoningCount={runStartReasoningCount.current}
+      />
       <Composer
         text={draft}
         onTextChange={onDraftChange}

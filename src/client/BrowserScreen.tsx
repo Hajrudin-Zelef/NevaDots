@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
-
-type Frame = { type: 'frame'; data: string; width: number; height: number };
+import {
+  createFrameDecoder,
+  createLatestOnlyQueue,
+  reconnectDelay,
+} from './browser-frames';
 
 const modifiers = (event: {
   altKey: boolean;
@@ -42,6 +45,31 @@ export function BrowserScreen({
     let closed = false;
     let socket: WebSocket | null = null;
     let retry: ReturnType<typeof setTimeout>;
+    // Lot 3 : reconnexion à délai croissant (1 s → 15 s), remise à zéro dès
+    // qu'une image s'affiche ; décodage hors fil principal, dernière image
+    // seulement (les images en retard sont jetées, plus de saccades).
+    let attempt = 0;
+    const scheduleReconnect = () => {
+      retry = setTimeout(connect, reconnectDelay(attempt));
+      attempt += 1;
+    };
+    const decoder = createFrameDecoder();
+    const frames = createLatestOnlyQueue<string>(async (text) => {
+      const frame = await decoder.decode(text);
+      if (!frame) return;
+      const canvas = canvasRef.current;
+      if (closed || !canvas) {
+        frame.bitmap.close();
+        return;
+      }
+      sizeRef.current = { width: frame.width, height: frame.height };
+      if (canvas.width !== frame.width) canvas.width = frame.width;
+      if (canvas.height !== frame.height) canvas.height = frame.height;
+      canvas.getContext('2d')?.drawImage(frame.bitmap, 0, 0);
+      frame.bitmap.close();
+      attempt = 0;
+      setReady(true);
+    });
     const connect = async () => {
       // Ticket à usage unique (30 s) via l'API authentifiée : le token
       // owner ne transite jamais par l'URL du WebSocket.
@@ -58,7 +86,7 @@ export function BrowserScreen({
             ? `Flux indisponible : ${cause.message}`
             : 'Flux indisponible',
         );
-        retry = setTimeout(connect, 1500);
+        scheduleReconnect();
         return;
       }
       if (closed) return;
@@ -68,33 +96,8 @@ export function BrowserScreen({
       );
       socketRef.current = socket;
       socket.onopen = () => setError('');
-      socket.onmessage = async (event) => {
-        if (typeof event.data !== 'string') return;
-        let frame: Frame;
-        try {
-          frame = JSON.parse(event.data) as Frame;
-        } catch {
-          return;
-        }
-        if (frame.type !== 'frame' || !frame.data) return;
-        sizeRef.current = { width: frame.width, height: frame.height };
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        if (canvas.width !== frame.width) canvas.width = frame.width;
-        if (canvas.height !== frame.height) canvas.height = frame.height;
-        try {
-          const bytes = Uint8Array.from(atob(frame.data), (char) =>
-            char.charCodeAt(0),
-          );
-          const bitmap = await createImageBitmap(
-            new Blob([bytes], { type: 'image/jpeg' }),
-          );
-          canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-          bitmap.close();
-          setReady(true);
-        } catch {
-          /* skip an unreadable frame */
-        }
+      socket.onmessage = (event) => {
+        if (typeof event.data === 'string') frames.push(event.data);
       };
       socket.onclose = (event) => {
         if (closed) return;
@@ -104,7 +107,7 @@ export function BrowserScreen({
         // pendant la reconnexion automatique.
         if (event.code !== 1000 && event.code !== 1005)
           setError(`Flux interrompu (code ${event.code})`);
-        retry = setTimeout(connect, 1500);
+        scheduleReconnect();
       };
       socket.onerror = () => {
         if (closed) return;
@@ -120,6 +123,8 @@ export function BrowserScreen({
     return () => {
       closed = true;
       clearTimeout(retry);
+      frames.stop();
+      decoder.dispose();
       try {
         socket?.close();
       } catch {

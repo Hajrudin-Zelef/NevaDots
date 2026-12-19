@@ -259,7 +259,8 @@ function readHistory(): { prompt: string; mode: string }[] {
 /** Simule « Répondre » sur une sélection : ouvre la carte de citation. */
 async function openQuote(root: ReturnType<typeof create>, text: string) {
   await act(async () => {
-    root.root.findByType(ChatTranscript).props.onQuote?.(text);
+    // ChatTranscript est mémoïsé (lot 3) : on cible le composant interne.
+    root.root.findByType(ChatTranscript.type).props.onQuote?.(text);
   });
   await act(async () => {});
 }
