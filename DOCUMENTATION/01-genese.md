@@ -59,7 +59,7 @@ Les tâches planifiées et le calcul de voix n'ont pas de navigateur ouvert. `Pl
 
 Le fork a ajouté un modèle multi-utilisateurs : comptes, rôles Admin/Utilisateur, sessions révocables côté serveur, limites par compte. La source de vérité est `src/server/auth-store.ts` (argon2id, sessions 24 h d'inactivité / 7 j max) et `src/server/app.ts` (cookie `nevadots-session`, routes `/api/auth/*`).
 
-Conséquence importante : **`OWNER_TOKEN` n'est plus une authentification** dans le code actuel. `src/server/index.ts` (lignes 24-31) et `app.ts` (lignes 344-348) le disent : il ne sert plus qu'au fallback legacy de lecture des secrets scellés avant `SECRETS_KEY`. Le README (ligne 155) et `docs/Nevadots/SETUP.md` (ligne 39) décrivent encore l'ancien modèle — ils sont en retard sur le code.
+Conséquence importante : **`OWNER_TOKEN` n'est plus une authentification** dans le code actuel. `src/server/index.ts` (lignes 24-31) et `app.ts` (lignes 344-348) le disent : il ne sert plus qu'au fallback legacy de lecture des secrets scellés avant `SECRETS_KEY`. Le README (ligne 155) et `docs/Nevadots/SETUP.md` ont été alignés sur ce modèle (2026-12-19).
 
 Le démarrage est fail-closed sur `ADMIN_MASTER_PASSWORD` (`index.ts` ligne 32) : sans ce mot de passe maître, le serveur refuse de démarrer, car il sert au bootstrap du premier Admin.
 
@@ -136,7 +136,6 @@ Ces choix se tiennent entre eux : SQLite direct rend le miroir du runner trivial
 
 ## Dette assumée
 
-- Le README et `docs/Nevadots/SETUP.md` décrivent encore `OWNER_TOKEN` comme authentification : le code ne le fait plus.
 - Slack reste dormant (`README.md` ligne 111 ; `SLACK_*` dans `.env.example` pour référence).
 - « Automatic Learning » n'est pas branché (pas d'Intelligence hôte).
 - Le déploiement reste une instance unique ; les comptes (Admin/Utilisateur) sont gérés localement dans la même base.

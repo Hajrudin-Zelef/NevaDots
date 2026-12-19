@@ -165,7 +165,7 @@ Le premier compte créé est **Admin** (`app.ts:595-599`). Il réclame au passag
 
 Ensuite, connectez-vous sur `http://127.0.0.1:4310/login`. Toutes les autres routes redirigent vers `/login` sans session (`createStaticGate`, `app.ts:155-185`).
 
-> **Note sur la documentation amont.** `docs/Nevadots/SETUP.md` décrit encore `OWNER_TOKEN` comme obligatoire au démarrage et mentionne `REQUIRE_OWNER_TOKEN`. Ce modèle a été remplacé par les comptes (nom + mot de passe) : le code ne lit plus `REQUIRE_OWNER_TOKEN` et n'utilise `OWNER_TOKEN` qu'en lecture legacy des secrets. En cas de doute, le code fait foi.
+> **Note sur la documentation.** `docs/Nevadots/SETUP.md` a été aligné sur ce modèle (2026-12-19) : `OWNER_TOKEN` n'y est plus décrit comme une authentification et `REQUIRE_OWNER_TOKEN` n'est plus mentionné. En cas de doute, le code fait foi.
 
 ## 7. Vérifier que ça tourne
 

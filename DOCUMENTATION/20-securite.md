@@ -159,8 +159,7 @@ DO_NOT_TRACK=1
 
 ### Pièges de configuration constatés dans le dépôt
 
-- `compose.yml` (déploiement Docker amont) **ne passe ni `ADMIN_MASTER_PASSWORD` ni `SECRETS_KEY`** au conteneur (`grep` sur le fichier). Résultat : le conteneur refuse de démarrer (`resolveAdminMasterPassword` jette) et ne peut stocker aucun secret. Ajoutez-les à votre override Compose.
-- `docs/Nevadots/SETUP.md` décrit encore `OWNER_TOKEN` comme jeton d'accès requis. Ce n'est plus l'auth depuis la Phase B : l'auth est la session. Traitez cette section comme obsolète.
+- `compose.yml` (déploiement Docker amont) exige `ADMIN_MASTER_PASSWORD` dès `docker compose up` (fail-fast) ; `SECRETS_KEY` est transmis mais optionnel au démarrage (sans lui, aucun secret ne peut être stocké). `OWNER_TOKEN` n'y est plus requis (legacy lecture seule, 2026-12-19).
 - `docs/Nevadots/ACCOUNTS.md` annonce `SameSite=Strict` : le code utilise `Lax` (nécessaire au retour OAuth).
 
 ## À retenir
