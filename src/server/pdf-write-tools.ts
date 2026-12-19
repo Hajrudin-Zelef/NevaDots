@@ -11,6 +11,7 @@ import {
   type AttachmentMeta,
 } from './attachment-routes.js';
 import {
+  assertOwnedAttachment,
   parsePageSpec,
   pdfcraftCliPath,
   resolvePdf,
@@ -541,6 +542,7 @@ function downloadResult(meta: AttachmentMeta) {
 export function pdfWriteTools(
   signal?: AbortSignal,
   claim?: (id: string) => void,
+  owns?: (attachmentId: string) => boolean,
 ) {
   const tools = [];
   if (existsSync(pdfcraftCliPath()))
@@ -566,6 +568,7 @@ export function pdfWriteTools(
           attachmentId: string;
           operations: unknown[];
         }) => {
+          assertOwnedAttachment(input.attachmentId, owns);
           const parsed = editOperationsSchema.safeParse(input.operations);
           if (!parsed.success) {
             const issue = parsed.error.issues[0];
@@ -605,8 +608,10 @@ export function pdfWriteTools(
               'skip (default): leave pages that already have text; force: redo every page.',
             ),
         }),
-        execute: async (input: PdfOcrInput) =>
-          downloadResult(await pdfOcrAttachment(input, signal, claim)),
+        execute: async (input: PdfOcrInput) => {
+          assertOwnedAttachment(input.attachmentId, owns);
+          return downloadResult(await pdfOcrAttachment(input, signal, claim));
+        },
       }),
     );
   return tools;

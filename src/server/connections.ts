@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
-import { validateMcpUrl } from './net-security.js';
+import { guardedMcpFetch, validateMcpUrl } from './net-security.js';
 import type {
   Connection,
   ConnectionActionResult,
@@ -40,14 +40,22 @@ export type McpTransportFactory = (target: {
   url: string;
   token?: string;
   signal: AbortSignal;
+  /** false = compte non Admin : loopback refusé, y compris en redirection. */
+  allowLoopback?: boolean;
 }) => Transport;
-export const httpTransport: McpTransportFactory = ({ url, token, signal }) =>
-  new StreamableHTTPClientTransport(new URL(url), {
+export const httpTransport: McpTransportFactory = ({
+  url,
+  token,
+  signal,
+  allowLoopback = true,
+}) => {
+  const guarded = guardedMcpFetch(allowLoopback);
+  return new StreamableHTTPClientTransport(new URL(url), {
     requestInit: token
       ? { headers: { Authorization: `Bearer ${token}` } }
       : undefined,
     fetch: (input, init) =>
-      fetch(input, {
+      guarded(input, {
         ...init,
         signal: AbortSignal.any([
           signal,
@@ -55,6 +63,7 @@ export const httpTransport: McpTransportFactory = ({ url, token, signal }) =>
         ]),
       }),
   });
+};
 const listedTool = z.object({
   name: z.string().min(1).max(128),
   title: z.string().optional(),
@@ -156,7 +165,12 @@ export class ConnectionService {
     readonly store: ConnectionStore,
     private transport: McpTransportFactory = httpTransport,
     private timeoutMs = 60_000,
+    /** Loopback (MCP local) réservé à l'Admin ; défaut : propriétaire unique. */
+    private allowLoopback: () => boolean = () => true,
   ) {}
+  private checkUrl(url: string) {
+    return validateMcpUrl(url, { allowLoopback: this.allowLoopback() });
+  }
   private async session<T>(
     target: { url: string; token?: string },
     signal: AbortSignal | undefined,
@@ -170,10 +184,15 @@ export class ConnectionService {
     try {
       // Re-vérifie l'hôte juste avant la connexion (rebinding DNS) : le
       // contrôle de add/refresh peut être ancien vis-à-vis de ce connect.
-      await validateMcpUrl(target.url);
-      await client.connect(this.transport({ ...target, signal: bounded }), {
-        signal: bounded,
-      });
+      await this.checkUrl(target.url);
+      await client.connect(
+        this.transport({
+          ...target,
+          signal: bounded,
+          allowLoopback: this.allowLoopback(),
+        }),
+        { signal: bounded },
+      );
       return await use(client, bounded);
     } finally {
       await client.close().catch(() => {});
@@ -223,7 +242,7 @@ export class ConnectionService {
     // Loopback exempté (serveur MCP local de l'owner, tout port) ; le résiduel
     // rebinding DNS est documenté (le SDK re-résout à chaque appel).
     try {
-      await validateMcpUrl(value.url);
+      await this.checkUrl(value.url);
     } catch (error) {
       throw new Error(failure(error), { cause: error });
     }
@@ -240,7 +259,7 @@ export class ConnectionService {
     if (!connection) throw new Error('Connection not found.');
     try {
       const target = this.store.credentials(id);
-      await validateMcpUrl(target.url);
+      await this.checkUrl(target.url);
       const discovered = await this.discover(target);
       // Owner changes made while discovery ran win: merge against the
       // settings as they are now, not as they were when it started.

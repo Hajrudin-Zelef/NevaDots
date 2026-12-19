@@ -490,6 +490,33 @@ describe('C2 — voix inter-comptes', () => {
 });
 
 describe('C2 — SSE /api/copilotkit inter-comptes', () => {
+  it('/info ne liste que les Dots du compte appelant', async () => {
+    const { Platform } = await import('../src/server/platform.js');
+    const db = new DatabaseSync(':memory:');
+    const store = new Store(db).forUser('user-1');
+    const workspaceA = new WorkspaceStore(db, 'user-1');
+    workspaceA.ensureSeed();
+    const workspaceB = new WorkspaceStore(db, 'user-2');
+    workspaceB.ensureSeed();
+    const dotA = workspaceA.dots()[0];
+    const dotB = workspaceB.dots()[0];
+    const platform = new Platform(store, workspaceA, {
+      baseUrl: '',
+      runtimeUrl: '',
+      voiceName: 'marin',
+      slackUsers: [],
+    });
+    const res = await platform.handle(
+      new Request('http://localhost/api/copilotkit/info'),
+      'user-1',
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { agents?: Record<string, unknown> };
+    expect(Object.keys(body.agents ?? {})).toContain(dotA.id);
+    expect(Object.keys(body.agents ?? {})).not.toContain(dotB.id);
+    db.close();
+  });
+
   it('le handle refuse le thread de A à B (403)', async () => {
     const { Platform } = await import('../src/server/platform.js');
     const db = new DatabaseSync(':memory:');

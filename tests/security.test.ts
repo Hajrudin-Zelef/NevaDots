@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  guardedMcpFetch,
   isPublicAddress,
   validateMcpUrl,
   validateUrl,
@@ -66,5 +67,81 @@ describe('browser network boundaries', () => {
     ).resolves.toBeDefined();
     await expect(validateMcpUrl('ftp://8.8.8.8/x')).rejects.toThrow();
     await expect(validateMcpUrl('https://user:pw@8.8.8.8/x')).rejects.toThrow();
+  });
+});
+
+describe('MCP: loopback réservé à l’Admin et redirections revalidées', () => {
+  it('refuse le loopback quand allowLoopback=false', async () => {
+    await expect(
+      validateMcpUrl('http://127.0.0.1:4312/mcp', { allowLoopback: false }),
+    ).rejects.toThrow('blocked');
+    await expect(
+      validateMcpUrl('http://localhost:9000/mcp', { allowLoopback: true }),
+    ).resolves.toBeTruthy();
+  });
+
+  const redirectTo = (location: string, status = 307) =>
+    new Response(null, { status, headers: { location } });
+
+  it('bloque une redirection vers une adresse privée', async () => {
+    const calls: string[] = [];
+    const fake = (async (url: URL | RequestInfo) => {
+      calls.push(String(url));
+      return redirectTo('http://169.254.169.254/latest/meta-data/');
+    }) as typeof fetch;
+    // Départ loopback (Admin) pour éviter le DNS ; la cible privée doit
+    // être refusée avant tout second appel réseau.
+    await expect(
+      guardedMcpFetch(true, fake)('http://127.0.0.1:9000/mcp', {
+        method: 'POST',
+        body: '{}',
+      }),
+    ).rejects.toThrow('Private or special network addresses are blocked.');
+    expect(calls).toEqual(['http://127.0.0.1:9000/mcp']);
+  });
+
+  it('bloque une redirection vers le loopback pour un compte non Admin', async () => {
+    const fake = (async () =>
+      redirectTo('http://127.0.0.1:4312/')) as unknown as typeof fetch;
+    await expect(
+      guardedMcpFetch(false, fake)('http://localhost:9000/mcp'),
+    ).rejects.toThrow('blocked');
+  });
+
+  it('suit une redirection même origine en gardant le jeton, la retire ailleurs', async () => {
+    const seen: { url: string; auth: string | null; method?: string }[] = [];
+    const fake = (async (url: URL | RequestInfo, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seen.push({
+        url: String(url),
+        auth: headers.get('authorization'),
+        method: init?.method,
+      });
+      if (seen.length === 1) return redirectTo('/mcp/', 308);
+      if (seen.length === 2)
+        return redirectTo('http://localhost:9001/mcp', 307);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    const response = await guardedMcpFetch(true, fake)(
+      'http://127.0.0.1:9000/mcp',
+      {
+        method: 'POST',
+        body: '{}',
+        headers: { Authorization: 'Bearer secret' },
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(seen.map((s) => [s.url, s.auth, s.method])).toEqual([
+      ['http://127.0.0.1:9000/mcp', 'Bearer secret', 'POST'],
+      ['http://127.0.0.1:9000/mcp/', 'Bearer secret', 'POST'],
+      ['http://localhost:9001/mcp', null, 'POST'],
+    ]);
+  });
+
+  it('borne le nombre de redirections', async () => {
+    const fake = (async () => redirectTo('/again')) as unknown as typeof fetch;
+    await expect(
+      guardedMcpFetch(true, fake)('http://127.0.0.1:9000/mcp'),
+    ).rejects.toThrow('Too many redirects');
   });
 });

@@ -98,7 +98,10 @@ export function isLoopbackHostname(hostname: string): boolean {
  * the reason loopback-adjacent setups exist). Residual: DNS is checked now,
  * the SDK re-resolves per fetch (TOCTOU, documented).
  */
-export async function validateMcpUrl(input: string): Promise<ValidatedUrl> {
+export async function validateMcpUrl(
+  input: string,
+  options?: { allowLoopback?: boolean },
+): Promise<ValidatedUrl> {
   const url = new URL(input);
   if (
     !['http:', 'https:'].includes(url.protocol) ||
@@ -108,7 +111,57 @@ export async function validateMcpUrl(input: string): Promise<ValidatedUrl> {
     throw new Error(
       'Only public HTTP(S) URLs without credentials are allowed.',
     );
-  if (isLoopbackHostname(url.hostname))
+  // Multi-comptes : seul l'Admin (propriétaire de l'hôte) peut viser un MCP
+  // local ; pour un compte Utilisateur, loopback = SSRF vers les services
+  // de l'hôte (superviseur, navigateur, RAG…), donc refusé.
+  if (isLoopbackHostname(url.hostname)) {
+    if (options?.allowLoopback === false)
+      throw new Error('Local addresses are blocked for this account.');
     return { url, address: url.hostname, family: 0 };
+  }
   return validateUrl(input, { ports: 'any' });
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_MCP_REDIRECTS = 3;
+
+/**
+ * fetch pour le transport MCP : suit au plus 3 redirections en revalidant
+ * CHAQUE saut (sans ça, un serveur public pouvait rediriger vers
+ * 127.0.0.1 / 169.254.169.254 / le LAN et contourner validateMcpUrl).
+ * Le jeton Bearer n'est jamais renvoyé vers une autre origine.
+ */
+export function guardedMcpFetch(
+  allowLoopback: boolean,
+  baseFetch: typeof fetch = fetch,
+): typeof fetch {
+  return async (input, init) => {
+    let url = new URL(
+      typeof input === 'string' || input instanceof URL ? input : input.url,
+    );
+    let current: RequestInit = { ...init, redirect: 'manual' };
+    for (let hop = 0; ; hop++) {
+      const response = await baseFetch(url, current);
+      if (!REDIRECT_STATUSES.has(response.status)) return response;
+      const location = response.headers.get('location');
+      if (!location) return response;
+      await response.body?.cancel().catch(() => {});
+      if (hop >= MAX_MCP_REDIRECTS)
+        throw new Error('Too many redirects from the connected service.');
+      const next = new URL(location, url);
+      await validateMcpUrl(next.href, { allowLoopback });
+      const headers = new Headers(current.headers);
+      if (next.origin !== url.origin) headers.delete('authorization');
+      const method = (current.method ?? 'GET').toUpperCase();
+      // 307/308 conservent méthode et corps ; les autres passent en GET
+      // (sémantique fetch) sauf HEAD.
+      const keep = response.status === 307 || response.status === 308;
+      current =
+        keep || method === 'GET' || method === 'HEAD'
+          ? { ...current, headers }
+          : { ...current, method: 'GET', body: undefined, headers };
+      if (!keep) headers.delete('content-type');
+      url = next;
+    }
+  };
 }

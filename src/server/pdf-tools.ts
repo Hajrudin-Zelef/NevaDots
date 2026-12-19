@@ -192,7 +192,21 @@ export async function readPdfAttachment(
   };
 }
 
-export function pdfTools(dotId: string, signal?: AbortSignal) {
+/** Refuse une pièce jointe qui n'appartient pas au compte du Dot : sans ce
+ *  contrôle, un Dot pouvait lire le PDF d'un autre compte par son id. Même
+ *  message que « introuvable » (pas d'oracle d'existence). */
+export function assertOwnedAttachment(
+  attachmentId: string,
+  owns?: (attachmentId: string) => boolean,
+): void {
+  if (owns && !owns(attachmentId)) throw new Error('Pièce jointe introuvable.');
+}
+
+export function pdfTools(
+  dotId: string,
+  signal?: AbortSignal,
+  owns?: (attachmentId: string) => boolean,
+) {
   if (!existsSync(pdfcraftCliPath())) return [];
   return [
     defineTool({
@@ -214,8 +228,10 @@ export function pdfTools(dotId: string, signal?: AbortSignal) {
           .optional()
           .describe('text (default) or images (visual reading).'),
       }),
-      execute: async (input: ReadPdfInput) =>
-        readPdfAttachment(dotId, input, signal),
+      execute: async (input: ReadPdfInput) => {
+        assertOwnedAttachment(input.attachmentId, owns);
+        return readPdfAttachment(dotId, input, signal);
+      },
     }),
   ];
 }

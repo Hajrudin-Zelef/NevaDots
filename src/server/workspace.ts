@@ -189,6 +189,12 @@ export class WorkspaceStore {
     }
     return record;
   }
+  /** Compte Admin ? Sans comptes branchés (mono-propriétaire, tests) ou
+   *  store non porté : oui (comportement historique). Compte inconnu : non. */
+  isAdmin(): boolean {
+    if (this.userId === null || !this.options.getUserRecord) return true;
+    return this.options.getUserRecord(this.userId)?.role === 'admin';
+  }
   /** Écriture sans utilisateur = erreur (jamais de ligne orpheline neuve). */
   private requireUser(): string {
     if (this.userId === null)

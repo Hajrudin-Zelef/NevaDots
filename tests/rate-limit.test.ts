@@ -63,6 +63,43 @@ it('ignores a forged X-Forwarded-For without TRUST_PROXY', async () => {
   expect((await hit('3.3.3.3')).status).toBe(429);
 });
 
+it('TRUST_PROXY: a client-forged left XFF entry cannot rotate buckets', async () => {
+  process.env.RATE_LIMIT_PER_MIN = '2';
+  process.env.TRUST_PROXY = 'true';
+  const { app, cookie } = await fixture();
+  // Le proxy de confiance ajoute l'IP réelle (203.0.113.7) en fin de liste ;
+  // l'attaquant ne contrôle que la partie gauche.
+  const hit = (forged: string) =>
+    app.request('/api/state', {
+      headers: {
+        'x-forwarded-for': `${forged}, 203.0.113.7`,
+        Cookie: cookie,
+      },
+    });
+  expect((await hit('1.1.1.1')).status).toBe(200);
+  expect((await hit('2.2.2.2')).status).toBe(200);
+  expect((await hit('3.3.3.3')).status).toBe(429);
+});
+
+it('TRUST_PROXY: login brute force with rotating forged XFF is throttled', async () => {
+  process.env.TRUST_PROXY = 'true';
+  const { app } = await fixture();
+  const attempt = (forged: string) =>
+    app.request('/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': `${forged}, 203.0.113.9`,
+      },
+      body: JSON.stringify({ username: 'nobody', password: 'wrong-pass' }),
+    });
+  const statuses: number[] = [];
+  for (let i = 0; i < 7; i++)
+    statuses.push((await attempt(`10.0.0.${i}`)).status);
+  expect(statuses.slice(0, 5).every((s) => s === 401)).toBe(true);
+  expect(statuses.slice(5)).toEqual([429, 429]);
+});
+
 it('RATE_LIMIT_PER_MIN=0 disables the limiter', async () => {
   process.env.RATE_LIMIT_PER_MIN = '0';
   const { app, cookie } = await fixture();

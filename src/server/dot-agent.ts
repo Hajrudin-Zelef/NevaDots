@@ -642,7 +642,12 @@ export class DotAgent extends AbstractAgent {
           (tool) => tool.name === connectionActionTool.name,
         );
         const connected = connectionTools(
-          new ConnectionService(this.workspace.connections),
+          new ConnectionService(
+            this.workspace.connections,
+            undefined,
+            undefined,
+            () => this.workspace.isAdmin(),
+          ),
           dot.id,
           input.threadId,
           check,
@@ -1195,6 +1200,11 @@ export class DotAgent extends AbstractAgent {
           const userId = this.store.userId;
           if (userId) this.store.claimAttachment(attachmentId, userId);
         };
+        // Outils PDF : seules les pièces jointes du compte du Dot (store
+        // porté). Store non porté (mono-utilisateur historique) : tout.
+        const ownsAttachment = (attachmentId: string) =>
+          !this.store.userId ||
+          this.store.attachmentOwner(attachmentId) !== undefined;
         // Fail-closed : flag du Dot ET politique admin (kill switch +
         // allowlist). Réévalué à chaque appel d'outil et par le watcher.
         const skillsAllowed = () =>
@@ -1227,8 +1237,12 @@ export class DotAgent extends AbstractAgent {
         const groupServerTools: Partial<Record<ToolGroup, ToolDefinition[]>> = {
           research: tools,
           pdf: [
-            ...pdfTools(dot.id, controller.signal),
-            ...pdfWriteTools(controller.signal, claimAttachment),
+            ...pdfTools(dot.id, controller.signal, ownsAttachment),
+            ...pdfWriteTools(
+              controller.signal,
+              claimAttachment,
+              ownsAttachment,
+            ),
           ],
           computer: computer.configured
             ? computerTools(

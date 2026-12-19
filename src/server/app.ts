@@ -190,10 +190,21 @@ export function createStaticGate(auth: AuthStore | undefined) {
  * et faire tourner les buckets. Sans proxy, l'adresse du socket est utilisée
  * (en loopback unique, tout le monde partage le même bucket — arrêt de la
  * rotation XFF, pas de découpage par utilisateur).
+ * Derrière le proxy, on prend l'entrée la plus à DROITE : c'est celle que le
+ * proxy de confiance a ajoutée (nginx $proxy_add_x_forwarded_for ajoute en
+ * fin). L'entrée de gauche vient du client : la lire permettait de contourner
+ * l'anti-brute-force de /api/auth/login en changeant l'en-tête à chaque essai.
  */
 function rateLimitKey(c: Context): string {
   if (process.env.TRUST_PROXY === 'true')
-    return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    return (
+      c.req
+        .header('x-forwarded-for')
+        ?.split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .at(-1) || 'unknown'
+    );
   const incoming = (
     c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined
   )?.incoming;
@@ -366,10 +377,9 @@ export function createApp({
       c.set('userId', session.userId);
       // C3 : le rôle (Admin / Utilisateur) — fail-closed : un utilisateur
       // introuvable dans la table comptes n'est jamais Admin.
-      c.set(
-        'role',
-        auth?.getUserById(session.userId)?.role === 'admin' ? 'admin' : 'user',
-      );
+      const role =
+        auth?.getUserById(session.userId)?.role === 'admin' ? 'admin' : 'user';
+      c.set('role', role);
       c.set('store', store.forUser(session.userId));
       if (platform) {
         c.set('workspace', platform.workspace.forUser(session.userId));
@@ -377,6 +387,9 @@ export function createApp({
           'connections',
           new ConnectionService(
             platform.workspace.connections.forUser(session.userId),
+            undefined,
+            undefined,
+            () => role === 'admin',
           ),
         );
         c.set('pages', platform.pages.forUser(session.userId));
@@ -712,6 +725,14 @@ export function createApp({
     if (!parsed.success) return c.json({ error: 'Invalid account.' }, 400);
     const target = auth.getUserById(c.req.param('id'));
     if (!target) return c.json({ error: 'Account not found.' }, 404);
+    // Même garde-fou que DELETE : rétrograder le dernier Admin laisserait
+    // l'instance sans administrateur (gestion des comptes inaccessible).
+    if (
+      target.role === 'admin' &&
+      parsed.data.role === 'user' &&
+      auth.countAdmins() <= 1
+    )
+      return c.json({ error: 'Cannot demote the last admin account.' }, 400);
     try {
       const user = auth.updateUser(target.id, parsed.data);
       if (user)

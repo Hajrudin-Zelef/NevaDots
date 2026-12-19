@@ -226,6 +226,29 @@ describe('pdf_write-tools', () => {
     ).rejects.toThrow('douce');
   });
 
+  it("pdf_edit / pdf_ocr refusent le PDF d'un autre compte", async () => {
+    const id = makePdfAttachment();
+    const tools = pdfWriteTools(
+      undefined,
+      undefined,
+      () => false,
+    ) as unknown as {
+      name: string;
+      execute: (input: Record<string, unknown>) => Promise<unknown>;
+    }[];
+    const edit = tools.find((t) => t.name === 'pdf_edit')!;
+    const ocr = tools.find((t) => t.name === 'pdf_ocr')!;
+    await expect(
+      edit.execute({
+        attachmentId: id,
+        operations: [{ op: 'rotate', pages: '1' }],
+      }),
+    ).rejects.toThrow('introuvable');
+    await expect(ocr.execute({ attachmentId: id })).rejects.toThrow(
+      'introuvable',
+    );
+  });
+
   it('outils absents quand les binaires manquent', () => {
     process.env.PDFCRAFT_CLI_PATH = join(sandbox, 'inexistant');
     expect(pdfWriteTools().map((t) => t.name)).toEqual(['pdf_ocr']);

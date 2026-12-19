@@ -749,6 +749,30 @@ describe('Routes Admin + filtrage providers (Phase E)', () => {
       close();
     }
   });
+  it('PATCH : rétrograder le dernier Admin → 400 (un second Admin → 200)', async () => {
+    const { app, auth, close } = fixture();
+    try {
+      const boss = await auth.createUser('boss', 'a-strong-password', 'admin');
+      const headers = await loginAs(app, 'boss', 'a-strong-password');
+      const demote = () =>
+        app.request(`/api/auth/users/${boss.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            role: 'user',
+            allowedProviders: ['openai'],
+            allowedModels: ['gpt-5'],
+          }),
+        });
+      expect((await demote()).status).toBe(400);
+      expect(auth.getUserById(boss.id)?.role).toBe('admin');
+      await auth.createUser('boss2', 'a-strong-password', 'admin');
+      expect((await demote()).status).toBe(200);
+      expect(auth.getUserById(boss.id)?.role).toBe('user');
+    } finally {
+      close();
+    }
+  });
   it('DELETE : mot de passe maître faux → 401 ; soi-même → 400 ; dernier Admin → 400', async () => {
     const saved = process.env.ADMIN_MASTER_PASSWORD;
     process.env.ADMIN_MASTER_PASSWORD = MASTER;

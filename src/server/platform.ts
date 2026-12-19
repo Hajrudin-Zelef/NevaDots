@@ -235,6 +235,29 @@ export class Platform {
       );
     }
     const response = await this.handler.fetch(request);
+    // /info liste les agents du runtime, c.-à-d. les Dots de TOUS les
+    // comptes : on ne renvoie que ceux du compte appelant.
+    if (
+      request.method === 'GET' &&
+      pathname === '/api/copilotkit/info' &&
+      response.ok &&
+      (response.headers.get('content-type') ?? '').includes('application/json')
+    ) {
+      const info = (await response.json()) as Record<string, unknown>;
+      const workspace = this.workspace.forUser(userId);
+      if (info.agents && typeof info.agents === 'object')
+        info.agents = Object.fromEntries(
+          Object.entries(info.agents as Record<string, unknown>).filter(
+            ([id]) => !!workspace.dot(id),
+          ),
+        );
+      const headers = new Headers(response.headers);
+      headers.delete('content-length');
+      return new Response(JSON.stringify(info), {
+        status: response.status,
+        headers,
+      });
+    }
     // The runtime answers with a Server-Sent Events stream. Reverse proxies
     // (nginx) buffer proxied responses by default, which makes tokens arrive in
     // bursts; `X-Accel-Buffering: no` turns that off for this response, and

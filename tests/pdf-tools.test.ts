@@ -95,6 +95,18 @@ describe('pdf-tools', () => {
     expect(pdfTools('dot-x')).toHaveLength(1);
   });
 
+  it("refuse le PDF d'un autre compte (contrôle de propriété)", async () => {
+    const id = makeAttachment('pdf');
+    const exec = (owns: (id: string) => boolean) =>
+      (
+        pdfTools('dot-own', undefined, owns)[0] as unknown as {
+          execute: (input: { attachmentId: string }) => Promise<unknown>;
+        }
+      ).execute({ attachmentId: id });
+    await expect(exec(() => false)).rejects.toThrow('introuvable');
+    await expect(exec((candidate) => candidate === id)).resolves.toBeTruthy();
+  });
+
   it('mode texte : concatène les pages demandées', async () => {
     const id = makeAttachment('pdf');
     const res = await readPdfAttachment('dot-t1', {
