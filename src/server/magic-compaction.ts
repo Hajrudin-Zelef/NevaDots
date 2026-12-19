@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { archiveResult } from './tool-archive.js';
-import { usageFromCompletion } from './reasoning.js';
+import { completionOutput, usageFromCompletion } from './reasoning.js';
 import {
   compactionBudgets,
   estimateTokens,
@@ -142,12 +142,13 @@ async function summarizeTurns(
   );
   if (!response.ok)
     throw new Error(`Summary provider returned HTTP ${response.status}.`);
-  const data = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
+  const data = (await response.json()) as unknown;
   const usage = usageFromCompletion(data);
   if (usage) deps.onUsage?.(usage);
-  const raw = data.choices?.[0]?.message?.content?.trim() ?? '';
+  const output = completionOutput(data);
+  if (output.truncated) throw new Error('Summary was truncated.');
+  if (!output.text) throw new Error('Summary was empty.');
+  const raw = output.text;
   // Découpe par marqueur [Tour N] ; repli : un résumé par tour dans l'ordre.
   const blocks = raw
     .split(/(?=\[Tour \d+\])/g)

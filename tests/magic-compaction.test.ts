@@ -95,6 +95,51 @@ describe('magic-compaction (phase 9)', () => {
     expect(outcome.archivedIds.length).toBeGreaterThan(0);
   });
 
+  it('ne stocke pas un résumé tronqué (finish_reason=length)', async () => {
+    const onUsage = vi.fn();
+    const fetchImpl = vi.fn().mockResolvedValue(
+      Response.json({
+        choices: [
+          {
+            finish_reason: 'length',
+            message: { content: '[Tour 1] Résumé tronqué en plein mil' },
+          },
+        ],
+        usage: { prompt_tokens: 100, completion_tokens: 2000 },
+      }),
+    );
+    const messages = bigMessages();
+    const outcome = await magicCompactMessages(messages, {
+      ...deps(fetchImpl),
+      threadId: 'thread-magic-trunc',
+      onUsage,
+    });
+    expect(outcome.compacted).toBe(false);
+    expect(outcome.reason).toBe('summary failed');
+    expect(outcome.messages).toBe(messages);
+    expect(onUsage).toHaveBeenCalledWith({
+      promptTokens: 100,
+      completionTokens: 2000,
+      cachedTokens: null,
+    });
+  });
+
+  it('échoue sur une réponse vide au lieu de cacher des résumés indisponibles', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: '' } }],
+      }),
+    );
+    const messages = bigMessages();
+    const outcome = await magicCompactMessages(messages, {
+      ...deps(fetchImpl),
+      threadId: 'thread-magic-empty',
+    });
+    expect(outcome.compacted).toBe(false);
+    expect(outcome.reason).toBe('summary failed');
+    expect(outcome.messages).toBe(messages);
+  });
+
   it('applique la même réserve que la compaction native', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       Response.json({

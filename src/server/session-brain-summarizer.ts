@@ -1,4 +1,4 @@
-import { usageFromCompletion } from './reasoning.js';
+import { completionOutput, usageFromCompletion } from './reasoning.js';
 import type { SessionBrainScope, SessionBrainStore } from './session-brain.js';
 
 export interface SessionSummaryUsage {
@@ -221,15 +221,15 @@ export class SessionBrainSummarizer {
       },
     );
     if (!response.ok) return false;
-    const data = (await response.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
+    const data = (await response.json()) as unknown;
     // Lot tokens : l'appel est payé même quand il ne rapporte aucune note.
     const usage = usageFromCompletion(data);
     if (usage) request.onUsage?.(usage);
-    const content = data.choices?.[0]?.message?.content;
-    if (typeof content !== 'string') return false;
-    const notes = content.trim();
+    const output = completionOutput(data);
+    // Une sortie coupée par le plafond de tokens ne doit jamais être
+    // recopiée en vrac dans les notes (puces tronquées, fait incomplet).
+    if (output.truncated) return false;
+    const notes = output.text;
     if (!notes || /^none$/i.test(notes)) return false;
     const additions = notes
       .split('\n')

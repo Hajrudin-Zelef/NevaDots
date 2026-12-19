@@ -96,6 +96,33 @@ export function usageFromCompletion(data: unknown): CompletionUsage | null {
   };
 }
 
+export interface CompletionOutput {
+  /** Texte du message assistant (déjà trimé), ou null s'il est absent. */
+  text: string | null;
+  /** Le provider a coupé la génération avant la fin (`finish_reason=length`). */
+  truncated: boolean;
+}
+
+/** Lit le contenu d'une réponse chat-completions non streamée. */
+export function completionOutput(data: unknown): CompletionOutput {
+  const choices =
+    data && typeof data === 'object'
+      ? (data as { choices?: unknown }).choices
+      : undefined;
+  const first =
+    Array.isArray(choices) && choices.length > 0 ? choices[0] : undefined;
+  if (!first || typeof first !== 'object')
+    return { text: null, truncated: false };
+  const choice = first as { finish_reason?: unknown; message?: unknown };
+  const message =
+    choice.message && typeof choice.message === 'object'
+      ? (choice.message as { content?: unknown })
+      : undefined;
+  const text =
+    typeof message?.content === 'string' ? message.content.trim() : null;
+  return { text, truncated: choice.finish_reason === 'length' };
+}
+
 /** Tokens cache-hit selon le format du provider (premier trouvé). */
 function extractCachedTokens(usage: SseUsage): number | null {
   const deepseek = toNumber(usage.prompt_cache_hit_tokens);

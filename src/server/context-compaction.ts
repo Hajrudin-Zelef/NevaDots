@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { archiveResult } from './tool-archive.js';
-import { usageFromCompletion, type CompletionUsage } from './reasoning.js';
+import {
+  completionOutput,
+  usageFromCompletion,
+  type CompletionUsage,
+} from './reasoning.js';
 
 /**
  * Automatic context compaction. When the incoming transcript would exceed the
@@ -395,10 +399,11 @@ async function summarize(text: string, deps: CompactionDeps): Promise<string> {
   );
   if (!response.ok)
     throw new Error(`Summary provider returned HTTP ${response.status}.`);
-  const data = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
+  const data = (await response.json()) as unknown;
   const usage = usageFromCompletion(data);
   if (usage) deps.onUsage?.(usage);
-  return data.choices?.[0]?.message?.content?.trim() ?? '';
+  const output = completionOutput(data);
+  if (output.truncated) throw new Error('Summary was truncated.');
+  if (!output.text) throw new Error('Summary was empty.');
+  return output.text;
 }

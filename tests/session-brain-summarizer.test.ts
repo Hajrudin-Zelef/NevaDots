@@ -96,6 +96,34 @@ describe('SessionBrainSummarizer', () => {
     );
   });
 
+  it('ignore une réponse tronquée (finish_reason=length) sans écrire de notes partielles', async () => {
+    const store = fixture();
+    const onUsage = vi.fn();
+    const summarizer = new SessionBrainSummarizer();
+    const fetchImpl = vi.fn().mockResolvedValue(
+      Response.json({
+        choices: [
+          {
+            finish_reason: 'length',
+            message: { content: '- Note coupée en plein mil' },
+          },
+        ],
+        usage: { prompt_tokens: 100, completion_tokens: 300 },
+      }),
+    );
+    await expect(
+      summarizer.summarizeNow(
+        request(store, { fetchImpl: fetchImpl as never, onUsage }),
+      ),
+    ).resolves.toBe(false);
+    expect(await store.read(scope)).toBe('');
+    expect(onUsage).toHaveBeenCalledWith({
+      promptTokens: 100,
+      completionTokens: 300,
+      cachedTokens: null,
+    });
+  });
+
   it('ajoute les nouvelles puces sans écraser les anciennes', async () => {
     const store = fixture();
     const existing = '# Notes\n\n- Ancienne note importante\n';

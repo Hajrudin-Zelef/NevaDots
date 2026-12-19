@@ -94,6 +94,38 @@ describe('context compaction', () => {
     expect(outcome.messages).toBe(messages);
   });
 
+  it('ne garde pas un résumé tronqué (finish_reason=length)', async () => {
+    const onUsage = vi.fn();
+    const fetchImpl = vi.fn().mockResolvedValue(
+      Response.json({
+        choices: [
+          {
+            finish_reason: 'length',
+            message: {
+              content:
+                'Decision: the earlier discussion covered six large detail exchanges.',
+            },
+          },
+        ],
+        usage: { prompt_tokens: 100, completion_tokens: 1200 },
+      }),
+    );
+    const messages = sample();
+    const outcome = await compactMessages(messages, {
+      ...deps(fetchImpl as never),
+      threadId: 'thread-trunc',
+      onUsage,
+    });
+    expect(outcome.compacted).toBe(false);
+    expect(outcome.reason).toBe('summary failed');
+    expect(outcome.messages).toBe(messages);
+    expect(onUsage).toHaveBeenCalledWith({
+      promptTokens: 100,
+      completionTokens: 1200,
+      cachedTokens: null,
+    });
+  });
+
   it('calcule les budgets une seule fois à partir de la fenêtre brute', () => {
     expect(compactionBudgets(10_000, 4_000)).toEqual({
       usable: 6_000,
