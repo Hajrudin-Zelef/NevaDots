@@ -8,11 +8,13 @@ Références principales : `src/server/app.ts`, `src/server/secrets.ts`, `src/se
 
 ### Ce qui est codé
 
-- **Une seule authentification : le cookie de session.** L'auth par `Authorization: Bearer <OWNER_TOKEN>` a été retirée du middleware (`app.ts:344-348`). `OWNER_TOKEN` ne sert plus qu'au déchiffrement legacy de secrets (voir §4).
+- **Une seule authentification : le cookie de session.** L'auth par `Authorization: Bearer <OWNER_TOKEN>` a été retirée du middleware (`app.ts:355-359`). `OWNER_TOKEN` ne sert plus qu'au déchiffrement legacy de secrets (voir §4).
 - Cookie `nevadots-session` : `HttpOnly`, `SameSite=Lax`, `Secure` si HTTPS, id aléatoire haché SHA-256 côté base (`app.ts:48-60`, `auth-store.ts:129-131`).
 - Mot de passe : argon2id (64 MiB, t=3, p=1), 12 caractères minimum, et vérification d'un hash factice quand le compte n'existe pas, pour ne pas révéler son existence par le temps de réponse (`auth-store.ts:20-26`, `111-125`).
-- **Fail-closed au boot** : sans `ADMIN_MASTER_PASSWORD`, le process refuse de démarrer (`index.ts:32`). C'est le contrôle qui garantit qu'un serveur sans configuration d'administration ne tourne pas.
-- Rate-limit anti-brute-force dédié : 5/minute/IP sur login, reset, bootstrap et suppression de compte, **toujours actif** même si le rate-limit général est à 0 (`app.ts:238-261`).
+- **Fail-closed au boot** : sans `ADMIN_MASTER_PASSWORD`, le process refuse de démarrer (`index.ts:33`). C'est le contrôle qui garantit qu'un serveur sans configuration d'administration ne tourne pas.
+- Rate-limit anti-brute-force dédié : 5/minute/IP sur login, reset, bootstrap et suppression de compte, **toujours actif** même si le rate-limit général est à 0 (`app.ts:249-272`). Derrière un proxy, l'IP retenue est l'entrée la plus à droite de `X-Forwarded-For` (voir §2).
+- **Dernier Admin protégé** : ni suppression ni rétrogradation en Utilisateur du dernier compte Admin (`Cannot demote the last admin account.`, `app.ts:729-735`).
+- **Compte désactivé** : `users.disabled = 1` refuse la connexion (`app.ts:458`), mais aucune route ni écran ne pose ce champ, et il ne révoque pas les sessions ouvertes. Pour couper un accès tout de suite : supprimer le compte ou changer son mot de passe. Acceptable en mono-propriétaire, à compléter avant d'ouvrir l'instance à d'autres comptes.
 - Journal `auth_audit` : connexions réussies/échouées, bootstrap, créations/suppressions, resets (`auth-store.ts:537-548`).
 
 ### Ce que l'opérateur doit faire
@@ -23,30 +25,30 @@ Références principales : `src/server/app.ts`, `src/server/secrets.ts`, `src/se
 
 ## 2. Gardes de requête (host, origine, CSRF, type, taille)
 
-Tout passe par un middleware unique sur `/api/*` (`app.ts:277-407`) :
+Tout passe par un middleware unique sur `/api/*` (`app.ts:288-420`) :
 
-1. **Host autorisé** : `localhost`, `127.0.0.1`, `[::1]` et les hôtes de `APP_ORIGIN`. Sinon 403 « Unrecognized host » (`app.ts:304-311`).
-2. **Origine** : si l'en-tête `Origin` est présent et différent de `null`, il doit figurer dans `APP_ORIGIN` (ou l'origine de la requête). Sinon 403 (`app.ts:312-332`). `Origin: null` est toléré mais reste bloqué par la garde suivante.
-3. **Fetch Metadata** : `Sec-Fetch-Site: cross-site` → 403, sauf le `GET /api/external-accounts/callback` (navigation OAuth légitime, sans session) (`app.ts:333-343`).
-4. **Session** : toutes les routes `/api/*` sauf `/api/auth/{login,logout,reset,bootstrap}` et le callback exigent une session valide → 401 (`app.ts:349-363`). Une exception : `GET /api/skills/bundle` sort du middleware **avant** les gardes host/origin/session, parce que le conteneur du Dot l'appelle sans cookie — l'authentification est alors le ticket à usage unique vérifié par la route elle-même (`app.ts:280-286`, `skill-routes.ts:16-21`).
-5. **Content-Type** : hors `GET/HEAD`, seuls `application/json`, `multipart/form-data` et les formulaires `/api/auth/*` sont acceptés → 415 (`app.ts:392-405`).
-6. **Taille** : corps JSON ≤ 1 Mo, upload ≤ 60 Mo (`bodyLimit`, `app.ts:264-276`) → 413.
+1. **Host autorisé** : `localhost`, `127.0.0.1`, `[::1]` et les hôtes de `APP_ORIGIN`. Sinon 403 « Unrecognized host » (`app.ts:315-322`).
+2. **Origine** : si l'en-tête `Origin` est présent et différent de `null`, il doit figurer dans `APP_ORIGIN` (ou l'origine de la requête). Sinon 403 (`app.ts:323-343`). `Origin: null` est toléré mais reste bloqué par la garde suivante.
+3. **Fetch Metadata** : `Sec-Fetch-Site: cross-site` → 403, sauf le `GET /api/external-accounts/callback` (navigation OAuth légitime, sans session) (`app.ts:344-354`).
+4. **Session** : toutes les routes `/api/*` sauf `/api/auth/{login,logout,reset,bootstrap}` et le callback exigent une session valide → 401 (`app.ts:360-374`). Une exception : `GET /api/skills/bundle` sort du middleware **avant** les gardes host/origin/session, parce que le conteneur du Dot l'appelle sans cookie — l'authentification est alors le ticket à usage unique vérifié par la route elle-même (`app.ts:291-297`, `skill-routes.ts:16-21`).
+5. **Content-Type** : hors `GET/HEAD`, seuls `application/json`, `multipart/form-data` et les formulaires `/api/auth/*` sont acceptés → 415 (`app.ts:405-418`).
+6. **Taille** : corps JSON ≤ 1 Mo, upload ≤ 60 Mo (`bodyLimit`, `app.ts:275-287`) → 413.
 
-Autres en-têtes globaux : `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, CSP stricte `default-src 'self'`, `frame-ancestors 'none'` (`index.ts:199-207`). Les pages `/login`, `/reset`, `/bootstrap` ont leur propre CSP encore plus fermée (`app.ts:79-88`).
+Autres en-têtes globaux : `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, CSP stricte `default-src 'self'`, `frame-ancestors 'none'` (`index.ts:215-223`). Les pages `/login`, `/reset`, `/bootstrap` ont leur propre CSP encore plus fermée (`app.ts:79-88`).
 
-Les avatars (`/dots/*`) sont protégés : refus des embeds cross-site, `Cross-Origin-Resource-Policy: same-origin`, `Referer` vérifié, session exigée (`index.ts:209-224`).
+Les avatars (`/dots/*`) sont protégés : refus des embeds cross-site, `Cross-Origin-Resource-Policy: same-origin`, `Referer` vérifié, session exigée (`index.ts:225-240`).
 
 ### Côté opérateur
 
 - **Définir `APP_ORIGIN`** avec l'origine publique exacte (schéma + hôte + port, sans slash). C'est ce qui autorise votre domaine et rejette les autres.
-- **`TRUST_PROXY=true` uniquement derrière un reverse-proxy de confiance.** Sans proxy, l'adresse du socket est utilisée ; avec le flag, le premier `X-Forwarded-For` est lu. Mal configuré, n'importe qui peut forger XFF et faire tourner les buckets de rate-limit (`rateLimitKey`, `app.ts:187-201`).
+- **`TRUST_PROXY=true` uniquement derrière un reverse-proxy de confiance.** Sans proxy, l'adresse du socket est utilisée ; avec le flag, c'est l'entrée la plus à **droite** de `X-Forwarded-For` qui est lue, celle que le proxy ajoute (`$proxy_add_x_forwarded_for` chez nginx, comportement par défaut de Caddy et Traefik). Jusqu'au 2026-12-19, l'entrée de gauche était lue : un client pouvait la changer à chaque essai et contourner l'anti-brute-force de `/api/auth/login`. Le proxy doit **ajouter** son entrée en fin d'en-tête et être le seul à joindre l'app ; sinon un client forge XFF et fait tourner les buckets (`rateLimitKey`, `app.ts:187-212`).
 - **TLS obligatoire** en exposition publique : sans HTTPS, le cookie n'a pas `Secure` et le mot de passe circule en clair.
 
 ## 3. Validation des entrées
 
-- Les corps sont validés par **zod en mode `.strict()`** : un champ inconnu fait échouer la requête. Exemples : `PUT /api/external-accounts/:id`, `POST /api/external-accounts/complete`, `POST /api/auth/login`, `POST /api/auth/users` (`app.ts:422-432`, `644-657` ; `external-accounts.ts:1113-1119`).
+- Les corps sont validés par **zod en mode `.strict()`** : un champ inconnu fait échouer la requête. Exemples : `PUT /api/external-accounts/:id`, `POST /api/external-accounts/complete`, `POST /api/auth/login`, `POST /api/auth/users` (`app.ts:435-445`, `644-657` ; `external-accounts.ts:1113-1119`).
 - Les erreurs de validation renvoient un message fixe, jamais le détail zod : `errorResponse` mappe `ZodError` → 400 générique et ne renvoie `error.message` que pour des erreurs explicitement classées sûres (`src/server/error-response.ts`).
-- Les identifiants de chemin (`:id`) sont validés quand ils servent à construire un chemin de fichier (UUID strict pour les pièces jointes, `pdf-tools.ts:73`).
+- Les identifiants de chemin (`:id`) sont validés quand ils servent à construire un chemin de fichier (UUID strict pour les pièces jointes, `pdf-tools.ts:91`).
 
 **Action opérateur** : rien à faire, mais ne jamais ajouter une route sans schéma zod strict ni sans passer par `errorResponse` — c'est la convention du dépôt.
 
@@ -84,23 +86,23 @@ Ce qui est chiffré : clés de providers (saisies dans Réglages ou via `.env` p
 
 Résidus assumés : la vérification DNS et le fetch sont deux moments distincts (TOCTOU). Pour MCP, le SDK re-résout à chaque appel ; pour le navigateur, le fetch se fait dans le conteneur et n'est pas épinglable. Ce n'est pas une garantie absolue, c'est une réduction de surface.
 
-**Action opérateur** : ne pas exposer de services sensibles sur le loopback de la machine qui héberge NevaDots. Le loopback est explicitement autorisé pour MCP : un Dot compromis peut atteindre ce qui écoute en local.
+**Action opérateur** : ne pas exposer de services sensibles sur le loopback de la machine qui héberge NevaDots. Le loopback reste autorisé pour MCP **pour les comptes Admin** : un Dot d'Admin compromis peut atteindre ce qui écoute en local. Depuis le 2026-12-19, un compte Utilisateur ne peut plus viser `127.0.0.1` (superviseur, navigateur, RAG…), ni directement ni par une redirection (`validateMcpUrl` + `guardedMcpFetch`, `net-security.ts`).
 
 ## 6. Bornes d'exécution (sandbox, fichiers, PDF)
 
 | Borne                      | Valeur                                                                            | Source                                               |
 | -------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Commande shell (`exec`)    | 600 s                                                                             | `computer-service.ts:101`                            |
-| Action navigateur/fichiers | 45 s                                                                              | `computer-service.ts:96`                             |
-| Clone git                  | `--depth 1 --single-branch`, 500 Mo, kill du groupe au dépassement                | `computer-service.ts:114`, `computer-service.ts:975` |
-| `.git/config`              | neutralisé après clone, échec = clone supprimé + erreur                           | `computer-service.ts:990-1020`                       |
+| Commande shell (`exec`)    | 600 s                                                                             | `computer-service.ts:112`                            |
+| Action navigateur/fichiers | 45 s                                                                              | `computer-service.ts:107`                            |
+| Clone git                  | `--depth 1 --single-branch`, 500 Mo, kill du groupe au dépassement                | `computer-service.ts:125`, `computer-service.ts:986` |
+| `.git/config`              | neutralisé après clone, échec = clone supprimé + erreur                           | `computer-service.ts:1001-1031`                      |
 | Upload                     | 20 fichiers max, 50 Mo/fichier, 60 Mo agrégat                                     | `attachment-routes.ts:12-14`                         |
 | Type réel du fichier       | magic bytes (PDF, PNG, JPEG, GIF, WebP, BMP, TIFF, ICO) ; mismatch → type `other` | `magic-bytes.ts`                                     |
 | Rendu PDF                  | PNG ≤ 8 Mo/page, page signalée au-delà                                            | `pdf-tools.ts:24`                                    |
-| Spec de pages PDF          | ≤ 64 caractères, cap vérifié **avant** expansion                                  | `pdf-tools.ts:54`                                    |
+| Spec de pages PDF          | ≤ 64 caractères, cap vérifié **avant** expansion                                  | `pdf-tools.ts:72`                                    |
 | Capture d'écran            | file bornée à 8 par Dot                                                           | `computer-screenshots.ts:8`                          |
-| CPU / RAM ordinateur       | 2 cœurs, 2 GiB par défaut (`COMPUTER_CPUS`, `COMPUTER_MEMORY_BYTES`)              | `compose.computers.yml:43-44`                        |
-| Sortie live terminal       | 200 000 octets, tail 9 000                                                        | `computer-service.ts:121-122`                        |
+| CPU / RAM ordinateur       | 2 cœurs, 2 GiB par défaut (`COMPUTER_CPUS`, `COMPUTER_MEMORY_BYTES`)              | `compose.computers.yml:48-49`                        |
+| Sortie live terminal       | 200 000 octets, tail 9 000                                                        | `computer-service.ts:132-133`                        |
 
 Attention : `docs/Nevadots/COMPUTERS.md` annonce « RAM 4 GiB ». Le défaut du template est **2 GiB** ; 4 GiB est une surcharge d'exploitation. Vérifiez votre `COMPUTER_MEMORY_BYTES`.
 
@@ -108,18 +110,40 @@ Attention : `docs/Nevadots/COMPUTERS.md` annonce « RAM 4 GiB ». Le défaut du 
 
 **Action opérateur — réseau des ordinateurs** : en déploiement hôte, les conteneurs des Dots sont sur `docker0` et peuvent, sans filtrage, joindre le LAN, l'hôte et les autres conteneurs. Appliquer le pare-feu `deployment/computers/firewall.sh` (unité `opendots-computers-firewall.service`) : les Dots n'atteignent plus que l'Internet public (blocage des NEW vers les plages non-publiques, DROP `INPUT` depuis le sous-réseau, DNS autorisé, réponses établies préservées). Prérequis : `docker0` ne contient que des `opendots-computer-*` ; procédure et tests dans `docs/Nevadots/COMPUTERS.md`.
 
+Points à connaître sur ce pare-feu :
+
+- **`COMPUTER_NETWORK` reste vide** dans `compose.computers.yml` quand l'app tourne sur l'hôte : un réseau dédié empêche le superviseur de publier les ports des ordinateurs sur `127.0.0.1`, et l'app perd écran, terminal et navigateur des Dots. C'est pourquoi le filtrage se fait sur `docker0`.
+- **Autres conteneurs** : un conteneur lancé hors Compose avec `docker run` atterrit sur `docker0` par défaut, et le script refuse alors de s'appliquer. Déplacez-le sur un réseau Docker à lui (`docker network create <réseau>` puis `docker network connect <réseau> <conteneur>` et `docker network disconnect bridge <conteneur>`), ou acceptez qu'il soit filtré aussi (`COMPUTER_ALLOW_SHARED_BRIDGE=1`).
+- **DNS** : les résolveurs de `/etc/resolv.conf` (ou `COMPUTER_DNS_SERVERS`) sont autorisés en port 53 avant les blocages ; si votre résolveur est sur le LAN, c'est ce qui garde la navigation des Dots fonctionnelle.
+- **Redémarrage de Docker** : l'unité est liée à `docker.service` et réapplique les règles quand Docker redémarre. Vérifiez-le une fois chez vous après un `sudo systemctl restart docker` (`sudo iptables -S NEVADOTS-COMPUTERS-FWD` doit lister les règles).
+- **IPv4 seulement** : si votre bridge Docker a l'IPv6, le filtrage ne le couvre pas.
+
+### Écritures sur les services connectés
+
+Depuis le 2026-12-19, un Dot ne peut plus **écrire** sur un compte externe connecté (Slack, GitHub, Stripe, Notion, Linear, Dropbox, Google, Microsoft…) sans l'accord du propriétaire. `external_service_call` exécute directement les lectures ; toute écriture (envoi, création, modification, suppression, paiement) est enregistrée côté serveur et n'est exécutée que par la route d'approbation, avec les arguments stockés, jamais ceux du client. En cas de doute, l'appel est traité comme une écriture. C'est la défense contre une injection de prompt : un mail ou une page lus par le Dot ne peuvent plus déclencher seuls un envoi ou un paiement (`src/server/external-tools.ts`, `connection-routes.ts`). Détail : [13 — Outils de l'agent](13-outils-agent.md#comptes-externes-et-approbations).
+
+### Isolation entre comptes
+
+Corrigé le 2026-12-19 :
+
+- `GET /api/copilotkit/info` ne renvoie que les Dots du compte appelant (le runtime connaît ceux de tous les comptes) ;
+- les outils PDF (`read_pdf`, `pdf_edit`, `pdf_ocr`) refusent une pièce jointe d'un autre compte, avec la même réponse qu'une pièce introuvable (pas d'oracle d'existence) ;
+- le loopback MCP est réservé à l'Admin (§5).
+
+Le prompt système déclare aussi le bloc `[TURN CONTEXT]` (notes, page, corpus, skills suggérées) comme une **donnée** : aucune instruction trouvée dedans n'est suivie (`src/server/agent-prompt.ts`).
+
 ## 7. Rate limiting, santé, quarantaine
 
-- **Rate-limit API** : fenêtre fixe de 60 s par IP, `RATE_LIMIT_PER_MIN` (défaut 1000, `0` désactive). Purge des buckets expirés au-delà de 10 000 entrées (`app.ts:223-237`).
-- **`/health`** : non authentifié, 200 si la base répond, 503 sinon (`app.ts:1109-1116`). Utilisé par le `HEALTHCHECK` Docker.
-- **Quarantaine SQLite** : une valeur `settings` illisible n'est pas perdue — elle est copiée dans `settings_quarantine` (append-only, avec date et raison) puis les réglages repartent des défauts (`store.ts:300-358`). Le runner ignore au boot les lignes JSON corrompues sans les supprimer (`sqlite-runner.ts:107-153`).
-- **Shutdown propre** : `SIGTERM`/`SIGINT` → arrêt du runner, fermeture du serveur, fermeture des stores, délai de 8 s (`shutdown.ts`). `unhandledRejection` est journalisé sans tuer le process ; `uncaughtException` déclenche un arrêt propre (`index.ts:316-322`).
+- **Rate-limit API** : fenêtre fixe de 60 s par IP, `RATE_LIMIT_PER_MIN` (défaut 1000, `0` désactive). Purge des buckets expirés au-delà de 10 000 entrées (`app.ts:234-248`).
+- **`/health`** : non authentifié, 200 si la base répond, 503 sinon (`app.ts:1131-1138`). Utilisé par le `HEALTHCHECK` Docker.
+- **Quarantaine SQLite** : une valeur `settings` illisible n'est pas perdue — elle est copiée dans `settings_quarantine` (append-only, avec date et raison) puis les réglages repartent des défauts (`store.ts:302-360`). Le runner ignore au boot les lignes JSON corrompues sans les supprimer (`sqlite-runner.ts:113-193`).
+- **Shutdown propre** : `SIGTERM`/`SIGINT` → arrêt du runner, fermeture du serveur, fermeture des stores, délai de 8 s (`shutdown.ts`). `unhandledRejection` est journalisé sans tuer le process ; `uncaughtException` déclenche un arrêt propre (`index.ts:332-338`).
 
 **Action opérateur** : laisser `RATE_LIMIT_PER_MIN` à sa valeur par défaut derrière un proxy ; le baisser seulement si vous constatez un abus, car l'UI fait du polling.
 
 ## 8. Télémétrie
 
-Le fork n'utilise pas CopilotKit Intelligence : les conversations restent dans SQLite. Il reste le transport de télémétrie du SDK amont (`docs/Nevadots/TELEMETRY.md`) : étapes de configuration et création de runtime, avec un `installation_id` aléatoire. Aucun contenu de message, clé, URL, chemin, modèle ou email.
+Le fork n'utilise pas CopilotKit Intelligence : les conversations restent dans SQLite. Il reste le transport de télémétrie du SDK amont (`docs/Nevadots/TELEMETRY.md`) : étapes de configuration et création de runtime, avec un `installation_id` aléatoire. Aucun contenu de message, clé, URL, chemin, modèle ou email. Elle est **active par défaut** : tant qu'elle l'est, le journal de démarrage contient `[CopilotKit Runtime] telemetry enabled`.
 
 **Désactivation (recommandée)** :
 
@@ -130,6 +154,15 @@ DO_NOT_TRACK=1
 ```
 
 `npm test` force déjà `DO_NOT_TRACK=1`. La désactivation purge la file locale sans toucher aux données.
+
+Procédure : ajouter la ligne dans `.env` (fichier local, jamais versionné), redémarrer le service, puis vérifier :
+
+```sh
+node --env-file-if-exists=.env -e 'console.log(process.env.COPILOTKIT_TELEMETRY_DISABLED)'   # true
+journalctl -u <service> --since "5 min ago" | grep -c "telemetry enabled"                   # 0
+```
+
+En Docker, `compose.yml` transmet `COPILOTKIT_TELEMETRY_DISABLED` et `DO_NOT_TRACK` depuis `.env`.
 
 ## 9. « Les secrets ne partent jamais au client »
 
@@ -145,15 +178,15 @@ DO_NOT_TRACK=1
 
 1. **TLS terminé** par un reverse-proxy (Caddy, nginx, Traefik) et **redirection HTTP → HTTPS**. Sans TLS, le cookie n'est pas `Secure`.
 2. **`APP_ORIGIN=https://<votre-domaine>`** exact, sans slash final. Tester : une requête `Origin: https://evil.example` doit répondre 403.
-3. **`TRUST_PROXY=true`** seulement si le proxy est le seul à pouvoir joindre l'app (bind loopback, pare-feu).
+3. **`TRUST_PROXY=true`** seulement si le proxy est le seul à pouvoir joindre l'app (bind loopback, pare-feu), et s'il **ajoute** son entrée en fin de `X-Forwarded-For` (l'app lit l'entrée la plus à droite).
 4. **`HOST=127.0.0.1`** et publication du port par le proxy uniquement. Ne pas exposer 4310 directement.
 5. **`ADMIN_MASTER_PASSWORD`** fort, unique, stocké hors du dépôt. Vérifier que le serveur démarre (sinon il refuse).
 6. **`SECRETS_KEY`** générée, permissions `600`, sauvegardée hors serveur. Vérifier qu'un redémarrage ne casse pas les clés de providers.
 7. **`DATABASE_PATH` et `data/`** sur un disque aux permissions restreintes (`700` sur le dossier, `600` sur la base et le WAL). La base contient les conversations en clair.
 8. **Comptes** : un compte par personne, pas de partage. Admin réservé à l'administration. Limites mensuelles posées pour les comptes non-admin.
 9. **Rate-limit** : `RATE_LIMIT_PER_MIN` non nul ; vérifier le 429 sur une rafale de `/api/auth/login`.
-10. **Télémétrie** coupée (`COPILOTKIT_TELEMETRY_DISABLED=true`).
-11. **Ordinateurs** : `COMPUTER_SUPERVISOR_URL` en loopback, `COMPUTER_CPUS`/`COMPUTER_MEMORY_BYTES` bornés, `COMPUTER_RUNTIME=runsc` si possible. Ne pas monter le socket Docker ailleurs que sur le superviseur.
+10. **Télémétrie** coupée (`COPILOTKIT_TELEMETRY_DISABLED=true`) ; le journal de démarrage ne contient plus `telemetry enabled`.
+11. **Ordinateurs** : `COMPUTER_SUPERVISOR_URL` en loopback, `COMPUTER_CPUS`/`COMPUTER_MEMORY_BYTES` bornés, `COMPUTER_RUNTIME=runsc` si possible. Ne pas monter le socket Docker ailleurs que sur le superviseur. En déploiement hôte : `COMPUTER_NETWORK` vide et pare-feu `opendots-computers-firewall.service` actif ; vérifier depuis un conteneur Dot qu'une adresse du LAN est injoignable et qu'un site public répond, puis refaire le contrôle après un redémarrage de Docker.
 12. **Recherche web** : si `WEB_SEARCH_PROVIDER=parallel`, accepter que les requêtes et URLs choisies partent chez un tiers ; sinon `browser` (service isolé) ou `disabled`.
 13. **Sauvegardes** chiffrées et testées (voir [21](21-sauvegarde.md)) — une base non sauvegardée est la panne la plus probable.
 14. **`/health`** supervisé par votre outil de monitoring ; alerter sur 503.
@@ -169,6 +202,7 @@ DO_NOT_TRACK=1
 - Une seule auth : cookie de session `HttpOnly` + `SameSite=Lax` + `Secure` en HTTPS ; `Bearer`/`OWNER_TOKEN` n'authentifient plus rien.
 - Fail-closed partout : pas de `ADMIN_MASTER_PASSWORD` → pas de démarrage ; pas de `SECRETS_KEY` → pas de stockage de secret, jamais en clair.
 - Les gardes host/origin/`Sec-Fetch-Site`, le Content-Type et les limites de taille sont dans un middleware unique (`app.ts`) — c'est là qu'ajouter une route.
-- SSRF : liste de plages bloquées centralisée, DNS vérifié avant fetch, loopback autorisé **pour MCP uniquement** ; le résidu TOCTOU est documenté.
+- SSRF : liste de plages bloquées centralisée, DNS vérifié avant fetch, loopback autorisé **pour MCP et pour l'Admin uniquement**, redirections MCP revalidées ; le résidu TOCTOU est documenté.
+- Un Dot lit un compte connecté mais n'y écrit qu'après approbation ; `X-Forwarded-For` est lu à droite ; les ordinateurs des Dots ne joignent que l'Internet public (pare-feu `docker0`).
 - Ce qui est chiffré : secrets (clés, tokens). Ce qui ne l'est pas : conversations et pages — la protection passe par les permissions disque et le chiffrement des sauvegardes.
-- Avant d'exposer : TLS, `APP_ORIGIN` exact, `TRUST_PROXY` seulement derrière un proxy, `SECRETS_KEY` sauvegardée, télémétrie coupée, et vérification que `compose.yml` passe bien les deux variables critiques.
+- Avant d'exposer : TLS, `APP_ORIGIN` exact, `TRUST_PROXY` seulement derrière un proxy, `SECRETS_KEY` sauvegardée, télémétrie coupée ; `compose.yml` exige désormais `ADMIN_MASTER_PASSWORD` et transmet `SECRETS_KEY`.

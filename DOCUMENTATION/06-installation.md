@@ -56,8 +56,8 @@ chmod 600 .env
 
 | Variable | Pourquoi elle est obligatoire | Preuve |
 | --- | --- | --- |
-| `ADMIN_MASTER_PASSWORD` | Le serveur **refuse de démarrer** sans elle | `src/server/auth-store.ts:84-90`, appelé par `index.ts:32` |
-| `SECRETS_KEY` | Sans elle, **stocker** une clé de provider est refusé | `src/server/secrets.ts:125-133`, `index.ts:61-71` |
+| `ADMIN_MASTER_PASSWORD` | Le serveur **refuse de démarrer** sans elle | `src/server/auth-store.ts:84-90`, appelé par `index.ts:33` |
+| `SECRETS_KEY` | Sans elle, **stocker** une clé de provider est refusé | `src/server/secrets.ts:125-133`, `index.ts:62-72` |
 
 Sans `ADMIN_MASTER_PASSWORD`, le démarrage lève :
 
@@ -107,7 +107,15 @@ PORT=4310
 DATABASE_PATH=data/opendots.sqlite
 ```
 
-Elles sont déjà présentes et correctes dans `.env.example` (`:2-4`). Les valeurs par défaut du code sont identiques (`index.ts:22-23,33`). La référence complète est dans [07 — Configuration](07-configuration.md).
+Elles sont déjà présentes et correctes dans `.env.example` (`:2-4`). Les valeurs par défaut du code sont identiques (`index.ts:23-24,34`). La référence complète est dans [07 — Configuration](07-configuration.md).
+
+Pour un hébergement privé, ajoutez aussi :
+
+```ini
+COPILOTKIT_TELEMETRY_DISABLED=true
+```
+
+Sans elle, le SDK CopilotKit garde sa télémétrie d'usage active (le journal affiche `[CopilotKit Runtime] telemetry enabled` au démarrage). Aucun contenu de conversation n'y passe, mais rien ne justifie de la laisser sur une instance personnelle. Voir [20 — Sécurité](20-securite.md).
 
 ## 4. Compiler
 
@@ -117,7 +125,7 @@ npm run build
 
 Ce que fait exactement le script (`package.json:12`) :
 
-1. `vite build` → `dist/client` (SPA, `vite.config.ts:13`) ;
+1. `vite build` → `dist/client` (SPA, `vite.config.ts:21`) ;
 2. `node scripts/optimize-avatars.mjs` → dérivés d'avatars dans `dist/client/dots` ; le script **sort en 0** si `ffmpeg` manque, les originaux sont conservés (`scripts/optimize-avatars.mjs:14-16`) ;
 3. `tsc -p tsconfig.server.json` → `dist/server` (serveur, browser, shared).
 
@@ -147,9 +155,9 @@ NevaDots template listening on http://127.0.0.1:4310
 [model] bascule TTFT désactivée
 ```
 
-Les deux dernières lignes confirment que les fonctions optionnelles sont bien éteintes, pas cassées (`index.ts:135-148`). Un avertissement `SECRETS_KEY is not set` signifie que l'étape 3 est incomplète.
+Les deux dernières lignes confirment que les fonctions optionnelles sont bien éteintes, pas cassées (`index.ts:143-161`). Un avertissement `SECRETS_KEY is not set` signifie que l'étape 3 est incomplète. Si vous avez défini `AGENT_AUX_MODEL` ou `AGENT_AUX_REASONING_EFFORT`, une ligne `[model] appels annexes : …` indique le modèle retenu pour les résumés (`index.ts:150-154`). La présence de `[CopilotKit Runtime] telemetry enabled` signifie que `COPILOTKIT_TELEMETRY_DISABLED=true` n'est pas lu.
 
-Laissez le processus tourner : les tâches planifiées (`Runner`) démarrent avec le serveur (`index.ts:256`). Un `Ctrl-C` déclenche l'arrêt propre (SIGINT → `createShutdown`, `index.ts:311`).
+Laissez le processus tourner : les tâches planifiées (`Runner`) démarrent avec le serveur (`index.ts:272`). Un `Ctrl-C` déclenche l'arrêt propre (SIGINT → `createShutdown`, `index.ts:327`).
 
 ## 6. Créer le premier compte
 
@@ -161,7 +169,7 @@ La page demande trois choses :
 - un **nom d'utilisateur** (1 à 64 caractères) ;
 - un **mot de passe de compte** (12 caractères minimum, `auth-store.ts:12`).
 
-Le premier compte créé est **Admin** (`app.ts:595-599`). Il réclame au passage les données orphelines d'une éventuelle installation mono-utilisateur et reçoit un espace de départ avec un Dot (`app.ts:601-607`). Si un compte existe déjà, la route répond `409` : le bootstrap n'est utilisable qu'une fois (`app.ts:591-594`).
+Le premier compte créé est **Admin** (`app.ts:608-612`). Il réclame au passage les données orphelines d'une éventuelle installation mono-utilisateur et reçoit un espace de départ avec un Dot (`app.ts:614-620`). Si un compte existe déjà, la route répond `409` : le bootstrap n'est utilisable qu'une fois (`app.ts:604-607`).
 
 Ensuite, connectez-vous sur `http://127.0.0.1:4310/login`. Toutes les autres routes redirigent vers `/login` sans session (`createStaticGate`, `app.ts:155-185`).
 
@@ -180,7 +188,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4310/api/usage
 # 401
 ```
 
-`/health` est la seule sonde de vivacité publique et sans authentification : elle touche la base et renvoie `503` si SQLite ne répond plus (`app.ts:1108-1116`). C'est la sonde à câbler dans votre supervision.
+`/health` est la seule sonde de vivacité publique et sans authentification : elle touche la base et renvoie `503` si SQLite ne répond plus (`app.ts:1130-1138`). C'est la sonde à câbler dans votre supervision.
 
 Un `401` sur `/api/*` sans cookie de session est le comportement attendu, pas une panne.
 
@@ -199,25 +207,25 @@ OPENAI_MODEL=<identifiant-du-modèle>
 OPENAI_MODELS=<modèle-1>,<modèle-2>
 ```
 
-`OPENAI_*` alimente le provider par défaut, compatible OpenAI (`providers.ts:42-52`). `OPENAI_MODELS` remplit le sélecteur du Dot (`.env.example:65-66`).
+`OPENAI_*` alimente le provider par défaut, compatible OpenAI (`providers.ts:42-52`). `OPENAI_MODELS` remplit le sélecteur du Dot (`.env.example:70-71`).
 
 Alternative sans redémarrage : **Réglages → API et Modèles**, où les clés sont chiffrées en base via `SECRETS_KEY` (`docs/Nevadots/SETUP.md:44`). C'est la voie recommandée en production : les clés ne traînent pas dans un fichier.
 
-Puis : ouvrez un Dot, choisissez le modèle dans le sélecteur, envoyez un message. La réponse arrive en streaming SSE sur `/api/copilotkit` (`index.ts:133`).
+Puis : ouvrez un Dot, choisissez le modèle dans le sélecteur, envoyez un message. La réponse arrive en streaming SSE sur `/api/copilotkit` (`index.ts:141`).
 
 ### Modèle local
 
 Trois options documentées dans `.env.example` :
 
-- `LITELLM_*` — passerelle locale compatible OpenAI sur `:4000`, qui agrège plusieurs amonts (`.env.example:86-91`) ;
-- `LLAMACPP_*` — llama.cpp en direct sur `:8080` (`.env.example:166-170`) ;
-- `OLALA_*` — serveur local dédié sur `:8015` (`.env.example:172-176`).
+- `LITELLM_*` — passerelle locale compatible OpenAI sur `:4000`, qui agrège plusieurs amonts (`.env.example:91-96`) ;
+- `LLAMACPP_*` — llama.cpp en direct sur `:8080` (`.env.example:176-180`) ;
+- `OLALA_*` — serveur local dédié sur `:8015` (`.env.example:182-186`).
 
 Détails et réglages de contexte : [09 — LLM local](09-llama-local.md) et [10 — LiteLLM](10-litellm.md).
 
 ### Recherche web
 
-Par défaut `WEB_SEARCH_PROVIDER=parallel` (`.env.example:154`) : les requêtes partent vers un service tiers. Sans `PARALLEL_API_KEY`, l'usage anonyme reste limité. Pour rester local, montez le microservice navigateur (`npm run browser`) et passez à `browser` — il exige `BROWSER_SECRET` d'au moins 24 caractères, sinon il refuse de démarrer (`src/browser/index.ts:10-12`).
+Par défaut `WEB_SEARCH_PROVIDER=parallel` (`.env.example:164`) : les requêtes partent vers un service tiers. Sans `PARALLEL_API_KEY`, l'usage anonyme reste limité. Pour rester local, montez le microservice navigateur (`npm run browser`) et passez à `browser` — il exige `BROWSER_SECRET` d'au moins 24 caractères, sinon il refuse de démarrer (`src/browser/index.ts:11-13`).
 
 ---
 
@@ -227,7 +235,7 @@ Par défaut `WEB_SEARCH_PROVIDER=parallel` (`.env.example:154`) : les requêtes 
 npm run dev
 ```
 
-Lance en parallèle le serveur en `tsx --watch` et Vite (`package.json:11`). L'UI est sur `http://127.0.0.1:5173`, qui proxifie `/api` vers 4310 (`vite.config.ts:36-39`). `NODE_ENV=development` autorise automatiquement ces deux origines (`app-origin.ts:10-12`).
+Lance en parallèle le serveur en `tsx --watch` et Vite (`package.json:11`). L'UI est sur `http://127.0.0.1:5173`, qui proxifie `/api` vers 4310 (`vite.config.ts:44-47`). `NODE_ENV=development` autorise automatiquement ces deux origines (`app-origin.ts:10-12`).
 
 En dev, le bootstrap et le login fonctionnent de la même façon. Ne confondez pas les deux ports : une requête directe sur 4310 depuis `localhost:5173` est une requête cross-origin, filtrée par les contrôles d'origine.
 
@@ -240,6 +248,7 @@ En dev, le bootstrap et le login fonctionnent de la même façon. Ne confondez p
 | `Cannot find module ... dist/server/server/index.js` | Build partiel (Vite seul) | `npm run build` (inclut `tsc -p tsconfig.server.json`) |
 | Démarrage refusé, message `ADMIN_MASTER_PASSWORD is required` | Variable absente de `.env` | L'ajouter (étape 3) |
 | « storing provider keys … is disabled » dans les logs | `SECRETS_KEY` absente | Générer et ajouter la clé |
+| Outils PDF absents (`read_pdf`, `pdf_edit`) | `pdfcraft-cli` introuvable dans le `PATH` du service ni dans `~/.local/bin` | L'installer dans un dossier du `PATH` ou définir `PDFCRAFT_CLI_PATH` |
 | `ERR_UNKNOWN_BUILTIN_MODULE: node:sqlite` | Node < 24 | Installer Node 24 |
 | UI figée sur l'écran de configuration | Aucun provider avec clé + modèle | Configurer `OPENAI_*` ou Réglages |
 | `403` sur une requête API depuis un domaine | Origine non déclarée | `APP_ORIGIN=https://<votre-domaine>` |

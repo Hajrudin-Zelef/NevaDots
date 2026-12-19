@@ -66,7 +66,7 @@ Sans `--jinja`, le serveur ne peut pas appliquer le template de chat du GGUF ni 
 
 ## Pourquoi un contexte ≥ 16384
 
-Le prompt système de NevaDots n'est pas une phrase : il contient persona, flow, autonomie, règles de sécurité, contexte, mémoire, notes de session et **schémas d'outils**. Le relevé d'exploitation donne environ **8 400 tokens** pour le seul prompt système + outils d'un tour, avant même l'historique de conversation.
+Le prompt système de NevaDots n'est pas une phrase : il contient persona, flow, autonomie, règles de sécurité et de code, préférences du compte et **schémas d'outils** ; notes de session, page ouverte, skills suggérées et corpus arrivent en plus dans le contexte du tour, en tête du dernier message. Le relevé d'exploitation donne environ **8 400 tokens** pour le seul prompt système + outils d'un tour, avant même l'historique de conversation.
 
 Avec `--ctx-size 8192`, llama.cpp refuse la requête (`400`), LiteLLM remonte une erreur de fenêtre de contexte, et le tour n'aboutit jamais. Le symptôme côté chat est un tour qui « ne répond pas », pas un message clair.
 
@@ -160,7 +160,7 @@ curl -s http://127.0.0.1:8080/v1/chat/completions \
   }'
 ```
 
-Le préfixe doit être **exactement** celui que NevaDots enverra : même persona, même date du jour, mêmes groupes d'outils. Une date différente ou un outil en plus invalide la réutilisation et le warmup ne sert à rien.
+Le préfixe doit être **exactement** celui que NevaDots enverra : même persona, même date du jour, mêmes groupes d'outils. Les notes de session, la page et le corpus n'en font plus partie depuis le 2026-12-19 (ils sont dans le contexte du tour, après l'historique) : le préfixe d'un Dot ne change donc qu'avec la date, les réglages du Dot, les préférences du compte ou les outils. Une date différente ou un outil en plus invalide la réutilisation et le warmup ne sert à rien.
 
 Le script de branchement peut appeler ce warmup en **best-effort** après `/health` : un échec ne doit pas empêcher le service de démarrer.
 
@@ -243,6 +243,9 @@ Dans les deux cas, ajoutez une entrée `[0, 0]` dans `MODEL_PRICES_USD_PER_M` (`
 | Aucun appel d'outil | `--jinja` absent ou modèle sans outils | tester un appel simple |
 | Premier tour très long | cache KV froid | warmup / attendre le 2e tour |
 | 401 local | clé `--api-key-file` absente côté client | comparer le contenu |
+| « Le modèle n'envoie plus rien depuis 300 s : flux coupé » | génération figée plus de 5 min **après** le premier morceau | vérifier le serveur ; au besoin monter `AGENT_STREAM_IDLE_TIMEOUT_MS` (le pré-remplissage avant le premier morceau n'est pas concerné) |
+
+Un backend loopback n'a ni bascule TTFT ni relance automatique des 429/5xx : l'erreur remonte telle quelle, avec un message dédié pour le 503 (« le modèle local charge encore ») et le 404.
 
 ---
 

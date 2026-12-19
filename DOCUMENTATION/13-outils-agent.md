@@ -13,7 +13,7 @@ Deux conditions décident de ce qui est envoyé :
 1. **`toolsEnabled` du Dot** — OFF retire tout, sans exception ;
 2. **la capacité du modèle** à appeler des outils, sondée côté provider.
 
-Le résultat est un ET : `effectiveTools = codingActive && toolsAllowed` (`src/server/dot-agent.ts`, l. 1224-1227). Un modèle incapable d'appels d'outils reçoit `toolsAvailable: false` et un prompt qui l'annonce explicitement.
+Le résultat est un ET : `effectiveTools = codingActive && toolsAllowed` (`src/server/dot-agent.ts`, l. 1361-1364). Un modèle incapable d'appels d'outils reçoit `toolsAvailable: false` et un prompt qui l'annonce explicitement.
 
 ## Le noyau stable
 
@@ -30,13 +30,16 @@ Toujours présent quand les outils sont actifs. C'est ce qui fait fonctionner le
 | `session_brain_read` | Relire les notes de session |
 | `session_brain_write` | Réécrire/compacter les notes |
 | `generate_file` | Produire un fichier téléchargeable |
+| `generate_archive` | Regrouper plusieurs fichiers texte écrits par l'agent en une archive `.tar.gz` téléchargeable (200 fichiers max, chemins relatifs de 255 octets max) |
 
 Déclarations : `src/server/page-tools.ts`, `src/server/session-brain-tools.ts`, `src/server/generate-file.ts`.
+
+Le chat affiche la carte du fichier produit d'après le **résultat** de l'outil : le modèle n'a pas à recopier de lien. Pour une archive, il nomme l'archive et donne la commande d'extraction, sans recoller le contenu.
 
 Trois outils apparaissent **conditionnellement** dans le noyau :
 
 - `recall`, `recall_search` et `read_omitted_content` — seulement si un résultat d'outil a déjà été archivé dans la conversation (`hasArchives`). Ils ne coûtent donc aucun jeton de schéma sur un fil neuf. `read_omitted_content` est l'alias utilisé par la compaction Magic Compact.
-- `review_space_page` et `request_connection_action` — outils de validation humaine, ajoutés seulement quand le client les propose (`src/server/dot-agent.ts`, l. 620-632). Les tours sans navigateur (canal, exécution de fond) ne les reçoivent pas : personne ne pourrait approuver.
+- `review_space_page` et `request_connection_action` — outils de validation humaine, ajoutés seulement quand le client les propose (`src/server/dot-agent.ts`, l. 646-658). Les tours sans navigateur (canal, exécution de fond) ne les reçoivent pas : personne ne pourrait approuver.
 
 ## Les groupes paresseux
 
@@ -61,9 +64,11 @@ Ces outils ne sont **pas** dans le schéma initial. Le modèle doit appeler `loa
 4. Appeler un outil non chargé ne « marche pas par hasard » : l'appel est intercepté et renvoyé avec l'erreur exacte `Tool "<nom>" is not loaded. Call load_tools with {"groups":["<groupe>"]} first.`
 5. Le même message est réécrit dans les erreurs `Unknown tool:` déjà présentes dans le transcript, pour que le modèle comprenne son erreur au lieu de boucler.
 
-Un chargement implicite existe pour les PDF : si le texte du tour contient `[PDF joint`, le groupe `pdf` est chargé d'office (`dot-agent.ts`, l. 1195-1200). C'est le seul cas où le serveur décide à la place du modèle.
+Un chargement implicite existe pour les PDF : si le texte du tour contient `[PDF joint`, le groupe `pdf` est chargé d'office (`dot-agent.ts`, l. 1337-1342). C'est le seul cas où le serveur décide à la place du modèle.
 
 Un groupe peut aussi ne pas exister du tout : le groupe `research` n'est rempli que si la recherche est autorisée **au niveau du Dot et du compte**. Groupes vides retirés, la liste passée à `load_tools` est donc le reflet exact de ce qui est réellement disponible.
+
+Avec `WEB_SEARCH_PROVIDER=browser`, `read_public_page` passe par le service navigateur, qui lance au plus 2 Chromium en parallèle et fait patienter les suivants (file de 8, 30 s). Si la file est pleine, l'outil renvoie au modèle « Browser is busy (too many pages being read at once). Retry this URL in a few seconds. » plutôt qu'une erreur opaque.
 
 ### Collisions
 
@@ -77,10 +82,14 @@ Actions principales :
 
 - **Navigateur** — `navigate`, `read`, `snapshot`, `screenshot`, `click`, `type`, `key`, `scroll` ;
 - **Fichiers** — `files_list`, `files_read`, `files_write`, `files_edit`, `files_search`, `files_send`, `preview_file` ;
-- **Shell** — `exec` (commande ≤8000 caractères, timeout ≤600 000 ms) ;
+- **Shell** — `exec` (commande ≤8000 caractères, timeout ≤600 000 ms). La sortie renvoyée au modèle, à l'interface et à l'API est bornée à 8 000 caractères en gardant le **début et la fin** (30 % / 70 %), car les erreurs de build et de test sont presque toujours à la fin ;
 - **Git** — `git` avec opérations `status`, `diff`, `log`, `commit`, `add`, `branches`, `checkout`, `init`, `clone`. Jamais `push`/`pull`/`fetch` : aucune credential dans le sandbox.
 
 Les actions `human_*` existent dans le schéma partagé mais sont **exclues** des outils de l'agent : elles servent à la prise de contrôle humaine.
+
+Les captures (`computer_screenshot`) sont envoyées au modèle en image, mais au plus **2** restent en image dans la boucle d'un tour : quand une nouvelle arrive, les plus anciennes sont remplacées par une ligne de texte (`MAX_SCREENSHOTS_IN_CONTEXT`, `src/server/screenshot-middleware.ts`).
+
+Côté réseau, l'ordinateur d'un Dot ne doit joindre que l'Internet public : en déploiement hôte, le pare-feu `deployment/computers/firewall.sh` coupe le LAN, l'hôte et les autres conteneurs (voir [20 — Sécurité](20-securite.md)). Un `git clone` ou un `curl` vers une adresse privée échoue donc par conception.
 
 ### Permissions
 
@@ -99,6 +108,8 @@ Le panneau (pause/reprise, terminal, fichiers, permissions) est décrit ailleurs
 
 Une connexion MCP expose des outils tiers. Le serveur les récupère, les filtre, et les ajoute au groupe `mcp`.
 
+Depuis le 2026-12-19 : seul un compte **Admin** peut viser un serveur MCP local (loopback) ; pour un compte Utilisateur, ce serait un accès aux services de l'hôte. Les redirections d'un serveur MCP sont suivies 3 fois au plus et **revalidées à chaque saut**, et le jeton `Authorization` n'est jamais renvoyé vers une autre origine (`guardedMcpFetch`, `src/server/net-security.ts`).
+
 Le point important : **une action qui modifie quelque chose n'est pas exécutée directement**. L'outil renvoie `approval_required` avec un identifiant, et le modèle doit appeler `request_connection_action` avec :
 
 - `approvalId` (≤64 caractères) ;
@@ -110,6 +121,17 @@ La demande expire au bout d'**une heure** (`APPROVAL_TTL_MS = 60 * 60_000`, `src
 
 Le prompt l'énonce sans ambiguïté : appeler l'outil d'approbation **une fois**, avec un résumé d'une phrase, puis attendre. Jamais d'envoi, de publication ou de dépense sans autorisation explicite du propriétaire.
 
+## Comptes externes et approbations
+
+Le groupe `external` expose `external_service_call`, qui appelle l'API d'un compte connecté (Slack, GitHub, Stripe, Notion, Linear, Dropbox, Google, Microsoft…) avec les identifiants stockés.
+
+Depuis le 2026-12-19, l'outil distingue **lecture** et **écriture** (`isExternalWrite`, `src/server/external-tools.ts`) :
+
+- une **lecture** s'exécute directement : `GET`, les méthodes Slack de lecture (`conversations.history`, `users.info`, `search.messages`…), les recherches Notion (`/search`, `/databases/<id>/query`), les listes Dropbox, et une requête GraphQL Linear sans `mutation` ;
+- tout le reste est une **écriture** (envoi, création, modification, suppression, paiement) : l'appel exact est validé, **enregistré côté serveur**, et l'outil renvoie `approval_required`. Le modèle appelle alors `request_connection_action` avec l'identifiant et un résumé d'une phrase, puis attend. La carte montre le service, la méthode, le chemin et les arguments ; seule la route d'approbation exécute l'appel, avec les arguments relus en base — jamais ceux renvoyés par le navigateur.
+
+En cas de doute, l'appel est classé écriture : une lecture mal classée coûte un clic, l'inverse agirait sans accord. Une page ou un mail lu par le Dot ne peut donc plus déclencher un envoi ou un paiement à lui seul. Sans interface capable d'afficher la carte (tâche planifiée, voix), une écriture répond `unavailable` et demande de continuer dans l'application web.
+
 ## PDF
 
 Trois outils, dans le groupe `pdf` :
@@ -118,14 +140,14 @@ Trois outils, dans le groupe `pdf` :
 - `pdf_edit` — édition structurelle, avec `replace_text` ;
 - `pdf_ocr` — OCR pour les scans, orienté français.
 
-Ils travaillent sur les PDF joints à la conversation. Un PDF produit (`pdf_edit`, `pdf_ocr`) est immédiatement rattaché au compte, sinon le lien de téléchargement répondrait 404.
+Ils travaillent sur les PDF joints à la conversation. Un PDF produit (`pdf_edit`, `pdf_ocr`) est immédiatement rattaché au compte, sinon le lien de téléchargement répondrait 404. Depuis le 2026-12-19, ils refusent une pièce jointe d'un autre compte, avec le même message que pour une pièce introuvable (`assertOwnedAttachment`, `src/server/pdf-tools.ts`).
 
 ## Le flux de validation humaine
 
 Deux outils bloquent le tour en attendant une personne. Le statut affiché sous la réponse le dit (`src/client/turn-status.ts`) :
 
 - `review_space_page` → « En attente d'approbation ». Le modèle soumet un brouillon Markdown (`title` ≤160, `content` ≤20 000, `spaceId`), l'utilisateur approuve ou refuse. Le résultat approuvé **contient l'URL de la page enregistrée** : le modèle n'a pas à créer la page ensuite.
-- `request_connection_action` → « En attente de votre réponse ».
+- `request_connection_action` → « En attente de votre réponse ». Sert aux actions MCP **et** aux écritures sur les comptes externes.
 
 Dans les deux cas, la consigne est d'appeler une fois puis d'attendre. Un appel répété crée des demandes en double.
 
@@ -158,5 +180,7 @@ La ligne « Notes are read-only for this model because no tools are available »
 - Les six groupes (research, pdf, computer, external, mcp, skills) se chargent via `load_tools`, valables 24 h par conversation.
 - Appeler un outil non chargé renvoie une erreur explicite avec le groupe à charger — le modèle est corrigé, pas bloqué.
 - Le Computer expose une action par outil (`computer_<action>`), filtrée par permission ; git ne pousse jamais.
-- Les actions qui modifient un service connecté passent par une approbation qui expire en une heure.
+- Les actions qui modifient un service connecté (MCP **ou** compte externe) passent par une approbation qui expire en une heure ; les lectures restent directes.
+- `generate_archive` livre plusieurs fichiers en un `.tar.gz` ; la carte de fichier vient du résultat de l'outil.
+- Sorties shell bornées début + fin, 2 captures max en image par tour.
 - `review_space_page` renvoie l'URL de la page approuvée : le modèle ne recrée pas la page après coup.

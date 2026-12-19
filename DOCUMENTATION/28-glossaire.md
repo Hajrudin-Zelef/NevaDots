@@ -8,17 +8,21 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Agent** — Ici, `DotAgent` (`src/server/dot-agent.ts`) : la seule classe agent du fork, instanciée par Dot. Elle traduit un `RunAgentInput` en appels modèle et événements AG-UI.
 
-**Approbation HITL** — Pause humaine avant un effet de bord. Couvre les outils MCP non read-only (TTL 1 h) et l'enregistrement d'une page rédigée par l'agent.
+**Appels annexes** — Appels modèle qui ne répondent pas directement à l'utilisateur : résumé des notes de session et résumés de compaction. Modèle réglable par Dot (Automatisation → « Appels annexes », colonne `dots.auxModel`) ou par `AGENT_AUX_MODEL` / `AGENT_AUX_PROVIDER` / `AGENT_AUX_REASONING_EFFORT` ; repli sur le modèle de la conversation.
+
+**Append-only (runner)** — Mode de persistance des conversations depuis le 2026-12-19 : seuls les runs absents de `runner_runs` sont insérés, rien n'est réécrit depuis la mémoire.
+
+**Approbation HITL** — Pause humaine avant un effet de bord. Couvre les outils MCP non read-only (TTL 1 h), les écritures sur un compte externe connecté (`external_service_call`) et l'enregistrement d'une page rédigée par l'agent.
 
 **Archive d'outil** — Stockage du contenu complet d'un résultat d'outil tronqué, rappelable par `recall`. Évite de renvoyer 50 Ko au modèle à chaque itération.
 
-**Bail (lease)** — Verrou temporaire posé sur une tâche planifiée pour qu'un seul runner l'exécute. Renouvelé pendant le run ; expiré, il rend le run « Interrupted ».
+**Bail (lease)** — Verrou temporaire (180 s) posé sur une tâche planifiée pour qu'un seul runner l'exécute. Renouvelé chaque minute pendant le run ; expiré, il rend le run « Interrupted ».
 
-**Bascule de modèle** — Rejeu d'une requête sur un modèle de secours après un échec provider/réseau, ou quand le premier token dépasse le seuil TTFT.
+**Bascule de modèle** — Rejeu d'une requête sur un modèle de secours après un échec provider/réseau, ou quand le premier token dépasse le seuil TTFT. À ne pas confondre avec la **relance**, qui rejoue la même requête sur le même modèle.
 
 **Bootstrap** — Création du premier compte Admin via `/bootstrap`, protégée par `ADMIN_MASTER_PASSWORD`. Possible seulement tant qu'aucun compte n'existe.
 
-**Budget de contexte** — Fenêtre allouée à un Dot : 32 768, 65 536 ou 131 072 tokens ; `null` = contexte natif maximal (au moins 256 000). Colonne `dots.contextBudget`.
+**Budget de contexte** — Fenêtre allouée à un Dot : 32 768, 65 536 ou 131 072 tokens ; `null` = 256 000, ou `OPENAI_CONTEXT_WINDOW` si elle est définie (elle borne aussi les autres budgets). Colonne `dots.contextBudget`.
 
 **Bundle de skill** — Archive d'un skill matérialisée dans le conteneur du Dot. Livrée par un ticket à usage unique (30 s) sur `/api/skills/bundle`.
 
@@ -30,9 +34,11 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Cerveau Operator** — Mémoire de développement en trois partitions Markdown, réservée aux sessions de travail. Jamais injectée dans les Dots publics.
 
-**Compaction** — Remplacement du milieu d'un transcript trop long par un résumé, en gardant le début et la fin. Déclenchement à 50 % de la fenêtre utilisable.
+**Compaction** — Remplacement du milieu d'un transcript trop long par un résumé, en gardant le début et la fin. Déclenchement à 50 % de la fenêtre utilisable. Tout le milieu est lu, et un résumé déjà fait est réutilisé à l'identique.
 
 **Computer** — Ordinateur isolé par Dot (navigateur, fichiers, shell optionnel) dans un conteneur OpenBot piloté par un superviseur externe.
+
+**Contexte du tour (`[TURN CONTEXT]`)** — Bloc placé en tête du dernier message utilisateur : notes de session, page ouverte, skills suggérées, corpus, accusé d'une mémoire enregistrée. Traité comme une donnée, jamais comme une instruction ; placé après l'historique pour garder celui-ci en cache.
 
 **Conversation (thread)** — Fil entre un compte et un Dot, identifié par un `threadId`. Lien dans `thread_bindings`, contenu dans `runner_threads`/`runner_runs`.
 
@@ -88,9 +94,13 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Page review** — Brouillon de page présenté par l'outil `review_space_page` avant enregistrement. Approuver crée la page dans un Espace autorisé ; décliner l'annule.
 
+**Pare-feu des ordinateurs** — Script `deployment/computers/firewall.sh` et unité `opendots-computers-firewall.service` : limitent les conteneurs des Dots sur `docker0` à l'Internet public (pas de LAN, d'hôte ni d'autres conteneurs), DNS autorisé.
+
 **Pré-remplissage (prefill)** — Traitement du prompt par le modèle avant le premier token de sortie. Sur un modèle local, c'est la phase lente initiale.
 
-**Prompt système** — Instructions serveur construites par `buildSystemPrompt` : persona, style, langue, outils, autonomie, contexte, date. Seul prompt système appliqué.
+**Préfixe stable** — Début de requête identique d'un tour à l'autre (prompt système, historique), que le fournisseur peut servir depuis son cache.
+
+**Prompt système** — Instructions serveur construites par `buildSystemPrompt` : persona, style, langue, règles de code, outils, autonomie, préférences du compte, date. Stable d'un tour à l'autre ; ce qui change à chaque tour part dans le contexte du tour. Seul prompt système appliqué.
 
 **Provider** — Endpoint compatible OpenAI (`/chat/completions`) : OpenCode, passerelle LiteLLM locale, OpenRouter, DeepSeek, etc. Clés chiffrées `enc2`.
 
@@ -102,9 +112,11 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Refresh (compte externe)** — Renouvellement automatique d'un jeton OAuth avec le `refresh_token` stocké chiffré (`src/server/external-accounts.ts`). Absent, seul un jeton manuel est possible.
 
-**Résumé de session** — Résumé automatique des notes d'une conversation, produit par `SessionBrainSummarizer` et réinjecté de façon bornée.
+**Relance (appel modèle)** — Rejeu automatique de la même requête après un `408`, `429`, `500`, `502`, `503`, `504` ou une panne réseau : 2 fois au plus, en respectant `Retry-After`, jamais vers un backend loopback.
 
-**Run (tour)** — Une exécution de l'agent, avec un `runId`, bornée à 200 itérations, 60 minutes et 1 $ estimé.
+**Résumé de session** — Résumé automatique des notes d'une conversation, produit par `SessionBrainSummarizer` (modèle des appels annexes) et réinjecté de façon bornée.
+
+**Run (tour)** — Une exécution de l'agent, avec un `runId`, bornée à 200 itérations, 60 minutes et 1 $ estimé ; un flux muet plus de 5 min après son début est coupé.
 
 **Secret scellé (`enc2`)** — Format de chiffrement au repos : `enc2:<sel>:<iv>:<tag>:<chiffré>`, AES-256-GCM, clé dérivée de `SECRETS_KEY` par scrypt.
 
@@ -120,7 +132,9 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **SSRF** — Server-Side Request Forgery. Requête forgée vers une adresse interne. Bloquée par validation d'URL et pré-vérification DNS.
 
-**Tâche planifiée** — Instruction récurrente (intervalle ou cron) exécutée dans sa conversation d'origine par le `Runner`, avec bail et timeout.
+**Tâche planifiée** — Instruction récurrente (intervalle ou cron) exécutée dans sa conversation d'origine par le `Runner`, avec bail et timeout ; 2 en parallèle par défaut (`SCHEDULER_CONCURRENCY`), et attente que la conversation soit libre.
+
+**Télémétrie CopilotKit** — Remontée d'usage du SDK amont (sans contenu de conversation), active par défaut ; coupée par `COPILOTKIT_TELEMETRY_DISABLED=true` ou `DO_NOT_TRACK=1`.
 
 **Ticket** — Jeton court, à usage unique, qui autorise un accès ponctuel : bundle de skill (30 s) ou screencast du computer. Vérifié par la route elle-même.
 
@@ -149,3 +163,4 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 - **Budget de contexte** et **compaction** règlent la taille du prompt ; **tool groups** règlent la taille du catalogue d'outils.
 - **Fail-closed** s'applique aux secrets et à l'auth ; **fail-open** s'applique aux services optionnels (RAG, recherche).
 - **`MESSAGES_SNAPSHOT`** est la clé de la reconnexion sans doublon.
+- **Prompt système** stable + **contexte du tour** après l'historique = cache fournisseur préservé ; **appels annexes** = résumés sur un modèle réglable.

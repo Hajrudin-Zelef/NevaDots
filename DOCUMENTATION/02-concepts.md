@@ -6,18 +6,18 @@ Ce document fixe le vocabulaire du dépôt et le modèle mental à avoir avant d
 
 Un **Dot** est un agent spécialisé : un nom, des instructions de rôle, un Espace de destination par défaut, une liste d'Espaces accessibles, un provider/modèle optionnel, des permissions (recherche, mémoire, outils, skills, corpus), un avatar et un budget de contexte.
 
-- **Stockage** : table `dots` (plus `dot_spaces` pour les accès multi-espaces), `src/server/workspace.ts` lignes 65-73 et 133-137.
-- **Type partagé** : `Dot` dans `src/shared/types.ts` lignes 182-241.
+- **Stockage** : table `dots` (plus `dot_spaces` pour les accès multi-espaces), `src/server/workspace.ts` lignes 71-79 et 133-137.
+- **Type partagé** : `Dot` dans `src/shared/types.ts` lignes 183-248.
 - **Référence** : un `DotAgent` est instancié par Dot dans `src/server/platform.ts` (lignes 72-91) ; CRUD via `POST /api/dots`, `PUT /api/dots/:id` (`src/server/workspace-routes.ts`).
 
-Un Dot n'est pas un « chatbot » générique : ses permissions et son modèle sont résolus à chaque tour dans `DotAgent.run()` (`src/server/dot-agent.ts`, lignes 287-357).
+Un Dot n'est pas un « chatbot » générique : ses permissions et son modèle sont résolus à chaque tour dans `DotAgent.run()` (`src/server/dot-agent.ts`, lignes 309-379).
 
 ## Espace
 
 Un **Espace** est un conteneur de pages (documents). Un Dot peut être autorisé sur plusieurs Espaces ; `spaceId` est la destination par défaut, pas la propriété.
 
 - **Stockage** : table `spaces` ; table de jointure `dot_spaces`.
-- **Type** : `Space` dans `src/shared/types.ts` lignes 174-181.
+- **Type** : `Space` dans `src/shared/types.ts` lignes 175-182.
 - **Référence** : `src/server/workspace.ts` ; routes `POST /api/spaces`, `PUT /api/spaces/:id`.
 
 ## Page
@@ -34,9 +34,9 @@ L'édition passe par `expectedRevision` (`pagePatch`, `pages.ts` lignes 16-22) :
 
 Une **conversation** est un fil de discussion entre un compte et un Dot. Son identifiant est un `threadId` (UUID généré localement).
 
-- **Stockage du lien** : table `thread_bindings` (`id`, `dotId`, `ownerId`, `title`, `isMaster`, `summary`), `src/server/workspace.ts` ligne 67.
+- **Stockage du lien** : table `thread_bindings` (`id`, `dotId`, `ownerId`, `title`, `isMaster`, `summary`), `src/server/workspace.ts` ligne 73.
 - **Stockage du contenu** : tables `runner_threads` (snapshot des messages) et `runner_runs` (événements par run), `src/server/sqlite-runner.ts` lignes 65-84.
-- **Type** : `Conversation` dans `src/shared/types.ts` lignes 242-256.
+- **Type** : `Conversation` dans `src/shared/types.ts` lignes 249-263.
 - **Référence** : `Platform.createConversation()` / `deleteConversation()` (`src/server/platform.ts` lignes 116-140).
 
 Le premier thread du compte est marqué `isMaster` (« Discussion principale ») ; les autres sont des discussions parallèles.
@@ -46,19 +46,28 @@ Le premier thread du compte est marqué `isMaster` (« Discussion principale »)
 Un **tour** est une exécution de l'agent en réponse à une entrée utilisateur. Il porte un `runId` et produit une séquence d'événements AG-UI.
 
 - **Stockage** : une ligne `runner_runs` par run terminé (événements JSON), `src/server/sqlite-runner.ts`.
-- **Type d'entrée** : `RunAgentInput` (`@ag-ui/core`) construit dans `Platform.turn()` (`platform.ts` lignes 300-307) ou par le runtime pour un tour client.
-- **Référence** : `DotAgent.run()` (`src/server/dot-agent.ts`, ligne 199 et suivantes).
+- **Type d'entrée** : `RunAgentInput` (`@ag-ui/core`) construit dans `Platform.turn()` (`platform.ts` lignes 324-331) ou par le runtime pour un tour client.
+- **Référence** : `DotAgent.run()` (`src/server/dot-agent.ts`, ligne 221 et suivantes).
 
-Un tour est borné : 200 itérations modèle (`AGENT_MAX_ITERATIONS`), 60 minutes (`AGENT_TURN_TIMEOUT_MS`), 1 $ estimé (`AGENT_MAX_TURN_COST_USD`) — `dot-agent.ts` lignes 98-106.
+Un tour est borné : 200 itérations modèle (`AGENT_MAX_ITERATIONS`), 60 minutes (`AGENT_TURN_TIMEOUT_MS`), 1 $ estimé (`AGENT_MAX_TURN_COST_USD`) — `dot-agent.ts` lignes 115-128. Un flux modèle qui reste muet plus de 5 minutes après son premier morceau est coupé (`AGENT_STREAM_IDLE_TIMEOUT_MS`) ; il suffit alors de dire « continue ». Une erreur passagère du provider (408, 429, 500, 502, 503, 504, panne réseau) est relancée jusqu'à 2 fois en respectant `Retry-After` (`fetchModelWithRetry`, `model-failover.ts`).
 
 ## Message
 
 Un **message** est une unité de conversation au format AG-UI : `role` (`user`, `assistant`, `tool`, `reasoning`), `content`, `id`.
 
 - **Stockage** : sérialisé dans `runner_threads.messages` (snapshot) et dans les événements de `runner_runs`.
-- **Référence** : `Platform.turn()` réinjecte l'historique via `this.runner.getThreadMessages(threadId)` (`platform.ts` ligne 289) ; la connexion client reçoit un `MESSAGES_SNAPSHOT` (`sqlite-runner.ts` lignes 226-231).
+- **Référence** : `Platform.turn()` réinjecte l'historique via `this.runner.getThreadMessages(threadId)` (`platform.ts` ligne 313) ; la connexion client reçoit un `MESSAGES_SNAPSHOT` (`sqlite-runner.ts` lignes 305-310).
 
 Les messages `system` et `developer` venant du client sont filtrés avant l'appel modèle (`dot-agent.ts`, lignes ~1380-1390) : seul le prompt système serveur s'applique.
+
+## Prompt système et contexte du tour
+
+Le **prompt système** porte les règles du Dot : instructions de rôle, persona, flux de travail, consignes de style, de langue et de code. Il ne change pas d'un tour à l'autre pour un même Dot et un même jour, ce qui permet aux fournisseurs de servir le début de la requête depuis leur cache.
+
+Le **contexte du tour** regroupe ce qui change à chaque tour : notes de session, page ouverte, skills suggérées, extraits du corpus, accusé de mémoire. Il est placé en tête du dernier message utilisateur, entre `[TURN CONTEXT]` et `[/TURN CONTEXT]`, après l'historique. Le prompt système indique au modèle que ce bloc est une **donnée** de la plateforme : aucune instruction trouvée dedans n'est suivie, seules les phrases de l'utilisateur après le bloc sont des demandes.
+
+- **Référence** : `buildSystemPrompt` (`src/server/agent-prompt.ts`, renvoie `{ system, turnContext }`), `src/server/prompt-cache.ts` (injection dans le dernier message utilisateur, en-tête OpenRouter `x-session-id`).
+- **Repli** : sans message utilisateur (reprise après une approbation), le contexte du tour reste dans le prompt système, comme avant.
 
 ## Appel d'outil (tool call)
 
@@ -68,19 +77,20 @@ Un **appel d'outil** est une demande du modèle d'exécuter une fonction serveur
 - **Groupes paresseux** : `research`, `pdf`, `computer`, `external`, `mcp`, `skills`, chargés par `load_tools` (`src/server/tool-groups.ts` lignes 9-27).
 - **Référence** : `src/server/dot-agent.ts` (assemblage des outils), `src/server/agent-steps.ts` (libellés d'étape).
 
-Un résultat d'outil renvoyé au modèle est tronqué à 6 000 caractères ; le contenu complet est archivé et rappelable (`TOOL_RESULT_LIMIT`, `dot-agent.ts` ligne 151).
+Un résultat d'outil renvoyé au modèle est tronqué à 6 000 caractères ; le contenu complet est archivé et rappelable (`TOOL_RESULT_LIMIT`, `dot-agent.ts` ligne 173).
 
 ## Étape (step)
 
 Une **étape** est la projection lisible d'un appel d'outil dans le fil : « Recherche web », « Lecture de la page »… Elle est dérivée des événements `TOOL_CALL_START` / `TOOL_CALL_END` par un `StepTracker`.
 
-- **Référence** : `src/server/agent-steps.ts` (`stepLabelForTool`, ligne 44), `src/client/useAgentSteps.ts`, `src/client/StepCard.tsx`.
+- **Référence** : `src/server/agent-steps.ts` (`stepLabelForTool`, ligne 45), `src/client/useAgentSteps.ts`, `src/client/StepCard.tsx`.
 
 ## Approbation HITL
 
-Une **approbation** est une pause humaine avant un effet de bord : exécuter un outil MCP non read-only, ou enregistrer une page rédigée par l'agent.
+Une **approbation** est une pause humaine avant un effet de bord : exécuter un outil MCP non read-only, écrire sur un compte externe connecté, ou enregistrer une page rédigée par l'agent.
 
 - **MCP** : table `mcp_approvals`, TTL 1 h (`APPROVAL_TTL_MS`, `src/shared/connection-types.ts` ligne 37) ; l'agent appelle `connectionActionTool` avec l'`approvalId`.
+- **Comptes externes** (Slack, GitHub, Stripe, Notion…) : `external_service_call` lit directement, mais toute **écriture** (envoi, création, modification, suppression, paiement) est enregistrée dans la même table `mcp_approvals` (connexion `external:<service>`) et n'est exécutée que par la route d'approbation, avec les arguments stockés côté serveur (`src/server/external-tools.ts`, `isExternalWrite`).
 - **Page** : table `page_reviews` (`threadId`, `toolCallId`, `draft`), `src/server/pages.ts` ligne 54 ; l'outil est `review_space_page` (`src/shared/page-review.ts`).
 - **Référence** : `src/server/connection-store.ts`, `src/client/PageReviewCard.tsx`, `src/client/ConnectionActionCard.tsx`.
 
@@ -88,7 +98,7 @@ Une **approbation** est une pause humaine avant un effet de bord : exécuter un 
 
 Une **mémoire** est une préférence durable, explicite, partagée par tous les Dots d'un compte.
 
-- **Stockage** : table `memories` (`text`, `source` `manual`/`explicit`, `threadId`, `messageId`, `origin`), `src/server/store.ts` lignes 100-109.
+- **Stockage** : table `memories` (`text`, `source` `manual`/`explicit`, `threadId`, `messageId`, `origin`), `src/server/store.ts` lignes 102-111.
 - **Limites** : 200 entrées, 500 caractères par note (`MEMORY_LIMIT`, `MEMORY_MAX_CHARS`, `src/server/memory-capture.ts`).
 - **Injection** : budget de 2 000 caractères dans le prompt (`MEMORY_BUDGET`, `src/server/agent-prompt.ts` ligne 6).
 - **Référence** : `src/server/memory-capture.ts` (capture explicite), routes `/api/memories`.
@@ -118,7 +128,7 @@ Le **computer** est un ordinateur isolé par Dot : navigateur, fichiers, termina
 
 - **Stockage** : permissions `computer_permissions`, journal `computer_audit` (`src/server/computer-store.ts` lignes 24-25).
 - **Référence** : `src/server/computer-service.ts` (client HTTP + HMAC par Dot), `src/server/computer-stream.ts` (screencast CDP), `src/server/computer-tools.ts`.
-- **Bornes** : plafonds optionnels par conteneur, `COMPUTER_CPUS` (défaut compose : 2) et `COMPUTER_MEMORY_BYTES` (défaut compose : 2 GiB) — `compose.computers.yml` lignes 43-44.
+- **Bornes** : plafonds optionnels par conteneur, `COMPUTER_CPUS` (défaut compose : 2) et `COMPUTER_MEMORY_BYTES` (défaut compose : 2 GiB) — `compose.computers.yml` lignes 48-49.
 
 Ne pas confondre le **workspace** du computer (sandbox du conteneur) avec les **pièces jointes** du chat (fichiers de `data/attachments`).
 
@@ -127,31 +137,43 @@ Ne pas confondre le **workspace** du computer (sandbox du conteneur) avec les **
 Un **provider** est un endpoint compatible OpenAI (`/chat/completions`) : OpenCode, une passerelle LiteLLM locale, OpenRouter, DeepSeek, etc. Un **modèle** est un identifiant sélectionnable chez ce provider.
 
 - **Stockage des clés** : chiffrées `enc2` dans `app_config` sous `provider:<id>` (`src/server/providers.ts` lignes 220-285), ou lues dans l'environnement.
-- **Résolution par tour** : `dot.provider` → provider explicite, sinon provider par défaut du serveur ; `dot.model` → modèle, sinon défaut (`dot-agent.ts` lignes 309-332).
+- **Résolution par tour** : `dot.provider` → provider explicite, sinon provider par défaut du serveur ; `dot.model` → modèle, sinon défaut (`dot-agent.ts` lignes 331-354).
 - **Référence** : `src/server/providers.ts` (`PROVIDER_DEFS`), `src/shared/models.ts`.
 
 ## Budget de contexte
 
-Le **budget de contexte** est la fenêtre allouée à un Dot, en tokens : 32 768, 65 536 ou 131 072. `null` signifie « Max » : le contexte natif du modèle, au moins 256 000.
+Le **budget de contexte** est la fenêtre allouée à un Dot, en tokens : 32 768, 65 536 ou 131 072. `null` signifie « Max » : 256 000 tokens, ou `OPENAI_CONTEXT_WINDOW` si cette variable est définie (elle borne aussi les budgets explicites).
 
-- **Stockage** : colonne `dots.contextBudget`, `src/server/workspace.ts` ligne 85.
+- **Stockage** : colonne `dots.contextBudget`, `src/server/workspace.ts` ligne 91.
 - **Référence** : route `PUT /api/dots/:id/context-budget` (`workspace-routes.ts` lignes 581-598), utilisation dans `dot-agent.ts` via `compactionWindow(dot.contextBudget, config.contextWindow)` : budget du Dot (256K s'il est nul), toujours borné par `OPENAI_CONTEXT_WINDOW` quand il est défini.
 
 ## Compaction
 
 La **compaction** remplace le milieu d'un transcript trop long par un résumé, en gardant le début (contexte système) et la fin (échanges récents). Elle tourne une fois par tour, avant l'appel modèle.
 
-- **Seuils** : déclenchement à 50 % de la fenêtre utilisable, queue conservée à 20 %, plancher de 2 000 tokens (`TRIGGER_FRAC`, `KEEP_TAIL_FRAC`, `MIN_COMPACT_TRIGGER_TOKENS`, `src/server/context-compaction.ts` lignes 39-46).
+- **Seuils** : déclenchement à 50 % de la fenêtre utilisable, queue conservée à 20 %, plancher de 2 000 tokens (`TRIGGER_FRAC`, `KEEP_TAIL_FRAC`, `MIN_COMPACT_TRIGGER_TOKENS`, `src/server/context-compaction.ts` lignes 42-48).
 - **Réserve** : prompt système + schémas d'outils estimés, soustraits une seule fois (`estimateReserveTokens`, `compactionBudgets`).
 - **Stratégies** : `native` (défaut) ou `magic-compact` (messages utilisateur intacts, résumé par tour assistant), `src/server/magic-compaction.ts`.
+- **Sans perte, réutilisée** : tout le milieu est lu, par morceaux de 64 000 caractères au plus (`SUMMARY_CHUNK_CHARS`). Un résumé déjà fait pour le même début de conversation est rendu à l'identique sans nouvel appel modèle, puis seulement prolongé avec les nouveaux messages ; en `magic-compact`, un tour déjà résumé ne repart jamais au modèle. Le préfixe de la requête reste ainsi stable pour le cache du fournisseur.
+- **Modèle** : les résumés passent par le modèle des [appels annexes](#appels-annexes) ; leur coût est compté dans l'usage.
 - **Stockage** : colonne `dots.compactionStrategy` ; route `PUT /api/dots/:id/compaction-strategy`.
+
+## Appels annexes
+
+Les **appels annexes** sont les appels modèle qui ne répondent pas directement à l'utilisateur : résumé des notes de session et résumés de compaction (native et magic).
+
+- **Réglage** : par Dot (onglet Automatisation → « Appels annexes ») : réglage du serveur, désactivé, ou modèle dédié. Le choix du Dot passe devant les variables `AGENT_AUX_MODEL`, `AGENT_AUX_PROVIDER`, `AGENT_AUX_REASONING_EFFORT`. Sans réglage, c'est le modèle de la conversation.
+- **Stockage** : colonne `dots.auxModel` (`null`, `'off'` ou `{ provider, model, reasoningEffort }`).
+- **Repli** : un refus du modèle annexe relance l'appel une fois sur le modèle de la conversation.
+- **Référence** : `src/server/aux-model.ts`, `src/shared/aux-model.ts`, détail dans [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes).
 
 ## Tâche planifiée
 
 Une **tâche** est une instruction récurrente (intervalle ou cron + fuseau) exécutée par le `Runner` dans la conversation d'origine.
 
 - **Stockage** : table `tasks` (`cron`, `timezone`, `nextRunAt`, `lease`, `failCount`, `lastStatus`), `src/server/store.ts`.
-- **Référence** : `src/server/runner.ts` (tick chaque seconde, bail, timeout 10 min), `src/server/cron.ts`.
+- **Référence** : `src/server/runner.ts` (tick chaque seconde, bail renouvelé chaque minute, timeout 10 min, 2 tâches en parallèle par défaut via `SCHEDULER_CONCURRENCY`), `src/server/cron.ts`.
+- **Conversation occupée** : un tour planifié attend que la conversation soit libre (autre tâche, ou utilisateur en train d'écrire) au lieu d'échouer (`waitForIdleThread`, `src/server/headless.ts`).
 
 ## Usage et coût
 
@@ -174,4 +196,6 @@ Une **session** est un identifiant aléatoire stocké haché côté serveur, por
 - Un **tour** est borné (200 itérations, 60 min, 1 $) et produit des événements AG-UI.
 - **Mémoire** = préférences du compte ; **cerveau de session** = notes d'une conversation ; **cerveau Operator** = développement uniquement.
 - **Budget de contexte** et **compaction** sont deux réglages distincts par Dot, stockés sur la ligne `dots`.
-- Les **approbations HITL** couvrent les effets de bord MCP (1 h) et l'enregistrement de page.
+- Les **approbations HITL** couvrent les effets de bord MCP (1 h), les écritures sur les comptes externes et l'enregistrement de page.
+- Le **prompt système** est stable ; ce qui change à chaque tour part dans le **contexte du tour**, traité comme une donnée.
+- Les **appels annexes** (notes, compaction) peuvent utiliser un modèle dédié, réglé par Dot.

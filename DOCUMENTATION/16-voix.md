@@ -25,7 +25,7 @@ Le choix du moteur, de la voix, du modèle et du provider est enregistré par co
 
 ### Réglages disponibles
 
-Les champs sont dans `Settings` (`src/shared/types.ts`, l. 15-41) avec leurs bornes :
+Les champs sont dans `Settings` (`src/shared/types.ts`, l. 16-42) avec leurs bornes :
 
 | Champ | Valeurs | Défaut |
 |---|---|---|
@@ -102,13 +102,13 @@ POST /api/voice/calls/:id/compute     { toolCallId, request, transcript } → te
 POST /api/voice/calls/:id/end         { transcript, anchorMessageId } → reçu
 ```
 
-`/compute` est le pont entre la voix et le Dot : quand le modèle temps réel a besoin d'un vrai raisonnement, il demande un calcul borné (4000 caractères) et le serveur exécute un tour du DotAgent, avec le transcript courant fourni comme contexte **non fiable**.
+`/compute` est le pont entre la voix et le Dot : quand le modèle temps réel a besoin d'un vrai raisonnement, il demande un calcul borné (4000 caractères) et le serveur exécute un tour du DotAgent, avec le transcript courant fourni comme contexte **non fiable**. Ce tour passe par `Platform.turn()` : depuis le 2026-12-19, si la conversation est déjà occupée (tâche planifiée en cours, message envoyé à l'écrit), il attend qu'elle se libère au lieu d'échouer, ce qui peut allonger la réponse vocale. Sans carte de validation à l'écran, il ne peut ni approuver une action MCP ni écrire sur un compte externe.
 
 `/end` clôt l'appel et enregistre le transcript (20 000 caractères maximum). L'`anchorMessageId` permet de rattacher le reçu à une bulle du fil ; le message enregistré porte un préfixe dédié (`voice_receipt`) pour être reconnu comme tel.
 
 ### Prérequis
 
-`setup().voice` doit être vrai : `VOICE_API_KEY` et `VOICE_MODEL` définis, et aucune configuration manquante par ailleurs (`src/server/platform-config.ts`, l. 96). `VOICE_NAME` fixe le nom de voix demandé au modèle (valeur par défaut dans `.env.example`).
+`setup().voice` doit être vrai : `VOICE_API_KEY` et `VOICE_MODEL` définis, et aucune configuration manquante par ailleurs (`src/server/platform-config.ts`, l. 102). `VOICE_NAME` fixe le nom de voix demandé au modèle (valeur par défaut dans `.env.example`).
 
 ```
 VOICE_API_KEY=<cle>

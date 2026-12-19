@@ -93,7 +93,9 @@ Points à comprendre avant d'adapter :
 - **`Restart=always`** couvre les deux cas : plantage et arrêt volontaire. Le gestionnaire d'arrêt sort avec le code `1` si une étape échoue (`shutdown.ts:56`), ce qui déclenche aussi un redémarrage.
 - **`TimeoutStopSec=20`** : `SIGTERM` lance un arrêt ordonné avec une échéance interne de 8 s (`shutdown.ts:24-30`). En dessous de 10 s, systemd risque de tuer le processus pendant la fermeture des stores SQLite.
 - **`ProtectSystem=strict`** rend tout le système de fichiers en lecture seule, sauf `ReadWritePaths`. Le serveur lit `dist/`, `.env` et les binaires ; il n'écrit que dans `/var/lib/nevadots`. Si vous utilisez les outils PDF, ajoutez leur répertoire de travail temporaire si nécessaire — `PrivateTmp=true` fournit déjà un `/tmp` inscriptible.
-- **Aucun `ExecReload`** : le serveur ne gère que `SIGTERM` et `SIGINT` (`index.ts:310-311`). Un `SIGHUP` n'est pas interprété. Recharger = redémarrer.
+- **Aucun `ExecReload`** : le serveur ne gère que `SIGTERM` et `SIGINT` (`index.ts:326-327`). Un `SIGHUP` n'est pas interprété. Recharger = redémarrer.
+- **Outils PDF et `PATH`** : sans `PDFCRAFT_CLI_PATH`, le serveur cherche `pdfcraft-cli` dans le `PATH` du service puis dans `~/.local/bin` de son utilisateur. Avec `ProtectHome=true`, ce dernier est invisible : installez le binaire dans `/usr/local/bin` (présent dans le `PATH` par défaut de systemd) ou définissez `PDFCRAFT_CLI_PATH` dans `.env`. Introuvable, les outils PDF sont simplement absents.
+- **Télémétrie** : ajoutez `COPILOTKIT_TELEMETRY_DISABLED=true` dans `.env` ; après redémarrage, `journalctl -u nevadots | grep "telemetry enabled"` ne doit plus rien renvoyer pour ce démarrage.
 
 ### Alternative : `EnvironmentFile`
 
@@ -152,12 +154,33 @@ WantedBy=multi-user.target
 
 Différences avec l'unité applicative, toutes justifiées par le code :
 
-- **Pas de `ReadWritePaths`** : le service ne persiste rien. Il lance un Chromium headless, lit une page, ferme (`src/browser/index.ts:28-60`).
-- **`BROWSER_SECRET` doit être présent dans `.env` et faire au moins 24 caractères**, sinon le service lève au démarrage (`browser/index.ts:10-12`) et `Restart=always` le fera boucler. Vérifiez les logs, pas seulement `systemctl status`.
+- **Pas de `ReadWritePaths`** : le service ne persiste rien. Chaque requête lance son propre Chromium headless, lit une page, ferme (`src/browser/index.ts:35-73`). Depuis le 2026-12-19, au plus `BROWSER_CONCURRENCY` (défaut 2) tournent en même temps ; les suivantes attendent dans une file de `BROWSER_QUEUE_MAX` (8) pendant `BROWSER_QUEUE_TIMEOUT_MS` (30 s), puis reçoivent un `429` avec `Retry-After: 5` (`src/browser/gate.ts`). Comptez la RAM de deux Chromium. `GET /health` du service renvoie `running` et `queued`.
+- **`BROWSER_SECRET` doit être présent dans `.env` et faire au moins 24 caractères**, sinon le service lève au démarrage (`browser/index.ts:11-13`) et `Restart=always` le fera boucler. Vérifiez les logs, pas seulement `systemctl status`.
 - **`RestartSec=3`** plutôt que 2 : un lancement de Chromium raté mérite une pause.
-- Chromium est lancé avec `--disable-dev-shm-usage` (`browser/index.ts:53`), ce qui évite le classique `/dev/shm` trop petit sur VPS. Vous n'avez pas à redimensionner `/dev/shm`.
+- Chromium est lancé avec `--disable-dev-shm-usage` (`browser/index.ts:66`), ce qui évite le classique `/dev/shm` trop petit sur VPS. Vous n'avez pas à redimensionner `/dev/shm`.
 
-Le service n'écoute que sur `127.0.0.1:4311` par défaut (`browser/index.ts:133-134`) : il n'a rien à faire sur Internet.
+Le service n'écoute que sur `127.0.0.1:4311` par défaut (`browser/index.ts:148-149`) : il n'a rien à faire sur Internet.
+
+---
+
+## Pare-feu des ordinateurs des Dots (si vous utilisez les ordinateurs)
+
+Quand l'app tourne sur l'hôte et le superviseur OpenBot dans Docker, les conteneurs des Dots sont sur le bridge par défaut `docker0`. Sans filtrage, ils joignent votre LAN, l'hôte et les autres conteneurs. Le dépôt fournit un script et une unité oneshot qui les limitent à l'Internet public :
+
+```sh
+sudo install -m 755 deployment/computers/firewall.sh /usr/local/sbin/opendots-computers-firewall
+sudo install -m 644 deployment/computers/opendots-computers-firewall.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now opendots-computers-firewall.service
+```
+
+- Le script est idempotent (`apply`, `remove`, `status`) et doit tourner en **root sur l'hôte**.
+- L'unité est `PartOf=docker.service` : elle réapplique les règles quand Docker redémarre.
+- Avant de l'activer, vérifiez que `docker0` ne contient que des conteneurs `opendots-computer-*` : `docker network inspect bridge --format '{{range .Containers}}{{.Name}} {{end}}'`. Sinon le script refuse de s'appliquer (déplacez les autres conteneurs sur un réseau à eux).
+- Laissez `COMPUTER_NETWORK` **vide** dans `compose.computers.yml` : un réseau dédié couperait l'app de l'écran, du terminal et du navigateur des Dots.
+- La ligne `Documentation=` de l'unité fournie pointe un chemin de la machine de l'auteur : adaptez-la à votre installation (ou retirez-la), elle n'a pas d'effet sur le fonctionnement.
+
+Contrôle : `systemctl status opendots-computers-firewall`, `sudo iptables -S NEVADOTS-COMPUTERS-FWD`, `sudo iptables -S NEVADOTS-COMPUTERS-IN`. Réglages (`COMPUTER_DNS_SERVERS`, `COMPUTER_ALLOW_SHARED_BRIDGE`…) : [07 — Configuration](07-configuration.md#pare-feu-des-ordinateurs-script-hôte). Tests depuis un conteneur Dot : `docs/Nevadots/COMPUTERS.md`.
 
 ---
 
@@ -184,7 +207,7 @@ L'ordre de démarrage entre app et navigateur n'a pas d'importance : l'app ne co
 
 ## Journalisation
 
-Par défaut, tout va dans journald. Rien à configurer côté application : elle écrit sur `stdout`/`stderr`, et les erreurs non rattrapées sont journalisées avant un arrêt propre (`index.ts:312-322`).
+Par défaut, tout va dans journald. Rien à configurer côté application : elle écrit sur `stdout`/`stderr`, et les erreurs non rattrapées sont journalisées avant un arrêt propre (`index.ts:328-338`).
 
 Consulter :
 
@@ -215,9 +238,9 @@ Repères utiles dans les logs applicatifs :
 
 | Message | Signification |
 | --- | --- |
-| `NevaDots template listening on http://...` | Démarrage réussi (`index.ts:255`) |
-| `SECRETS_KEY is not set` | Stockage de secrets désactivé (`index.ts:61-71`) |
-| `[corpus] RAG désactivé` | `RAG_URL` vide, comportement normal (`index.ts:140`) |
+| `NevaDots template listening on http://...` | Démarrage réussi (`index.ts:271`) |
+| `SECRETS_KEY is not set` | Stockage de secrets désactivé (`index.ts:62-72`) |
+| `[corpus] RAG désactivé` | `RAG_URL` vide, comportement normal (`index.ts:148`) |
 | `[auth] bootstrap attempt (...)` | Tentative de création du premier compte, avec diagnostics d'origine |
 | `Shutdown deadline exceeded` | L'arrêt a dépassé 8 s : une opération bloque (`shutdown.ts:27`) |
 
@@ -255,7 +278,7 @@ journalctl -u nevadots -n 30 --no-pager
 
 ### La fenêtre entre build et restart
 
-`vite build` **vide puis réécrit** `dist/client` (`vite.config.ts:12-13`). Pendant les quelques secondes du build, le serveur en cours d'exécution peut servir un `index.html` neuf pointant vers des assets pas encore écrits : quelques `404` transitoires côté navigateur, et un rechargement à faire.
+`vite build` **vide puis réécrit** `dist/client` (`vite.config.ts:20-21`). Pendant les quelques secondes du build, le serveur en cours d'exécution peut servir un `index.html` neuf pointant vers des assets pas encore écrits : quelques `404` transitoires côté navigateur, et un rechargement à faire.
 
 Trois façons de la réduire :
 
@@ -263,7 +286,7 @@ Trois façons de la réduire :
 2. **Build dans un répertoire de release**, puis bascule atomique du lien symbolique et redémarrage. Plus propre, plus de pièces mobiles.
 3. **Build puis restart immédiat**, en acceptant la fenêtre. Ne faites surtout pas l'inverse (restart puis build) : vous serviriez l'ancien `dist` avec le nouveau processus.
 
-`index.html` est servi en `Cache-Control: no-store` (`index.ts:230-241`) précisément pour que les clients ne restent pas bloqués sur une coquille périmée après un déploiement.
+`index.html` est servi en `Cache-Control: no-store` (`index.ts:246-257`) précisément pour que les clients ne restent pas bloqués sur une coquille périmée après un déploiement.
 ### Rollback
 
 ```sh
@@ -286,12 +309,14 @@ La base SQLite n'est **pas** versionnée avec le code : un rollback de code ne d
 | HTTP + base | `curl -fsS http://127.0.0.1:4310/health` | `{"status":"ok"}` |
 | Port | `ss -ltnp \| grep 4310` | écoute sur `127.0.0.1:4310` |
 | Redémarrages | `systemctl show nevadots -p NRestarts` | stable dans le temps |
+| Pare-feu des Dots | `systemctl is-active opendots-computers-firewall` | `active` (si installé) |
+| Relances provider | `journalctl -u nevadots \| grep -c "relance"` | rare ; une hausse signale un provider instable |
 
-`/health` touche réellement SQLite (`app.ts:1108-1116`) : c'est une sonde de vivacité **et** de disponibilité de la base, pas un simple `200` statique. Un `503` signale un disque plein, des permissions cassées ou un fichier verrouillé.
+`/health` touche réellement SQLite (`app.ts:1130-1138`) : c'est une sonde de vivacité **et** de disponibilité de la base, pas un simple `200` statique. Un `503` signale un disque plein, des permissions cassées ou un fichier verrouillé.
 
 **Ne lancez jamais deux instances applicatives sur le même `DATABASE_PATH`.** SQLite en WAL tolère des lecteurs concurrents, pas deux écrivains indépendants avec des vues divergentes. Une seule unité, un seul processus.
 
-Un `uncaughtException` provoque un arrêt propre puis un redémarrage par systemd (`index.ts:319-322`) : c'est voulu. Une promesse rejetée, elle, est journalisée sans tuer le processus (`index.ts:316-318`), pour qu'un outil défaillant n'interrompe pas un tour en cours.
+Un `uncaughtException` provoque un arrêt propre puis un redémarrage par systemd (`index.ts:335-338`) : c'est voulu. Une promesse rejetée, elle, est journalisée sans tuer le processus (`index.ts:332-334`), pour qu'un outil défaillant n'interrompe pas un tour en cours.
 
 ---
 
@@ -307,6 +332,9 @@ Un `uncaughtException` provoque un arrêt propre puis un redémarrage par system
 - [ ] `/health` répond `ok` et le port n'écoute qu'en loopback.
 - [ ] Un reverse proxy termine le TLS devant 4310, avec `TRUST_PROXY=true`.
 - [ ] La sauvegarde couvre la base **et** `SECRETS_KEY`.
+- [ ] `COPILOTKIT_TELEMETRY_DISABLED=true` dans `.env` ; plus de `telemetry enabled` au démarrage.
+- [ ] `pdfcraft-cli` installé dans un dossier du `PATH` du service (ou `PDFCRAFT_CLI_PATH`) si vous voulez les outils PDF.
+- [ ] Avec des ordinateurs de Dots : `opendots-computers-firewall.service` actif, `COMPUTER_NETWORK` vide, règles présentes après un `sudo systemctl restart docker`.
 
 Suite : [24 — Déploiement Docker](24-deploiement-docker.md) pour l'alternative conteneurisée.
 
@@ -318,3 +346,4 @@ Suite : [24 — Déploiement Docker](24-deploiement-docker.md) pour l'alternativ
 - Le service navigateur exige `BROWSER_SECRET` ≥ 24 caractères, sinon il boucle en échec de démarrage.
 - `ProtectSystem=strict` + `ReadWritePaths=/var/lib/nevadots` donne un durcissement réel sans casser l'écriture des données.
 - Une seule instance applicative par fichier SQLite.
+- Avec des ordinateurs de Dots sur l'hôte : unité `opendots-computers-firewall.service` (Internet public seulement), `COMPUTER_NETWORK` vide.

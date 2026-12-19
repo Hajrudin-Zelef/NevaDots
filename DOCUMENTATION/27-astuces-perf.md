@@ -48,8 +48,9 @@ NevaDots est conçu pour ça (`src/server/agent-prompt.ts`) :
 
 - la date est injectée **au jour près** (`nowDay` + `nowIso`), jamais à l'heure ;
 - le prompt interdit explicitement de citer l'heure ;
-- le préfixe (persona, flow, sécurité, règles) est stable d'un tour à l'autre ;
-- les blocs variables (mémoire, page, notes, corpus) sont placés **après** le préfixe.
+- le prompt système (persona, flow, sécurité, règles) est stable d'un tour à l'autre ;
+- depuis le 2026-12-19, les blocs variables d'un tour (page ouverte, notes de session, skills suggérées, corpus, accusé d'une mémoire enregistrée) ne sont plus dans le prompt système ; les préférences du compte y restent, car elles changent rarement : ils partent dans un bloc `[TURN CONTEXT]` en tête du **dernier** message utilisateur, donc **après** l'historique (`src/server/prompt-cache.ts`). Avant, un changement de note ou de page invalidait tout l'historique qui suivait le prompt système ; désormais l'historique reste servi depuis le cache au premier appel de chaque tour ;
+- vers OpenRouter, l'en-tête `x-session-id` garde la conversation sur le même fournisseur (cache chaud).
 
 Résultat mesuré : ~85 % de hit en chat, et un deuxième tour quasi instantané sur le même prompt.
 
@@ -59,7 +60,8 @@ Résultat mesuré : ~85 % de hit en chat, et un deuxième tour quasi instantané
 - changer les outils disponibles (toggle, groupe chargé, capacité du modèle) ;
 - réordonner les messages ou réécrire l'historique ;
 - redémarrer ou rebrancher le modèle (cache vidé) ;
-- changer le modèle ou la quantification.
+- changer le modèle ou la quantification ;
+- une compaction qui prolonge son résumé (le résumé déjà fait, lui, est rendu à l'identique tant que le début de la conversation ne change pas).
 
 Un « premier tour lent » après un redémarrage est donc **normal**. Un dixième tour lent sur le même prompt mérite une enquête.
 
@@ -81,7 +83,7 @@ curl -s http://127.0.0.1:8080/v1/chat/completions \
   }'
 ```
 
-Gain relevé : **TTFT ~18 s → ~0,5 s** sur le même prompt. Le préfixe doit être le vrai, avec la bonne date et les mêmes outils ; sinon le warmup ne réutilise rien.
+Gain relevé : **TTFT ~18 s → ~0,5 s** sur le même prompt. Le préfixe doit être le vrai, avec la bonne date et les mêmes outils ; sinon le warmup ne réutilise rien. Depuis que le contexte du tour est sorti du prompt système (2026-12-19), ce préfixe ne dépend plus des notes ni de la page : un warmup reste valable toute la journée pour un même Dot, tant que ses réglages, ses outils et les préférences du compte ne changent pas.
 
 Un warmup hooké au script de branchement, en best-effort, évite le « premier message qui pend » après chaque bascule. Voir [09 — LLM local](09-llama-local.md).
 
@@ -95,7 +97,7 @@ C'est la règle la plus utile :
 - les suivants réutilisent le cache ;
 - le **tok/s affiché** mélangeait autrefois pré-remplissage et décodage, ce qui donnait des chiffres absurdes (5 tok/s perçus pour 14 réels).
 
-L'interface corrige déjà cela (`src/client/Chat.tsx`) :
+L'interface corrige déjà cela (`src/client/RunClock.tsx`, minuteur isolé du transcript depuis le 2026-12-19 : il se met à jour chaque seconde sans redessiner tout le fil) :
 
 - `firstTokOffset` mémorise l'instant du premier **texte de réponse** (pas la réflexion) ;
 - `decodeSecs = max(1, elapsed − firstTokOffset)` ;
@@ -142,7 +144,22 @@ Ce ne sont pas des détails : sans bornes, un `JSON.stringify` de mémoires ou u
 
 ### Le budget par Dot
 
-Chaque Dot peut avoir un `contextBudget` : `32768`, `65536`, `131072`, ou `null` (Max). Un petit budget force la compaction plus tôt et réduit le pré-remplissage maximal ; `null` laisse le contexte natif maximal.
+Chaque Dot peut avoir un `contextBudget` : `32768`, `65536`, `131072`, ou `null` (Max). Un petit budget force la compaction plus tôt et réduit le pré-remplissage maximal ; `null` vaut 256K. Définissez `OPENAI_CONTEXT_WINDOW` à la vraie fenêtre de votre modèle : elle borne la fenêtre de compaction de tous les Dots, pour qu'un modèle à 128K ne soit pas traité comme un 256K (`compactionWindow`, `src/server/context-compaction.ts`).
+
+### Ce que NevaDots économise sans perte
+
+Le lot « tokens » du 2026-12-19 réduit l'entrée sans rien jeter que le modèle ne puisse relire :
+
+| Mesure | Effet | Source |
+| --- | --- | --- |
+| Contexte du tour après l'historique | l'historique reste en cache d'un tour à l'autre | `prompt-cache.ts` |
+| Captures d'écran | 2 gardées en image dans la boucle d'un tour ; les plus anciennes deviennent une ligne de texte | `screenshot-middleware.ts` (`MAX_SCREENSHOTS_IN_CONTEXT`) |
+| Sorties de commande | bornées à 8 000 caractères en gardant le **début et la fin** (30 % / 70 %), là où sont les erreurs de build et de test | `computer-service.ts`, `clipHeadTail` |
+| Compaction | tout le milieu est lu par morceaux de 64 000 caractères ; un résumé fait n'est jamais refait | `context-compaction.ts`, `magic-compaction.ts` |
+| Appels annexes | notes de session et résumés peuvent passer par un modèle léger, sans réflexion | `aux-model.ts`, `AGENT_AUX_*` ou réglage du Dot |
+| Réflexion auto | une question courte avec un mot comme « erreur » ou « bug » passe en `medium` au lieu de `high` | `reasoning-effort.ts` |
+
+Les appels de résumé sont comptés dans l'usage : vous voyez ce qu'ils coûtent dans le panneau de consommation.
 
 ### Les groupes d'outils paresseux
 
@@ -220,4 +237,6 @@ Elle disparaît dès le premier token ou la première réflexion, et ne sort **j
 - Le cache KV fait tout le ressenti : ~59 s à froid contre ~0,5 s à chaud sur un gros prompt ; garder le préfixe stable (date au jour près, pas d'heure).
 - Le warmup après (re)branchement ramène le TTFT de ~18 s à ~0,5 s — à re-mesurer chez vous.
 - Le toggle d'outils réduit le prompt d'environ moitié : le meilleur levier pour un chat simple.
+- Le contexte du tour vit après l'historique : notes de session, page et corpus ne cassent plus le cache de la conversation.
+- Captures (2 max), sorties de commande (début + fin) et résumés réutilisés limitent l'entrée sans perte d'information.
 - Ne jamais conclure sur le premier message ; l'interface exclut déjà le pré-remplissage du tok/s affiché.

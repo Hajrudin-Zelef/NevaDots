@@ -165,6 +165,7 @@ Si votre version de LiteLLM n'expose pas `/model/info`, rien ne casse : la sonde
 | 401 | clé maître différente entre NevaDots et la passerelle | réaligner `LITELLM_API_KEY` |
 | 429 | quota amont atteint | attendre, changer de clé/modèle |
 | 5xx | amont indisponible, ou passerelle en cours de démarrage | vérifier les logs LiteLLM |
+| 429/5xx jamais relancés | passerelle en loopback : NevaDots ne relance pas une cible locale | régler les relances côté LiteLLM (`num_retries`) |
 | Le modèle local répond avec le mauvais nom | deux entrées pointent le même serveur | une seule entrée stable |
 | Ancienne clé toujours utilisée | conteneur non recréé | `up -d --force-recreate` |
 

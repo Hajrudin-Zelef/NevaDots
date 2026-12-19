@@ -8,7 +8,7 @@ Une tâche planifiée est un prompt exécuté sans navigateur ouvert : le DotAge
 POST /api/tasks
 ```
 
-Corps (`src/server/app.ts`, l. 851-900) :
+Corps (`src/server/app.ts`, l. 873-922) :
 
 | Champ | Contrainte |
 |---|---|
@@ -32,7 +32,7 @@ PUT /api/tasks/:id/schedule
 { "cron": "0 9 * * 1-5", "timezone": "Europe/Paris" }
 ```
 
-Les deux modes sont **exclusifs** : poser l'un efface l'autre (`src/server/store.ts`, l. 555-575). Une requête qui envoie les deux est refusée.
+Les deux modes sont **exclusifs** : poser l'un efface l'autre (`src/server/store.ts`, l. 557-577). Une requête qui envoie les deux est refusée.
 
 Le cron est à **5 champs** et validé deux fois (`src/server/cron.ts`) :
 
@@ -59,21 +59,24 @@ POST /api/tasks/:id/actions  { "action": "run" | "pause" | "cancel" | "resume" }
 Le runner tourne dans le processus serveur (`src/server/runner.ts`) :
 
 - tick toutes les **1000 ms** ;
-- **un seul run actif à la fois** : si un run tourne, le tick ne fait rien. Deux tâches dues ne partent donc jamais en parallèle ;
-- bail (`lease`) de **180 secondes**, renouvelé par le fait que le run est actif ;
+- **plusieurs runs en parallèle** depuis le 2026-12-19 : chaque tick réclame des tâches tant qu'il reste des places, jusqu'à `SCHEDULER_CONCURRENCY` (défaut **2**). Une tâche longue ne bloque plus les autres ; les ticks suivants comblent les places libérées sans attendre la fin des runs longs ;
+- bail (`lease`) de **180 secondes**, **renouvelé chaque minute** par le run actif (`renewLease`) : sans ce renouvellement, un run de plus de 3 min aurait pu être réclamé une seconde fois en parallèle ;
 - contrôle de propriété toutes les **100 ms** : si le bail est révoqué (réglages changés, tâche annulée), le run est interrompu ;
 - plafond mural de **10 minutes** par run (`RESEARCH_TIMEOUT_MS`, défaut), avec un message explicite en cas de dépassement.
 
-L'exécution réutilise `Platform.turn(threadId, prompt, signal, { opendotsSource: 'scheduled_task' })` (`src/server/index.ts`, l. 161-174) : c'est le **même DotAgent**, construit avec le compte propriétaire de la tâche. Les messages produits portent le préfixe `opendots:scheduled_task:`, ce qui permet de les reconnaître dans le fil.
+L'exécution réutilise `Platform.turn(threadId, prompt, signal, { opendotsSource: 'scheduled_task' })` (`src/server/index.ts`, l. 174-187) : c'est le **même DotAgent**, construit avec le compte propriétaire de la tâche. Les messages produits portent le préfixe `opendots:scheduled_task:`, ce qui permet de les reconnaître dans le fil.
+
+Avant d'écrire dans la conversation, le tour **attend qu'elle soit libre** : si une autre tâche y tourne, ou si vous êtes en train d'y discuter, il patiente (contrôle chaque seconde) au lieu d'échouer sur « Thread already running » (`waitForIdleThread`, `src/server/headless.ts`). Cette attente compte dans le plafond de 10 minutes du run.
 
 Conséquences directes :
 
 - les outils disponibles sont ceux du Dot, avec ses permissions ;
+- une écriture sur un compte externe ou un outil MCP qui modifie quelque chose ne peut pas être approuvée sans navigateur : l'outil répond qu'il faut continuer dans l'application web ;
 - les mémoires du compte sont injectées si `memoryAllowed` ;
 - un compte en pause ne fait pas tourner ses tâches ;
 - une tâche dont le propriétaire a coupé la recherche n'est pas réclamée du tout.
 
-Cette dernière règle mérite d'être connue : `claim()` **saute silencieusement** les tâches des comptes en pause ou sans recherche (`src/server/store.ts`, l. 611-616). La tâche reste due, mais rien ne s'exécute et rien ne le signale dans son historique. C'est la première chose à vérifier quand « une tâche ne part pas ».
+Cette dernière règle mérite d'être connue : `claim()` **saute silencieusement** les tâches des comptes en pause ou sans recherche (`src/server/store.ts`, l. 613-618). La tâche reste due, mais rien ne s'exécute et rien ne le signale dans son historique. C'est la première chose à vérifier quand « une tâche ne part pas ».
 
 ## Reprise après redémarrage
 
@@ -88,7 +91,7 @@ En résumé : rien n'est perdu, mais rien n'est rejoué. C'est à l'utilisateur 
 
 ## Échec, backoff et récurrence
 
-Sur échec (`fail()` dans `src/server/store.ts`, l. 686-730) :
+Sur échec (`fail()` dans `src/server/store.ts`, l. 701-745) :
 
 - **tâche récurrente** — la récurrence **survit** à l'échec. `failCount` augmente, et dès le 2e échec consécutif un backoff exponentiel s'applique : `2^n` minutes, plafonné à **24 heures**. La prochaine échéance est `max(échéance naturelle, maintenant + backoff)`. `lastError` est conservé, `lastStatus` vaut `failed`. Un succès remet `failCount` à 0 et `lastStatus` à `ok`.
 - **tâche unique** — statut `failed`, pas de reprise automatique. Il faut relancer explicitement.
@@ -112,19 +115,19 @@ GET /api/tasks/:id  → { task, events, runs }
 | `failCount` | échecs consécutifs (pilote le backoff) |
 | `intervalSeconds` / `cron` / `timezone` | récurrence effective |
 
-`skipped_busy` est déclaré dans le type mais **n'est pas émis par le store actuel** : quand un run est déjà actif, le runner ne réclame simplement pas la tâche, sans la marquer. Ne l'attendez pas dans l'historique.
+`skipped_busy` est déclaré dans le type mais **n'est pas émis par le store actuel** : quand toutes les places sont prises, le runner ne réclame simplement pas la tâche, sans la marquer. Ne l'attendez pas dans l'historique.
 
 `events` est le journal lisible (« Task added to the queue. », « Run started. », « Run completed. », « Run failed (…). Next run scheduled. »). `runs` contient les résultats enregistrés.
 
 ### Dans l'interface
 
-- La liste des tâches (`src/client/TaskPresentation.tsx`) affiche `Next <date> · <récurrence> · <dernière mise à jour>` et un statut lisible : « Scheduled » pour une tâche terminée avec échéance, sinon le statut capitalisé.
-- Le détail affiche, en cas d'échec : `Dernier sort : échec — <message>` suivi de la prochaine exécution, ou de « (récurrence arrêtée) » si `nextRunAt` est nul (`src/client/App.tsx`, l. 1950-1960).
+- La liste des tâches (`src/client/TaskPresentation.tsx`) affiche `Prochaine : <date> · <récurrence> · <dernière mise à jour>` (récurrence « Toutes les N min » ou « Toutes les N h ») et un statut en français : « Planifiée » pour une tâche terminée avec échéance, sinon En file, En cours, En pause, Terminée, Échouée, Interrompue ou Annulée. Les boutons sont traduits depuis le 2026-12-19 : Mettre en pause, Relancer, Relancer après vérification, Reprendre la tâche, Reprendre / Suspendre la planification, Modifier la planification ou Planifier, Annuler (`TaskActions.tsx`).
+- Le détail affiche, en cas d'échec : `Dernier sort : échec — <message>` suivi de la prochaine exécution, ou de « (récurrence arrêtée) » si `nextRunAt` est nul (`src/client/App.tsx`, l. 1947-1957).
 - Le rail d'activité montre aussi `nextRunAt` sous forme d'heure (`src/client/ActivityPanel.tsx`).
 
 ## Créer une tâche depuis l'interface
 
-Le menu **+** du composer → « Planifier une tâche » ouvre une boîte avec trois choix de récurrence (`src/client/WorkspaceDialog.tsx`, l. 596-640) :
+Le menu **+** du composer → « Planifier une tâche » ouvre une boîte avec trois choix de récurrence (`src/client/WorkspaceDialog.tsx`, l. 613-657) :
 
 - **Une seule fois, à une heure précise** — champ date/heure locale, envoyé en `runAt` ;
 - **Répéter** — « Chaque minute (test) », « Chaque heure », « Chaque jour », « Chaque semaine », envoyé en `intervalSeconds` (60 / 3600 / 86400 / 604800).
@@ -140,8 +143,8 @@ Le cron à 5 champs n'est pas proposé dans cette boîte : il s'ajoute par `PUT 
 | Plafond | Valeur | Où |
 |---|---|---|
 | Tick du runner | 1 s | `src/server/runner.ts` |
-| Runs simultanés | 1 | `src/server/runner.ts` |
-| Bail (lease) | 180 s | `src/server/store.ts` |
+| Runs simultanés | 2 (`SCHEDULER_CONCURRENCY`) | `src/server/runner.ts`, `src/server/index.ts` |
+| Bail (lease) | 180 s, renouvelé toutes les 60 s | `src/server/store.ts`, `src/server/runner.ts` |
 | Contrôle de propriété | 100 ms | `src/server/runner.ts` |
 | Durée d'un run | 10 min (`RESEARCH_TIMEOUT_MS`) | `src/server/runner.ts` |
 | Retard signalé `late` | > 10 min | `src/server/store.ts` |
@@ -157,7 +160,7 @@ Dans cet ordre :
 2. **`nextRunAt` est-il dans le futur ?** Après plusieurs échecs, le backoff peut repousser de plusieurs heures. `failCount` et `lastError` le disent.
 3. **La tâche a-t-elle un `threadId` ?** Une tâche héritée sans conversation échoue avec `This legacy task has no conversation.`
 4. **Le cron a-t-il une prochaine échéance ?** Un cron impossible est refusé à la création, mais un changement de fuseau peut décaler l'heure attendue.
-5. **Un autre run est-il actif ?** Un seul run à la fois : une tâche due attend que le run en cours se termine.
+5. **Les places sont-elles prises ?** Au plus `SCHEDULER_CONCURRENCY` runs à la fois (2 par défaut) : une tâche due attend qu'une place se libère. Une tâche peut aussi attendre que sa **conversation** soit libre (autre tâche dans le même fil, ou discussion en cours).
 6. **Le serveur a-t-il redémarré pendant le run ?** Le statut sera `interrupted` avec le message du bail expiré — il faut relancer.
 7. **Le plafond de 10 minutes est-il atteint ?** Le run est arrêté avec un message de limite de temps, et la tâche échoue.
 
@@ -165,7 +168,8 @@ Dans cet ordre :
 
 - Une tâche est un prompt exécuté par le **même DotAgent**, dans une conversation existante (`threadId` obligatoire).
 - Récurrence : intervalle (60 s à 1 an) **ou** cron 5 champs + fuseau IANA, jamais les deux ; un cron sans échéance future est refusé.
-- Un seul run à la fois, bail de 180 s, plafond de 10 min, contrôle de propriété toutes les 100 ms.
+- 2 runs en parallèle par défaut (`SCHEDULER_CONCURRENCY`), bail de 180 s renouvelé chaque minute, plafond de 10 min, contrôle de propriété toutes les 100 ms.
+- Un tour planifié attend que sa conversation soit libre au lieu d'échouer.
 - Après redémarrage, un run `running` devient `interrupted` et **n'est jamais rejoué** ; une tâche en retard s'exécute avec `lastStatus: 'late'`.
 - Une récurrence survit à l'échec, avec un backoff `2^n` minutes plafonné à 24 h ; une tâche unique échouée s'arrête.
 - Une tâche ne part pas ? Vérifier d'abord pause/recherche du compte, puis `nextRunAt`, `failCount` et `lastError`.

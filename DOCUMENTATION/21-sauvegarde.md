@@ -19,10 +19,14 @@ Références : `src/server/index.ts` (chemins, arrêt propre), `src/server/store
 
 Le fichier SQLite contient **tout le contenu applicatif** : conversations, pages, comptes. Il n'est pas chiffré. Voir §5.
 
+Depuis le 2026-12-19, la persistance des conversations est **append-only** : un run terminé est ajouté à `runner_runs`, jamais réécrit. Une longue conversation garde donc tous ses runs en base, même ceux que la mémoire du serveur ne garde plus (100 runs par thread) ; la base grossit en conséquence. Les réglages du modèle annexe d'un Dot sont dans la colonne `dots.auxModel`.
+
 ## 2. Ce qui n'est pas dans `data/`
 
 - **Les conteneurs des Dots** : leurs fichiers et profils navigateur vivent dans des volumes Docker nommés, créés par le superviseur OpenBot. Une sauvegarde de `data/` ne les couvre pas. Pour les préserver : `docker volume ls` puis sauvegarde du volume, ou export du workspace depuis l'onglet Fichiers du Dot.
 - **Les binaires PDF** (`pdfcraft-cli`, `ocrmypdf`) : installés sur l'hôte, réinstallables.
+- **Le pare-feu des ordinateurs** (`/usr/local/sbin/opendots-computers-firewall` et l'unité `opendots-computers-firewall.service`) : copies de `deployment/computers/`, réinstallables depuis le dépôt. Si vous avez adapté l'unité (`COMPUTER_DNS_SERVERS`, `COMPUTER_ALLOW_SHARED_BRIDGE`), sauvegardez votre version ou notez vos valeurs.
+- **Le fichier `.env`** : il porte `SECRETS_KEY`, `ADMIN_MASTER_PASSWORD` et vos réglages (télémétrie coupée, `AGENT_AUX_*`…) ; sauvegardez-le à part, chiffré.
 - **Les dépendances** (`node_modules`) : `npm ci` les reconstruit.
 - **Les builds** (`dist/`) : `npm run build` les reconstruit.
 
@@ -120,7 +124,7 @@ rsync -a /chemin/backup/session-brains/ data/session-brains/
 rsync -a /chemin/backup/skills/ data/skills/
 ```
 
-Base et pièces jointes doivent venir **de la même sauvegarde** : la propriété des fichiers est dans la table `attachment_users` (`store.ts:110`), un `file` sans ligne en base répond 404.
+Base et pièces jointes doivent venir **de la même sauvegarde** : la propriété des fichiers est dans la table `attachment_users` (`store.ts:112`), un `file` sans ligne en base répond 404.
 
 ### 6.4 Restaurer `.env`
 

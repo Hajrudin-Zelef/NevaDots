@@ -81,9 +81,27 @@ Points importants :
 
 - **synthèse vocale** (`src/server/tts-routes.ts`) : une ligne avec `dotId: null`, tokens et coût `null` — l'appel est **tracé**, pas tarifé ;
 - **traduction** (`src/server/workspace-routes.ts`) : tokens réels si le provider les renvoie, sinon approximation `caractères / 4`, pour que le quota mensuel voie la dépense ;
-- **résumé automatique de session** : les tokens du résumeur sont comptés sur le Dot courant.
+- **résumé automatique de session** : les tokens du résumeur sont comptés sur le Dot courant ;
+- **résumés de compaction** (native et `magic-compact`) : comptés depuis le 2026-12-19, une ligne par appel de résumé, sur le Dot courant, avec le modèle réellement servi.
+
+Ces deux derniers passent par le modèle des **appels annexes** : si vous en réglez un (variables `AGENT_AUX_*` ou réglage « Appels annexes » du Dot, voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes)), leur coût est calculé avec le prix de ce modèle. C'est le levier pour faire baisser le coût des longues conversations sans toucher au modèle qui répond.
 
 Conséquence : le nombre d'« appels » du panneau Usage n'est pas le nombre de messages de chat.
+
+---
+
+## Ce qui fait baisser la facture sans réglage
+
+Le lot « tokens » du 2026-12-19 réduit l'entrée envoyée au modèle, donc le coût, sans rien perdre :
+
+- **préfixe stable** : ce qui change à chaque tour est placé après l'historique, qui reste ainsi relu depuis le cache du fournisseur (`cachedTokens` plus élevé, facturé 0,1× à 0,26×) ;
+- **OpenRouter** : l'en-tête `x-session-id` garde la conversation sur le même fournisseur, donc sur un cache chaud ;
+- **résumés réutilisés** : un résumé de compaction déjà fait n'est jamais refait ;
+- **captures bornées** : 2 captures d'écran au plus en image dans la boucle d'un tour ;
+- **sorties de commande** : 8 000 caractères au plus, début + fin ;
+- **réflexion auto** : une question courte avec un mot comme « erreur » passe en `medium` plutôt qu'en `high`.
+
+Pour vérifier l'effet : le pourcentage « en cache » du panneau Usage et le `⇅ cached` de la barre de tokens doivent monter sur une conversation longue.
 
 ---
 
@@ -144,7 +162,7 @@ Le panneau est en lecture seule : il n'édite ni prix ni budget.
 
 ## La barre de tokens du chat
 
-Pendant et après un tour, le composer affiche (`src/client/Chat.tsx`) :
+Pendant et après un tour, le composer affiche (`src/client/RunClock.tsx` pour le minuteur et le débit, isolés du transcript depuis le 2026-12-19 ; `src/client/Chat.tsx` pour les cumuls) :
 
 - le temps écoulé, et la part de **pré-remplissage** quand elle est connue ;
 - les tokens de sortie estimés en direct (`caractères / 4`) et le **débit de décodage** ;
@@ -161,12 +179,19 @@ Le débit affiché exclut volontairement le temps de pré-remplissage : sinon un
 - **Logs** : le serveur écrit sur `stdout`/`stderr`, récupérés par systemd/journald en déploiement systemd. Messages utiles :
   - `[agent] turn cost limit reached ($… > $…) for dot …` ;
   - `[model] premier token > … ms — bascule vers …` ;
+  - `[model] HTTP <statut> — relance n/2 dans <délai> ms` (erreur passagère du provider relancée) ;
+  - `[model] appels annexes : <modèle> (<provider>), effort …` au démarrage, si un modèle annexe est réglé par l'env ;
+  - `SqliteAgentRunner: persistance du thread … échouée (réessayée au prochain run).` ;
   - `[corpus] … extrait(s) injecté(s)` ;
   - `[agent]` et erreurs API génériques.
 - **Journald** : `journalctl -u <service> -f` (le nom de l'unité dépend de votre déploiement ; voir [23 — Déploiement systemd](23-deploiement-systemd.md)).
 - **Métriques système** : `GET /api/metrics` expose des mesures d'hôte best-effort (CPU, mémoire, réseau, disque) lues dans `/proc` (`src/server/metrics.ts`). Ce n'est pas un backend de métriques applicatives.
 
+- **Service navigateur** : son `GET /health` renvoie aussi `running` (Chromium en cours) et `queued` (requêtes en attente), utile pour dimensionner `BROWSER_CONCURRENCY`.
+
 Il n'y a **pas** d'endpoint Prometheus/OpenTelemetry dans le code. L'observabilité se limite à SQLite (`usage`), `/health`, `/api/metrics` (hôte) et les logs.
+
+> **Télémétrie CopilotKit ≠ observabilité.** Le SDK CopilotKit envoie par défaut une télémétrie d'usage vers son éditeur (`[CopilotKit Runtime] telemetry enabled` au démarrage). Elle ne vous sert à rien sur une instance privée : coupez-la avec `COPILOTKIT_TELEMETRY_DISABLED=true` (voir [20 — Sécurité](20-securite.md)).
 
 ---
 
@@ -188,7 +213,8 @@ Pour éviter les fausses conclusions :
 
 - `MODEL_PRICES_USD_PER_M` est une table best-effort : local et routes gratuites à `[0, 0]`, modèle absent → `null`, jamais 0 inventé.
 - Le cache est facturé 0,1× par défaut, ≈0,26× pour DeepSeek, avec des prix exacts pour certaines familles.
-- Une ligne `usage` par appel modèle, en best-effort ; TTS et traduction écrivent aussi, avec des coûts souvent `null` ou approximés.
+- Une ligne `usage` par appel modèle, en best-effort ; TTS et traduction écrivent aussi, avec des coûts souvent `null` ou approximés ; les résumés (notes, compaction) sont comptés, au prix du modèle annexe s'il y en a un.
+- Préfixe stable, `x-session-id` OpenRouter, résumés réutilisés et captures bornées augmentent la part relue en cache.
 - Plafond par tour : **1 $** par défaut (`AGENT_MAX_TURN_COST_USD`) ; un modèle non tarifé échappe au plafond.
 - Limite mensuelle par compte : contrôle dur au démarrage du tour, aussi appliqué à la voix et à la traduction.
 - `/health` prouve la base ; le panneau Usage et la barre de tokens affichent `~` dès que le coût est inconnu.

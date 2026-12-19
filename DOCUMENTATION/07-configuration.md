@@ -24,9 +24,9 @@ Le chargement du fichier est optionnel (`--env-file-if-exists`) : sans `.env`, l
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `HOST` | `127.0.0.1` | Interface d'écoute (`index.ts:22`). Laisser en loopback et mettre un proxy devant. |
-| `PORT` | `4310` | Port HTTP (`index.ts:23`). |
-| `DATABASE_PATH` | `data/opendots.sqlite` | Fichier SQLite unique : conversations, pages, comptes, réglages, usage (`index.ts:33`). Relatif au dossier de travail. |
+| `HOST` | `127.0.0.1` | Interface d'écoute (`index.ts:23`). Laisser en loopback et mettre un proxy devant. |
+| `PORT` | `4310` | Port HTTP (`index.ts:24`). |
+| `DATABASE_PATH` | `data/opendots.sqlite` | Fichier SQLite unique : conversations, pages, comptes, réglages, usage (`index.ts:34`). Relatif au dossier de travail. |
 | `ATTACHMENTS_DIR` | `data/attachments` | Pièces jointes et fichiers générés (`attachment-routes.ts:10-11`). À pointer vers un volume en production. |
 | `SESSION_BRAIN_DIR` | `data/session-brains` | Notes par conversation (`session-brain.ts:100`). |
 | `SESSION_BRAIN_RAM_BYTES` | `1073741824` (1 GiB) | Plafond du cache chaud (`session-brain.ts:20`). |
@@ -35,8 +35,8 @@ Le chargement du fichier est optionnel (`--env-file-if-exists`) : sans `.env`, l
 | `SESSION_BRAIN_MAX_BYTES` | `32768` | Taille max des notes utiles par session (`session-brain.ts:23`). |
 | `SESSION_BRAIN_PROMPT_BYTES` | `2048` | Part injectée dans le prompt (`session-brain.ts:24`). |
 | `APP_ORIGIN` | vide | Origines navigateur autorisées, séparées par virgules, scheme+host+port exacts, sans slash final (`app-origin.ts:1-13`). Vide hors dev ⇒ l'origine de la requête fait foi. **Obligatoire derrière un proxy.** |
-| `TRUST_PROXY` | `false` | `true` ⇒ la clé de rate-limit lit `X-Forwarded-For` (`app.ts:194-201`). À n'activer **que** derrière un proxy de confiance : sinon un client forge l'en-tête et fait tourner les compteurs. |
-| `RATE_LIMIT_PER_MIN` | `1000` | Limite par IP sur `/api/*` ; `0` désactive (`app.ts:212-216`). Un bucket séparé limite login/reset/bootstrap à 5/min (`app.ts:221`). |
+| `TRUST_PROXY` | `false` | `true` ⇒ la clé de rate-limit lit `X-Forwarded-For` (`app.ts:198-212`), en prenant l'entrée la plus à **droite** (celle ajoutée par votre proxy, `$proxy_add_x_forwarded_for` chez nginx) : depuis le 2026-12-19, un client ne peut plus contourner l'anti-brute-force de `/api/auth/login` en changeant l'en-tête. À n'activer **que** derrière un proxy de confiance, qui doit être le seul à joindre l'app. |
+| `RATE_LIMIT_PER_MIN` | `1000` | Limite par IP sur `/api/*` ; `0` désactive (`app.ts:223-227`). Un bucket séparé limite login/reset/bootstrap à 5/min (`app.ts:232`). |
 | `OWNER_ID` | `opendots-owner` | Vestige mono-utilisateur : **aucune occurrence dans `src/`**, inerte. Conservé dans `.env.example` pour compatibilité. |
 
 ---
@@ -45,9 +45,9 @@ Le chargement du fichier est optionnel (`--env-file-if-exists`) : sans `.env`, l
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `SECRETS_KEY` | vide | **Seule** clé de scellement des secrets au repos (AES-256-GCM, scrypt, sel par valeur). Absente ⇒ stocker une clé de provider, un token MCP ou un credential est **refusé** (jamais de repli en clair) et un avertissement s'affiche au boot (`index.ts:61-71`, `secrets.ts:43-50,125-133`). |
+| `SECRETS_KEY` | vide | **Seule** clé de scellement des secrets au repos (AES-256-GCM, scrypt, sel par valeur). Absente ⇒ stocker une clé de provider, un token MCP ou un credential est **refusé** (jamais de repli en clair) et un avertissement s'affiche au boot (`index.ts:62-72`, `secrets.ts:43-50,125-133`). |
 | `OWNER_TOKEN` | vide | **Plus une authentification.** Sert uniquement de secours en lecture pour déchiffrer des secrets scellés avant `SECRETS_KEY` (`secrets.ts:135-144`). Sur une installation neuve : inutile. |
-| `ADMIN_MASTER_PASSWORD` | — | **Obligatoire.** Sans elle, le serveur refuse de démarrer. Sert au bootstrap du premier compte Admin et à la création/suppression de comptes (`auth-store.ts:84-90`, `index.ts:32`). |
+| `ADMIN_MASTER_PASSWORD` | — | **Obligatoire.** Sans elle, le serveur refuse de démarrer. Sert au bootstrap du premier compte Admin et à la création/suppression de comptes (`auth-store.ts:84-90`, `index.ts:33`). |
 
 ### `SECRETS_KEY` vs `OWNER_TOKEN` vs `ADMIN_MASTER_PASSWORD`
 
@@ -55,7 +55,7 @@ Ces trois variables sont souvent confondues ; elles n'ont aucun rôle commun.
 
 - `SECRETS_KEY` **chiffre** des données au repos. Elle ne quitte jamais le serveur, n'est jamais stockée en base, et sa rotation rend les secrets existants illisibles. C'est une clé cryptographique, pas un mot de passe.
 - `OWNER_TOKEN` était un jeton d'API. Depuis le passage aux comptes (session nom + mot de passe), il n'authentifie plus rien : le code ne l'accepte qu'en déchiffrement legacy. Le garder ne protège rien ; le supprimer ne casse rien sur une installation neuve.
-- `ADMIN_MASTER_PASSWORD` est un **mot de passe d'administration**. Il est comparé en temps constant au moment du bootstrap (`app.ts:577-590`) et lors des opérations de gestion de comptes. Il n'est jamais stocké : conservez-le hors de la machine.
+- `ADMIN_MASTER_PASSWORD` est un **mot de passe d'administration**. Il est comparé en temps constant au moment du bootstrap (`app.ts:590-603`) et lors des opérations de gestion de comptes. Il n'est jamais stocké : conservez-le hors de la machine.
 
 ### `REQUIRE_OWNER_TOKEN` n'existe plus
 
@@ -69,16 +69,22 @@ Un tour s'arrête naturellement quand le modèle rend une réponse finale. Les v
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `AGENT_MAX_ITERATIONS` | `200` | Nombre max d'allers-retours modèle/outil par message (`dot-agent.ts:104`). |
-| `AGENT_TURN_TIMEOUT_MS` | `3600000` (60 min) | Plafond horloge d'un tour (`dot-agent.ts:98`). |
-| `AGENT_MAX_TURN_COST_USD` | `1` | Plafond de coût estimé d'un tour (`dot-agent.ts:106`). Atteint après ~50-80 tours d'outils sur un contexte 32-64K ; montez-le pour du travail agentique long. |
+| `AGENT_MAX_ITERATIONS` | `200` | Nombre max d'allers-retours modèle/outil par message (`dot-agent.ts:126`). |
+| `AGENT_TURN_TIMEOUT_MS` | `3600000` (60 min) | Plafond horloge d'un tour (`dot-agent.ts:116`). |
+| `AGENT_MAX_TURN_COST_USD` | `1` | Plafond de coût estimé d'un tour (`dot-agent.ts:128`). Atteint après ~50-80 tours d'outils sur un contexte 32-64K ; montez-le pour du travail agentique long. |
 | `RESEARCH_TIMEOUT_MS` | `600000` (10 min) | Plafond d'un run de tâche planifiée (`runner.ts:6`). |
-| `AGENT_TTFT_TIMEOUT_MS` | désactivé | Si défini et si `AGENT_FALLBACK_MODEL` existe : bascule vers le modèle de repli quand le premier token tarde (`index.ts:142-148`). |
+| `AGENT_STREAM_IDLE_TIMEOUT_MS` | `300000` (5 min) | Coupe un flux modèle resté muet aussi longtemps **après** son premier morceau ; le tour s'arrête avec « Le modèle n'envoie plus rien depuis … s : flux coupé. Dis « continue » pour reprendre. » `0` désactive. Le premier morceau n'est pas concerné (c'est le rôle du TTFT et de la limite de tour) (`ttft.ts`, `withIdleTimeout`). |
+| `SCHEDULER_CONCURRENCY` | `2` | Tâches planifiées exécutées en parallèle (`index.ts:191`, `runner.ts`). Une tâche longue ne bloque plus les autres. |
+| `AGENT_TTFT_TIMEOUT_MS` | désactivé | Si défini et si `AGENT_FALLBACK_MODEL` existe : bascule vers le modèle de repli quand le premier token tarde (`index.ts:155-161`). |
 | `AGENT_FALLBACK_MODEL` | vide | Modèle de repli. Doit exister chez le provider ciblé. |
 | `AGENT_FALLBACK_PROVIDER` | provider courant | Provider du modèle de repli. |
-| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session et résumés de compaction (`aux-model.ts`). Refusé → une relance sur le modèle du tour. Le réglage « Appels annexes » d'un Dot (Automatisation) passe devant ces trois variables ; voir `11-dots-espaces.md`. |
+| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session et résumés de compaction (`aux-model.ts`). Refusé → une relance sur le modèle du tour. Le réglage « Appels annexes » d'un Dot (Automatisation) passe devant ces trois variables ; voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes). Au démarrage, une ligne `[model] appels annexes : …` confirme le réglage lu. |
 | `AGENT_AUX_PROVIDER` | provider du tour | Provider du modèle annexe (id). Inconnu → provider du tour. |
-| `AGENT_AUX_REASONING_EFFORT` | non envoyé | `none`, `minimal`, `low`, `medium` ou `high`, envoyé en `reasoning_effort` sur les appels annexes seulement. Valeur inconnue ignorée. |
+| `AGENT_AUX_REASONING_EFFORT` | non envoyé | `none`, `minimal`, `low`, `medium` ou `high`, envoyé en `reasoning_effort` sur les appels annexes seulement. Valeur inconnue ignorée (avertissement au démarrage). |
+
+Sans variable à régler : un appel modèle qui reçoit `408`, `429`, `500`, `502`, `503` ou `504`, ou qui échoue sur le réseau, est relancé **jusqu'à 2 fois** (attente `Retry-After` si le provider la donne, sinon 1 s puis 2 s). Si le provider demande d'attendre plus de 30 s (quota épuisé), l'erreur est rendue tout de suite. Pas de relance vers un backend loopback, ni quand le Dot a changé de modèle pendant le tour (la bascule prend le relais). Le journal affiche `[model] HTTP <statut> — relance n/2 dans <délai> ms`.
+
+> **Données envoyées par les appels annexes.** Un modèle annexe reçoit des extraits des conversations, sorties d'outils comprises. Ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes, surtout pour un Dot qui manipule des secrets ou des données clients.
 
 ---
 
@@ -89,7 +95,7 @@ Chaque provider suit le même schéma : `_API_KEY`, `_BASE_URL`, `_MODELS`. `_MO
 | Provider (id) | Variables | Remarques |
 | --- | --- | --- |
 | OpenCode (`opencode`) — **défaut** | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_MODELS` | Endpoint compatible OpenAI (`providers.ts:42-52`). `OPENAI_MODEL` sert de modèle initial unique ; `OPENAI_MODELS` remplit la liste. |
-| OpenRouter (`openrouter`) | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODELS` | Sert aussi au bouton « Traduire » du panneau de raisonnement (`workspace-routes.ts:249-250`). |
+| OpenRouter (`openrouter`) | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODELS` | Sert aussi au bouton « Traduire » du panneau de raisonnement (`workspace-routes.ts:251-252`). |
 | DeepSeek (`deepseek`) | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODELS` | Repli `deepseek-chat,deepseek-reasoner` (`providers.ts:99`). |
 | FreeLLMAPI (`freellmapi`) | `FREELLMAPI_API_KEY`, `FREELLMAPI_BASE_URL`, `FREELLMAPI_MODELS` | Passerelle compatible OpenAI ; l'URL par défaut figure dans `.env.example`. |
 | Cetas (`cetas`) | `CETAS_API_KEY`, `CETAS_BASE_URL`, `CETAS_MODELS` | Clé applicative portant sa propre politique (scope, budget, limites) ; surface « premium » de la même passerelle (`providers.ts:111-124`). |
@@ -101,8 +107,8 @@ Complément :
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `TRANSLATE_MODEL` | `nvidia/nemotron-3-super-120b-a12b:free` | Modèle du bouton « Traduire » (`workspace-routes.ts:244-248`). |
-| `MAX_COMPLETION_TOKENS` | `8192` | Plafond de tokens de sortie (`platform-config.ts:16`). |
+| `TRANSLATE_MODEL` | `nvidia/nemotron-3-super-120b-a12b:free` | Modèle du bouton « Traduire » (`workspace-routes.ts:246-250`). |
+| `MAX_COMPLETION_TOKENS` | `8192` | Plafond de tokens de sortie (`platform-config.ts:18`). |
 | `OPENAI_CONTEXT_WINDOW` | non défini | Vraie fenêtre du modèle. Borne la fenêtre de compaction de tous les Dots, plus petite comme plus grande que 256K ; sans elle, 256K (`compactionWindow`, `context-compaction.ts`). |
 
 **Priorité** : une clé saisie dans l'interface écrase la variable d'environnement, et une liste de modèles enregistrée en base écrase `*_MODELS` (`providers.ts:239-260`). En cas de comportement inattendu, vérifiez d'abord Réglages avant de douter du `.env`.
@@ -124,10 +130,10 @@ Détails par provider : [08 — Providers LLM](08-providers-llm.md), [09 — LLM
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `BROWSER_URL` | `http://127.0.0.1:4311` | Adresse du service, côté app (`index.ts:111`). |
-| `BROWSER_SECRET` | vide | Secret partagé app ↔ navigateur, **≥ 24 caractères**. Absent côté service : il refuse de démarrer (`src/browser/index.ts:10-12`). |
-| `BROWSER_HOST` | `127.0.0.1` | Interface d'écoute du service (`browser/index.ts:133`). |
-| `BROWSER_PORT` | `4311` | Port du service (`browser/index.ts:134`). |
+| `BROWSER_URL` | `http://127.0.0.1:4311` | Adresse du service, côté app (`index.ts:112`). |
+| `BROWSER_SECRET` | vide | Secret partagé app ↔ navigateur, **≥ 24 caractères**. Absent côté service : il refuse de démarrer (`src/browser/index.ts:11-13`). |
+| `BROWSER_HOST` | `127.0.0.1` | Interface d'écoute du service (`browser/index.ts:148`). |
+| `BROWSER_PORT` | `4311` | Port du service (`browser/index.ts:149`). |
 | `BROWSER_CONCURRENCY` | `2` | Chromium lancés en parallèle (1-16). Au-delà, la requête attend son tour (`src/browser/gate.ts`). |
 | `BROWSER_QUEUE_MAX` | `8` | Requêtes en attente au maximum ; au-delà, réponse 429 immédiate. |
 | `BROWSER_QUEUE_TIMEOUT_MS` | `30000` | Attente max dans la file avant un 429 (`Retry-After: 5`). |
@@ -141,21 +147,35 @@ Détails par provider : [08 — Providers LLM](08-providers-llm.md), [09 — LLM
 | `COMPUTER_SUPERVISOR_URL` | vide | URL du superviseur. Vide ⇒ panneau computer inactif. Côté hôte : `http://127.0.0.1:4312`. |
 | `COMPUTER_SUPERVISOR_TOKEN` | vide | Jeton d'appel au superviseur. Doit correspondre à celui du conteneur. |
 | `COMPUTER_TOKEN` | vide | Jeton maître des computers ; le superviseur en dérive un HMAC par Dot (`deployment/computers/README.md:7`). |
-| `COMPUTER_NAMESPACE` | `opendots` | Préfixe des conteneurs et volumes (`computer-service.ts:358`). **À garder stable** : le changer orpheline les conteneurs existants. |
-| `COMPUTER_MEMORY_BYTES` | `2147483648` (2 GiB) | Plafond RAM par computer (`compose.computers.yml:43`). |
-| `COMPUTER_CPUS` | `2` | Plafond CPU par computer (`compose.computers.yml:44`) ; une valeur invalide empêche le superviseur de démarrer plutôt que de tourner sans plafond. |
+| `COMPUTER_NAMESPACE` | `opendots` | Préfixe des conteneurs et volumes (`computer-service.ts:369`). **À garder stable** : le changer orpheline les conteneurs existants. |
+| `COMPUTER_MEMORY_BYTES` | `2147483648` (2 GiB) | Plafond RAM par computer (`compose.computers.yml:48`). |
+| `COMPUTER_CPUS` | `2` | Plafond CPU par computer (`compose.computers.yml:49`) ; une valeur invalide empêche le superviseur de démarrer plutôt que de tourner sans plafond. |
 | `COMPUTER_RUNTIME` | vide | Runtime Docker (ex. `runsc`). Vide ⇒ runtime par défaut. |
-| `ENGINE_SOCKET` | `/var/run/docker.sock` | Socket Docker monté dans le superviseur (`compose.computers.yml:47`). |
+| `ENGINE_SOCKET` | `/var/run/docker.sock` | Socket Docker monté dans le superviseur (`compose.computers.yml:52`). |
 | `COMPUTER_BROWSER_IDLE_MS` | `0` | `0` garde Chromium résident ; une valeur libère la mémoire après inactivité (`compose.computers.yml:39-41`). |
-| `COMPUTER_HOST_URL` | `http://172.17.0.1:<PORT>` | Adresse par laquelle les conteneurs joignent l'app (`index.ts:108`). À ajuster si votre bridge Docker n'est pas le réseau par défaut. |
+| `COMPUTER_NETWORK` | `''` (vide) | Réseau Docker des ordinateurs, dans `compose.computers.yml`. **À garder vide** quand l'app tourne sur l'hôte (systemd) : avec un réseau dédié, le superviseur ne publie plus les ports des ordinateurs sur `127.0.0.1` et l'app perd écran, terminal et navigateur. Les ordinateurs restent alors sur `docker0`, filtré par le pare-feu ci-dessous. |
+| `COMPUTER_HOST_URL` | `http://172.17.0.1:<PORT>` | Adresse par laquelle les conteneurs joignent l'app (`index.ts:109`). À ajuster si votre bridge Docker n'est pas le réseau par défaut. |
+
+### Pare-feu des ordinateurs (script hôte)
+
+Lues par `deployment/computers/firewall.sh` (unité `opendots-computers-firewall.service`), pas par l'app :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `COMPUTER_SUBNET` | `172.17.0.0/16` | Sous-réseau des ordinateurs (bridge `docker0`). |
+| `COMPUTER_NAMESPACE` | `opendots` | Préfixe des conteneurs Dots ; sert à vérifier que le bridge ne contient qu'eux. |
+| `COMPUTER_DNS_SERVERS` | résolveurs IPv4 de `/etc/resolv.conf` | Résolveurs autorisés en UDP/TCP 53 avant les blocages. À fixer (ex. `1.1.1.1 8.8.8.8`) si Docker a une config DNS dédiée. |
+| `COMPUTER_ALLOW_SHARED_BRIDGE` | non défini | `1` accepte qu'un conteneur non-Dot partage `docker0` (il sera filtré lui aussi). Sinon le script refuse de s'appliquer. |
+
+Procédure complète : [20 — Sécurité](20-securite.md#6-bornes-dexécution-sandbox-fichiers-pdf) et `docs/Nevadots/COMPUTERS.md`.
 
 ## Corpus documentaire (RAG)
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `RAG_URL` | vide | Base du service de retrieval. Vide ⇒ fonction désactivée, journalisée au boot (`index.ts:135-141`). |
+| `RAG_URL` | vide | Base du service de retrieval. Vide ⇒ fonction désactivée, journalisée au boot (`index.ts:143-149`). |
 | `RAG_KEY` | vide | Clé client avec le scope `read` ; sans elle le service répond `401`. |
-| `RAG_TIMEOUT_MS` | `300` | Timeout de la pré-recherche (`rag.ts:108`). Fail-open : coupé, lent ou en erreur ⇒ le Dot répond sans corpus. |
+| `RAG_TIMEOUT_MS` | `300` | Timeout de la pré-recherche (`rag.ts:118`). Fail-open : coupé, lent ou en erreur ⇒ le Dot répond sans corpus. |
 
 L'activation est **par Dot** (`documentsEnabled`, OFF par défaut). Voir [15 — Corpus RAG](15-rag-corpus.md).
 
@@ -165,7 +185,7 @@ L'activation est **par Dot** (`documentsEnabled`, OFF par défaut). Voir [15 —
 | --- | --- | --- |
 | `VOICE_API_KEY` | vide | Clé de l'adaptateur temps réel. Vide ⇒ pas d'appel vocal. |
 | `VOICE_MODEL` | vide | Modèle vocal. |
-| `VOICE_NAME` | `marin` | Voix par défaut (`index.ts:125`). |
+| `VOICE_NAME` | `marin` | Voix par défaut (`index.ts:133`). |
 
 La lecture vocale des réponses (TTS navigateur) fonctionne sans ces variables ; seul l'**appel** temps réel les exige. Voir [16 — Voix](16-voix.md).
 
@@ -176,9 +196,9 @@ La lecture vocale des réponses (TTS navigateur) fonctionne sans ces variables ;
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | vide | Bouton « Connecter » Google (Gmail/Drive). Absents ⇒ mode manuel (token collé). |
 | `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | vide | Idem Microsoft (OneDrive/Outlook). |
 | `DROPBOX_CLIENT_ID` / `DROPBOX_CLIENT_SECRET` | vide | Idem Dropbox. |
-| `OAUTH_PUBLIC_ORIGIN` | vide | Origine publique figée pour le callback. **Obligatoire derrière un proxy**, sinon le provider renvoie `redirect_uri_mismatch` (`.env.example:189-192`). |
+| `OAUTH_PUBLIC_ORIGIN` | vide | Origine publique figée pour le callback. **Obligatoire derrière un proxy**, sinon le provider renvoie `redirect_uri_mismatch` (`.env.example:199-202`). |
 
-Le callback à déclarer chez chaque provider est `https://<votre-domaine>/api/external-accounts/callback` (`.env.example:178-182`).
+Le callback à déclarer chez chaque provider est `https://<votre-domaine>/api/external-accounts/callback` (`.env.example:188-192`).
 
 ## Slack
 
@@ -190,24 +210,24 @@ Le callback à déclarer chez chaque provider est `https://<votre-domaine>/api/e
 | --- | --- | --- |
 | `CPK_TELEMETRY_ID` | vide | Identifiant de projet du SDK ; à conserver avec sa clé associée si utilisé. |
 | `COPILOTKIT_TELEMETRY_SAMPLE_RATE` | `1` | Échantillonnage de la télémétrie d'usage. |
-| `COPILOTKIT_TELEMETRY_DISABLED` | `false` | `true` coupe la télémétrie. |
+| `COPILOTKIT_TELEMETRY_DISABLED` | `false` | `true` coupe la télémétrie. Tant qu'elle est active, le journal affiche `[CopilotKit Runtime] telemetry enabled` au démarrage. |
 | `DO_NOT_TRACK` | vide | `1` coupe aussi la télémétrie (mécanisme standard). |
 
-Recommandation pour un hébergement privé : couper (`COPILOTKIT_TELEMETRY_DISABLED=true`). Voir [20 — Sécurité](20-securite.md).
+Recommandation pour un hébergement privé : couper (`COPILOTKIT_TELEMETRY_DISABLED=true` dans `.env`, puis redémarrer). Pour vérifier qu'elle est lue avec le même chargement que le service : `node --env-file-if-exists=.env -e 'console.log(process.env.COPILOTKIT_TELEMETRY_DISABLED)'` doit afficher `true`, et le journal du démarrage ne doit plus contenir `telemetry enabled`. Voir [20 — Sécurité](20-securite.md).
 
 ## Variables lues par le code, absentes de `.env.example`
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `SKILLS_DIR` | `data/skills` | Bibliothèque de skills (`index.ts:107`, `skills-library.ts:266`). |
+| `SKILLS_DIR` | `data/skills` | Bibliothèque de skills (`index.ts:108`, `skills-library.ts:266`). |
 | `PDFCRAFT_CLI_PATH` | recherche `pdfcraft-cli` dans le `PATH`, puis `~/.local/bin` | Binaire d'édition PDF (`pdf-tools.ts`). Introuvable : les outils PDF sont masqués. |
-| `OCRMYPDF_PATH` | `/usr/bin/ocrmypdf` | Binaire d'OCR (`pdf-write-tools.ts:29`). |
+| `OCRMYPDF_PATH` | `/usr/bin/ocrmypdf` | Binaire d'OCR (`pdf-write-tools.ts:30`). |
 
-Sans ces binaires, `read_pdf`/`pdf_edit`/`pdf_ocr` ne s'enregistrent simplement pas.
+Sans ces binaires, `read_pdf`/`pdf_edit`/`pdf_ocr` ne s'enregistrent simplement pas. L'ancien défaut de `PDFCRAFT_CLI_PATH`, un chemin propre à la machine de l'auteur du fork, n'est plus qu'un dernier recours pour les installations existantes.
 
 ## Variables héritées, sans effet
 
-`INTELLIGENCE_API_KEY`, `INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL`, `INTELLIGENCE_WS_URL` : reliques du runtime hébergé CopilotKit. Le fork les ignore (`.env.example:52-57`). `compose.yml:12-17` les transmet encore par inertie ; elles ne font rien.
+`INTELLIGENCE_API_KEY`, `INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL`, `INTELLIGENCE_WS_URL` : reliques du runtime hébergé CopilotKit. Le fork les ignore (`.env.example:57-62`). `compose.yml:19-24` les transmet encore par inertie ; elles ne font rien.
 
 ---
 

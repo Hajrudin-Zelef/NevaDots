@@ -1,6 +1,6 @@
 # Brancher un corpus documentaire
 
-Le corpus documentaire ajoute une connaissance de référence au Dot : quand la question est couverte, quelques extraits sont injectés en fin de prompt. C'est une connaissance **supplémentaire**, jamais une dépendance — si le service est absent, le Dot répond avec ce qu'il sait.
+Le corpus documentaire ajoute une connaissance de référence au Dot : quand la question est couverte, quelques extraits sont injectés dans le contexte du tour. C'est une connaissance **supplémentaire**, jamais une dépendance — si le service est absent, le Dot répond avec ce qu'il sait.
 
 Point important : **le service RAG est externe**. NevaDots ne stocke pas de vecteurs, ne calcule pas d'index et n'implémente pas de recherche. Il n'appelle qu'un contrat HTTP documenté ici. Tout le reste — collecte, indexation, classement — appartient au service.
 
@@ -57,7 +57,7 @@ RAG_KEY=<cle-client-lecture>
 RAG_TIMEOUT_MS=300
 ```
 
-Au démarrage, une ligne de journal indique si le corpus est configuré, le timeout, et si une clé est présente — **jamais la clé elle-même** (`src/server/index.ts`, l. 135-138). La clé n'apparaît dans aucun log, y compris en cas d'erreur.
+Au démarrage, une ligne de journal indique si le corpus est configuré, le timeout, et si une clé est présente — **jamais la clé elle-même** (`src/server/index.ts`, l. 143-146). La clé n'apparaît dans aucun log, y compris en cas d'erreur.
 
 Un `RAG_URL` vide n'est pas une erreur : la pré-recherche est simplement ignorée, avec un message `[corpus] non configuré`.
 
@@ -71,7 +71,7 @@ Le flag seul ne suffit pas : sans `RAG_URL`, le serveur journalise `documentsEna
 
 ### Deux requêtes au maximum
 
-La pré-recherche se fait une fois par tour, avant le premier appel au modèle (`src/server/dot-agent.ts`, l. 1245-1300).
+La pré-recherche se fait une fois par tour, avant le premier appel au modèle (`src/server/dot-agent.ts`, l. 1382-1448).
 
 1. **Question courante d'abord** — le texte du tour en cours.
 2. **Repli** — si la question courante n'est pas couverte, et que le contexte assemblé (ancre + trois derniers messages) diffère, une seconde requête part avec ce contexte. Utile quand le sujet dérive et que le classement BM25 du service s'accroche à l'ancien thème.
@@ -88,7 +88,7 @@ Un tour sans texte (message vide, pièce jointe seule) ne déclenche aucune pré
 
 ### L'injection dans le prompt
 
-Les extraits sont formatés par `slimDocuments` (`src/server/agent-prompt.ts`, l. 46-84) et ajoutés **en fin** de prompt, dans la section `CONTEXT`, après les préférences et la page courante.
+Les extraits sont formatés par `slimDocuments` (`src/server/agent-prompt.ts`, l. 46-81) et placés dans le **contexte du tour** : depuis le 2026-12-19, ils ne sont plus dans le prompt système mais dans le bloc `[TURN CONTEXT]` en tête du dernier message utilisateur, après les notes de session, la page courante et les skills suggérées. Le prompt système déclare ce bloc comme une **donnée** de la plateforme, jamais une instruction ; cela garde aussi l'historique en cache chez le fournisseur.
 
 Budget total : **3600 caractères** (`DOCUMENTS_BUDGET`), en-tête compris. Le reliquat est distribué aux trois extraits, du plus récent au plus ancien (tri sur `dates`). Un extrait qui ne rentre plus est coupé ou omis.
 
@@ -149,6 +149,6 @@ Les questions à se poser dans l'ordre :
 - Le RAG est **externe** : NevaDots n'implémente que `POST /rag/search` et l'injection des extraits.
 - Deux conditions pour que ça marche : `documentsEnabled` sur le Dot **et** `RAG_URL` défini.
 - Fail-open de bout en bout : timeout 300 ms, cache 30 s, jamais d'erreur visible, chaque échec journalisé `[corpus]`.
-- Trois extraits maximum, 3600 caractères au total, injectés en fin de prompt comme « connaissance propre » du Dot.
+- Trois extraits maximum, 3600 caractères au total, injectés dans le contexte du tour (en tête du dernier message, pas dans le prompt système) comme « connaissance propre » du Dot.
 - Le modèle ne doit jamais citer la source : la réponse doit lire comme un savoir, pas comme une synthèse documentaire.
 - Une question non couverte n'est pas une panne : c'est le fonctionnement normal.

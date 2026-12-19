@@ -2,12 +2,12 @@
 
 NevaDots fournit une image multi-étapes et deux fichiers Compose : un pour l'application (avec un navigateur optionnel), un pour les ordinateurs par Dot. Ce chapitre décrit ce que fait réellement chaque fichier, les volumes à monter, le proxy à placer devant, et les limites qu'il faut connaître avant de choisir Docker plutôt que systemd.
 
-Deux avertissements d'entrée, tous deux vérifiés dans le dépôt :
+Ce qui a changé le 2026-12-19, vérifié dans le dépôt :
 
-1. `compose.yml` **ne passe pas** `ADMIN_MASTER_PASSWORD` ni `SECRETS_KEY` : tel quel, le conteneur applicatif refuse de démarrer. Il faut un override.
-2. `compose.yml` exige `OWNER_TOKEN` (`compose.yml:9`) — une variable qui n'authentifie plus rien. Elle satisfait l'interpolation Compose, pas la sécurité.
+1. `compose.yml` **transmet désormais** `ADMIN_MASTER_PASSWORD` et `SECRETS_KEY` (`compose.yml:14-18`). `ADMIN_MASTER_PASSWORD` est exigée par l'interpolation : `docker compose up` échoue tout de suite si elle manque dans `.env`, au lieu d'un conteneur qui boucle au démarrage. `SECRETS_KEY` reste optionnelle au démarrage, mais sans elle aucun secret ne peut être enregistré.
+2. `OWNER_TOKEN` n'est **plus exigé** (`compose.yml:9-11`) : transmis s'il existe, inutile sur une installation neuve (simple lecture legacy de secrets scellés avant `SECRETS_KEY`).
 
-Les deux sont traités plus bas.
+Un override reste utile pour le reste de la configuration (`APP_ORIGIN`, `TRUST_PROXY`, chemins sous `/data`) : voir plus bas.
 
 ---
 
@@ -34,7 +34,7 @@ Deux choix assumés :
 - **Les binaires PDF ne sont pas installés** (`Dockerfile:13-16`). `read_pdf`, `pdf_edit` et `pdf_ocr` ne s'enregistrent pas : dégradation propre, pas de plantage. Si vous en avez besoin, il faut une image dérivée.
 - **Le conteneur tourne en `node`**, pas en root (`Dockerfile:21`). Conséquence directe sur les volumes, voir plus bas.
 
-Le `HEALTHCHECK` interroge `/health` toutes les 30 s (`Dockerfile:23-24`), route qui touche réellement SQLite (`app.ts:1108-1116`).
+Le `HEALTHCHECK` interroge `/health` toutes les 30 s (`Dockerfile:23-24`), route qui touche réellement SQLite (`app.ts:1130-1138`).
 
 ---
 
@@ -48,25 +48,27 @@ docker compose --profile browser up --build -d   # app + navigateur
 | Service | Publication | Réseaux | Particularités |
 | --- | --- | --- | --- |
 | `app` | `127.0.0.1:4310` | `browser-link`, `app-egress` | `init: true`, `cap_drop: ALL`, `no-new-privileges`, volume `opendots-data:/data`, `restart: unless-stopped` |
-| `browser` | aucun port | `browser-link`, `browser-egress` | profil `browser`, rootfs `read_only`, `tmpfs /tmp:256m`, `shm_size: 256mb`, `cap_drop: ALL` |
+| `browser` | aucun port | `browser-link`, `browser-egress` | profil `browser`, rootfs `read_only`, `tmpfs /tmp:256m`, `shm_size: 256mb`, `cap_drop: ALL` ; reçoit `BROWSER_CONCURRENCY` (2), `BROWSER_QUEUE_MAX` (8), `BROWSER_QUEUE_TIMEOUT_MS` (30000) |
 
 Détails qui comptent :
 
-- **`browser-link` est `internal: true`** (`compose.yml:66-68`) : l'app joint le navigateur par le nom de service `http://browser:4311` (`compose.yml:33`), et ce réseau n'a **aucune** sortie. Le navigateur sort par `browser-egress`, l'app par `app-egress`. La séparation est nette : un navigateur compromis ne voit pas la base, et l'app ne peut pas atteindre le navigateur depuis Internet.
-- **`read_only: true` + `tmpfs`** sur le navigateur : Chromium écrit ses profils dans `/tmp`, jeté à l'arrêt. `shm_size: 256mb` évite les crashs de rendu ; l'app passe déjà `--disable-dev-shm-usage` (`src/browser/index.ts:53`).
+- **`browser-link` est `internal: true`** (`compose.yml:76-78`) : l'app joint le navigateur par le nom de service `http://browser:4311` (`compose.yml:40`), et ce réseau n'a **aucune** sortie. Le navigateur sort par `browser-egress`, l'app par `app-egress`. La séparation est nette : un navigateur compromis ne voit pas la base, et l'app ne peut pas atteindre le navigateur depuis Internet.
+- **`read_only: true` + `tmpfs`** sur le navigateur : Chromium écrit ses profils dans `/tmp`, jeté à l'arrêt. `shm_size: 256mb` évite les crashs de rendu ; l'app passe déjà `--disable-dev-shm-usage` (`src/browser/index.ts:66`).
 - **`init: true`** : un init minimal transmet `SIGTERM` à Node, ce qui déclenche l'arrêt ordonné (8 s de budget, `shutdown.ts:24-30`).
 - **`restart: unless-stopped`** : redémarre après plantage, mais respecte un arrêt manuel.
 
 ---
 
-## Le trou de configuration à combler
+## Variables transmises et configuration à compléter
 
-`compose.yml:8-34` transmet beaucoup de variables — dont les `INTELLIGENCE_*`, inertes — mais **pas** les deux variables sans lesquelles rien ne fonctionne :
+`compose.yml:8-41` transmet beaucoup de variables — dont les `INTELLIGENCE_*`, inertes — et, depuis le 2026-12-19, les deux sans lesquelles rien ne fonctionne :
 
-- `ADMIN_MASTER_PASSWORD` : sans elle, le serveur lève au démarrage (`auth-store.ts:84-90`, `index.ts:32`). Le conteneur s'arrête, `restart: unless-stopped` le relance, boucle.
-- `SECRETS_KEY` : sans elle, le serveur démarre mais refuse d'enregistrer la moindre clé de provider (`index.ts:61-71`).
+- `ADMIN_MASTER_PASSWORD` (`${ADMIN_MASTER_PASSWORD:?Set ADMIN_MASTER_PASSWORD in .env}`) : sans elle, le serveur lèverait au démarrage (`auth-store.ts:84-90`, `index.ts:33`) ; Compose refuse désormais de lancer le conteneur, ce qui évite une boucle de redémarrages.
+- `SECRETS_KEY` (`${SECRETS_KEY:-}`) : sans elle, le serveur démarre mais refuse d'enregistrer la moindre clé de provider (`index.ts:62-72`).
 
-`compose.yml:9` exige par ailleurs `OWNER_TOKEN` (`${OWNER_TOKEN:?Set a 24+ character OWNER_TOKEN in .env}`) : Compose échoue si elle manque, alors que le code ne l'utilise plus que pour relire d'anciens secrets (`secrets.ts:135-144`).
+`OWNER_TOKEN` passe en `${OWNER_TOKEN:-}` : plus exigé, le code ne l'utilise que pour relire d'anciens secrets (`secrets.ts:135-144`).
+
+Ce que `compose.yml` ne transmet pas et qu'il faut fournir pour une exposition réelle : `APP_ORIGIN` (il a une valeur par défaut `http://localhost:4310`), `TRUST_PROXY`, et les chemins `ATTACHMENTS_DIR` / `SESSION_BRAIN_DIR` sous `/data`.
 
 ### Override recommandé
 
@@ -90,13 +92,13 @@ services:
 
 `env_file: .env` fait entrer **toutes** les variables du fichier, sans avoir à les énumérer. `.env` est exclu du contexte de build (`.dockerignore:4-5`) : il n'est jamais copié dans l'image, seulement injecté à l'exécution. C'est le bon comportement.
 
-Gardez `OWNER_TOKEN` vide ou définissez-le à une valeur aléatoire uniquement pour satisfaire l'interpolation : sur une installation neuve, il ne protège rien.
+`OWNER_TOKEN` peut rester absent de `.env` : sur une installation neuve, il ne sert à rien. Ajoutez aussi `COPILOTKIT_TELEMETRY_DISABLED=true` dans `.env` pour couper la télémétrie du SDK (`compose.yml` la transmet).
 
 ---
 
 ## Volumes et persistance
 
-Le volume `opendots-data` est monté sur `/data` (`compose.yml:35-36`). Une seule chose y est écrite **par défaut** : la base SQLite, via `DATABASE_PATH=/data/opendots.sqlite` (`Dockerfile:12`).
+Le volume `opendots-data` est monté sur `/data` (`compose.yml:42-43`). Une seule chose y est écrite **par défaut** : la base SQLite, via `DATABASE_PATH=/data/opendots.sqlite` (`Dockerfile:12`).
 
 Tout le reste a un défaut **relatif au dossier de travail**, donc dans `/app` :
 
@@ -166,6 +168,8 @@ Ce que fait le superviseur patché (`deployment/computers/README.md:5-11`) :
 - **plafond RAM** `COMPUTER_MEMORY_BYTES` (2 GiB par défaut) ;
 - **logs bornés** à 30 Mo par conteneur (`json-file`, 10m × 3) — sans rotation, un Bot bavard remplit le disque, et overlayfs n'offre pas de quota par conteneur.
 
+**App sur l'hôte (systemd) + superviseur dans Compose** : laissez `COMPUTER_NETWORK` vide (`compose.computers.yml:47`). Le superviseur publie alors chaque ordinateur sur `127.0.0.1:<port>`, ce dont l'app hôte a besoin ; avec un réseau dédié, elle ne joindrait plus `<conteneur>:4100` et perdrait écran, terminal et navigateur des Dots. Les ordinateurs partagent donc le bridge `docker0` : installez le pare-feu `deployment/computers/firewall.sh` pour les limiter à l'Internet public ([23 — systemd](23-deploiement-systemd.md#pare-feu-des-ordinateurs-des-dots-si-vous-utilisez-les-ordinateurs)). Un conteneur hors Compose lancé avec `docker run` atterrit aussi sur `docker0` : mettez-le sur un réseau Docker à lui, sinon le script refuse de s'appliquer.
+
 ### App conteneurisée
 
 Si l'app tourne elle aussi dans Compose, utilisez l'overlay :
@@ -220,8 +224,8 @@ server {
 Justifications :
 
 - **`proxy_buffering off`** : les réponses de l'agent arrivent en SSE sur `/api/copilotkit`. Un proxy qui bufferise casse le streaming (l'interface paraît figée puis affiche tout d'un coup).
-- **`proxy_read_timeout 3600s`** : un tour peut durer jusqu'à 60 min par défaut (`AGENT_TURN_TIMEOUT_MS`, `dot-agent.ts:98`). Un timeout de 60 s coupe les tâches longues en plein milieu.
-- **`Upgrade`/`Connection`** : le screencast du computer est un WebSocket authentifié par ticket (`attachComputerStream`, `index.ts:288-293`).
+- **`proxy_read_timeout 3600s`** : un tour peut durer jusqu'à 60 min par défaut (`AGENT_TURN_TIMEOUT_MS`, `dot-agent.ts:116`). Un timeout de 60 s coupe les tâches longues en plein milieu.
+- **`Upgrade`/`Connection`** : le screencast du computer est un WebSocket authentifié par ticket (`attachComputerStream`, `index.ts:304-309`).
 - **`client_max_body_size`** : les pièces jointes montent à 50 Mo (`docs/Nevadots/SETUP.md:65`).
 
 Côté `.env` :
@@ -247,7 +251,8 @@ Note : le port publié est `127.0.0.1:4310`. Si votre proxy tourne dans un autre
 | Binaires PDF absents de l'image | `read_pdf`/`pdf_edit`/`pdf_ocr` non enregistrés | Image dérivée, ou déploiement systemd |
 | Une seule instance | SQLite, un écrivain | Pas de scale horizontal ; un conteneur |
 | Sortie réseau obligatoire | Providers, OAuth, npm | `app-egress` ; pas de mode totalement hors ligne pour les modèles distants |
-| `OWNER_TOKEN` exigé par `compose.yml` | Vestige | Définir une valeur aléatoire ou retirer la ligne dans un override |
+| Ordinateurs sur `docker0` quand l'app est sur l'hôte | Sans filtrage, un conteneur Dot joint le LAN et l'hôte | Pare-feu `deployment/computers/firewall.sh` (voir [23 — systemd](23-deploiement-systemd.md#pare-feu-des-ordinateurs-des-dots-si-vous-utilisez-les-ordinateurs)), `COMPUTER_NETWORK` vide |
+| Navigateur limité à 2 Chromium en parallèle | Au-delà, file de 8 requêtes pendant 30 s, puis `429` | `BROWSER_CONCURRENCY` (1 à 16), à monter avec `tmpfs /tmp` et la RAM du conteneur |
 
 Le point le plus sérieux est le premier. Monter `docker.sock` donne au superviseur le pouvoir de lancer n'importe quel conteneur privilégié. C'est le prix des ordinateurs par Dot. Si vous n'en avez pas besoin, ne lancez pas `compose.computers.yml` du tout : l'app fonctionne sans.
 
@@ -271,21 +276,21 @@ Règle pratique : **systemd** si vous voulez les outils PDF, un accès direct au
 
 ## Checklist de déploiement
 
-- [ ] `compose.override.yml` fournit `ADMIN_MASTER_PASSWORD`, `SECRETS_KEY`, `APP_ORIGIN`, `TRUST_PROXY`.
+- [ ] `.env` contient `ADMIN_MASTER_PASSWORD` (sinon `docker compose up` refuse) et `SECRETS_KEY` ; `compose.override.yml` fournit `APP_ORIGIN` et `TRUST_PROXY`.
 - [ ] `ATTACHMENTS_DIR=/data/attachments` et `SESSION_BRAIN_DIR=/data/session-brains`.
-- [ ] `OWNER_TOKEN` défini (interpolation) mais traité comme inerte.
+- [ ] `OWNER_TOKEN` absent ou inerte (plus exigé depuis le 2026-12-19).
 - [ ] Volume `opendots-data` sauvegardé, `SECRETS_KEY` sauvegardée séparément.
 - [ ] Port 4310 publié en loopback seulement ; proxy TLS devant.
 - [ ] Proxy : buffering off, timeouts longs, Upgrade pour le WebSocket, 60 Mo de corps.
 - [ ] `docker compose ps` montre `app` en `healthy`.
 - [ ] `curl -s http://127.0.0.1:4310/health` → `{"status":"ok"}`.
 - [ ] Si computers : superviseur non exposé, images construites dans le bon ordre.
-- [ ] Télémétrie désactivée si non souhaitée.
+- [ ] Télémétrie désactivée (`COPILOTKIT_TELEMETRY_DISABLED=true` dans `.env`) ; `docker compose logs app | grep "telemetry enabled"` ne renvoie rien.
 
 ## À retenir
 
-- `compose.yml` **ne suffit pas** : sans override fournissant `ADMIN_MASTER_PASSWORD` et `SECRETS_KEY`, le conteneur boucle en échec de démarrage.
-- `OWNER_TOKEN` reste **exigé par Compose** alors qu'il n'authentifie plus rien : définissez-le pour l'interpolation, pas pour la sécurité.
+- `compose.yml` transmet `ADMIN_MASTER_PASSWORD` (obligatoire, échec immédiat sinon) et `SECRETS_KEY` depuis `.env` ; un override reste utile pour `APP_ORIGIN`, `TRUST_PROXY` et les chemins sous `/data`.
+- `OWNER_TOKEN` n'est plus exigé par Compose : il n'authentifie plus rien.
 - Seul `/data` est persisté : redirigez `ATTACHMENTS_DIR` et `SESSION_BRAIN_DIR` vers `/data`, sinon pièces jointes et notes de session sont perdus (et `/app` n'est pas inscriptible par `node`).
 - Le proxy doit désactiver le buffering (SSE), autoriser les WebSockets (screencast) et tolérer des tours d'une heure.
 - Monter `docker.sock` dans le superviseur équivaut à donner root sur l'hôte : loopback ou réseau interne, jamais d'exposition publique.

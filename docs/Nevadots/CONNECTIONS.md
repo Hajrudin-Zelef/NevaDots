@@ -26,5 +26,6 @@ La modification des connexions ou des permissions d'outil d'un Dot arrête son t
 
 - Les tokens sont chiffrés au repos dans la base SQLite du serveur (jamais en clair, jamais envoyés au navigateur). Protégez `DATABASE_PATH` comme vous protégez `.env` — protégé aussi par `SECRETS_KEY` (voir [SETUP.md](SETUP.md)).
 - Les résultats d'outils et les arguments MCP sont traités comme **données non fiables** dans le prompt (marquage explicite) : le serveur distant peut tenter d'injection — le modèle ne doit pas y obéir aveuglément.
-- Les endpoints doivent utiliser `http`/`https` sans credentials dans l'URL. Le loopback est autorisé (serveurs MCP locaux). N'ajoutez que des serveurs de confiance.
+- Les endpoints doivent utiliser `http`/`https` sans credentials dans l'URL. Le loopback (serveurs MCP locaux) est réservé aux comptes **Admin** ; un compte Utilisateur ne peut viser qu'une adresse publique. Les redirections sont suivies 3 fois au plus et revalidées à chaque saut, et le token bearer n'est jamais renvoyé vers une autre origine. N'ajoutez que des serveurs de confiance.
+- Les **comptes externes** (Slack, GitHub, Stripe, Notion…), qui ne passent pas par MCP, suivent la même règle depuis le 2026-12-19 : lectures directes, toute écriture enregistrée côté serveur puis exécutée seulement après **Approuver**.
 - Les serveurs OAuth seul ne sont pas encore supportés : bearer token ou proxy devant le serveur.

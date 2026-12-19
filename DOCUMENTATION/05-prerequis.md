@@ -84,14 +84,14 @@ Sur une installation réelle avec SQLite et quelques conversations, le processus
 | Composant | Consommation | Source |
 | --- | --- | --- |
 | Serveur app + SQLite | ~160 Mo mesurés, prévoir 512 Mo | mesure locale |
-| Microservice navigateur | ~300 à 600 Mo pendant une lecture | estimation (Chromium headless, single-flight) |
+| Microservice navigateur | ~300 à 600 Mo par lecture en cours, jusqu'à 2 en parallèle par défaut | estimation (un Chromium headless par requête, `BROWSER_CONCURRENCY`) |
 | Cache du cerveau de session | 1 GiB par défaut, réglable | `src/server/session-brain.ts:20` |
-| Un computer par Dot | 2 GiB par défaut | `.env.example:143` |
+| Un computer par Dot | 2 GiB par défaut | `.env.example:153` |
 | Modèle local (GGUF q5) | ≈ 0,7 Go par milliard de paramètres + cache KV | estimation |
 
 Le cache du cerveau de session est une **limite**, pas une réservation : `SESSION_BRAIN_RAM_BYTES` plafonne les notes chaudes gardées en mémoire (`session-brain.ts:20,102-105`). Vous pouvez le descendre à 256 Mo sur une petite machine sans perdre de données — les notes froides sont écrites sur disque.
 
-Les computers sont l'élément le plus gourmand : chaque Dot avec ordinateur actif démarre un conteneur plafonné à `COMPUTER_MEMORY_BYTES` (2 GiB par défaut, `.env.example:143`) et `COMPUTER_CPUS` (2 par défaut, `.env.example:145`). Cinq Dots avec ordinateur, c'est 10 GiB de plafond.
+Les computers sont l'élément le plus gourmand : chaque Dot avec ordinateur actif démarre un conteneur plafonné à `COMPUTER_MEMORY_BYTES` (2 GiB par défaut, `.env.example:153`) et `COMPUTER_CPUS` (2 par défaut, `.env.example:155`). Cinq Dots avec ordinateur, c'est 10 GiB de plafond.
 
 ### Règle simple
 
@@ -128,22 +128,23 @@ Le build lui-même est gourmand en inodes et en espace temporaire (Vite + tsc). 
 | --- | --- | --- | --- |
 | **4310** | app (`HOST`/`PORT`) | SPA, API REST, SSE `/api/copilotkit`, `/health` | loopback, derrière un reverse proxy |
 | **5173** | Vite en dev | UI de développement, proxy `/api` → 4310 | loopback uniquement |
-| **4311** | microservice navigateur (`BROWSER_PORT`) | lecture de pages pour `WEB_SEARCH_PROVIDER=browser` | loopback, ou réseau Docker interne |
+| **4311** | microservice navigateur (`BROWSER_PORT`) | lecture de pages pour `WEB_SEARCH_PROVIDER=browser` (2 Chromium en parallèle par défaut, file d'attente bornée) | loopback, ou réseau Docker interne |
 | **4312** | superviseur computers (publie 4300) | création/supervision des conteneurs par Dot | **loopback uniquement** |
 | 4100 | conteneur computer | API interne du computer | réseau Docker interne, jamais publié |
 | 8099 | conteneur computer | aperçu de fichier | interne au conteneur |
 | 4000 | LiteLLM (option) | passerelle de modèles | loopback |
 | 8080 / 8015 | llama.cpp / Olala (option) | modèles locaux | loopback |
 
-Sources : `src/server/index.ts:22-23` (4310), `vite.config.ts:36-39` (5173, `host: '127.0.0.1'`), `src/browser/index.ts:133-134` (4311), `compose.computers.yml:29-30` (4312 → 4300), `src/server/computer-service.ts:368` (4100), `computer-service.ts:63` (8099), `.env.example:86,168,172` (4000, 8080, 8015).
+Sources : `src/server/index.ts:23-24` (4310), `vite.config.ts:44-47` (5173, `host: '127.0.0.1'`), `src/browser/index.ts:148-149` (4311), `compose.computers.yml:29-30` (4312 → 4300), `src/server/computer-service.ts:379` (4100), `computer-service.ts:64` (8099), `.env.example:91,178,182` (4000, 8080, 8015).
 
 Trois règles :
 
 1. **N'exposez jamais 4310 directement sur Internet.** Le serveur sert une SPA et une API ; mettez TLS et un proxy devant (voir [24 — Docker](24-deploiement-docker.md#reverse-proxy)).
 2. **4312 ne sort jamais du loopback.** Le superviseur monte `docker.sock` : quiconque l'atteint contrôle Docker, donc la machine.
 3. **5173 est un port de développement.** Il n'a rien à faire en production.
+4. **Les ordinateurs des Dots ne joignent que l'Internet public.** En déploiement hôte, ils sont sur le bridge `docker0` ; appliquez le pare-feu `deployment/computers/firewall.sh` pour leur couper le LAN, l'hôte et les autres conteneurs (voir [20 — Sécurité](20-securite.md)).
 
-En Docker, l'app publie `127.0.0.1:4310:4310` (`compose.yml:7`) et le navigateur n'a aucun port publié : il n'est joignable que par le réseau interne `browser-link` (`compose.yml:33,66-68`).
+En Docker, l'app publie `127.0.0.1:4310:4310` (`compose.yml:7`) et le navigateur n'a aucun port publié : il n'est joignable que par le réseau interne `browser-link` (`compose.yml:40,76-78`).
 
 ---
 
@@ -151,12 +152,12 @@ En Docker, l'app publie `127.0.0.1:4310:4310` (`compose.yml:7`) et le navigateur
 
 NevaDots fonctionne hors ligne pour l'essentiel (SQLite, SPA, historique), mais plusieurs fonctions exigent du **HTTPS sortant** :
 
-- **Providers de modèles** : `https://api.openai.com/v1` (`package.json`/`.env.example:63`), `https://openrouter.ai/api/v1` (`providers.ts:84`), `https://api.deepseek.com` (`providers.ts:94`), `https://opencode.ai/zen/v1` (`providers.ts:45`).
-- **Recherche web** : `WEB_SEARCH_PROVIDER=parallel` (défaut, `.env.example:154`) envoie requêtes et URLs sélectionnées à un service tiers ; `browser` reste local mais lit des pages publiques.
-- **OAuth des comptes externes** : Google, Microsoft, Dropbox (`providers` OAuth, `.env.example:183-188`).
+- **Providers de modèles** : `https://api.openai.com/v1` (`package.json`/`.env.example:68`), `https://openrouter.ai/api/v1` (`providers.ts:84`), `https://api.deepseek.com` (`providers.ts:94`), `https://opencode.ai/zen/v1` (`providers.ts:45`).
+- **Recherche web** : `WEB_SEARCH_PROVIDER=parallel` (défaut, `.env.example:164`) envoie requêtes et URLs sélectionnées à un service tiers ; `browser` reste local mais lit des pages publiques.
+- **OAuth des comptes externes** : Google, Microsoft, Dropbox (`providers` OAuth, `.env.example:193-198`).
 - **Corpus RAG** (option) : un service de retrieval séparé, sur votre réseau.
 - **Installation** : registre npm (`npm ci`) et CDN Playwright si vous installez Chromium.
-- **Télémétrie** : le SDK CopilotKit peut remonter un identifiant d'usage ; désactivez-la si vous ne la voulez pas (`COPILOTKIT_TELEMETRY_DISABLED=true` ou `DO_NOT_TRACK=1`, `.env.example:105-107`). Voir [20 — Sécurité](20-securite.md).
+- **Télémétrie** : le SDK CopilotKit est actif par défaut et peut remonter un identifiant d'usage ; au démarrage, le journal affiche alors `[CopilotKit Runtime] telemetry enabled`. Pour un hébergement privé, coupez-la avec `COPILOTKIT_TELEMETRY_DISABLED=true` (ou `DO_NOT_TRACK=1`) dans `.env`, puis redémarrez (`.env.example:110-112`). Voir [20 — Sécurité](20-securite.md).
 
 Si votre hébergeur impose un proxy sortant, sachez que les clients HTTP de NevaDots ne lisent pas `HTTPS_PROXY` par défaut (non vérifié dans le dépôt) : prévoyez un routage réseau plutôt qu'une variable d'environnement.
 
@@ -168,7 +169,7 @@ L'application n'a **jamais** besoin de root. Elle écrit dans `data/` et lit `.e
 
 - Créez un utilisateur dédié (par exemple `nevadots`), propriétaire du dossier d'installation et du dossier de données.
 - `sudo` n'est requis que pour installer l'unité systemd, ouvrir un port privilégié (inutile ici) ou gérer Docker.
-- **Le groupe `docker` équivaut à root** : monter `docker.sock` (ce que fait le superviseur computers, `compose.computers.yml:47`) donne un contrôle total sur l'hôte. Traitez cette décision comme telle (voir [24 — Docker](24-deploiement-docker.md#limites-connues)).
+- **Le groupe `docker` équivaut à root** : monter `docker.sock` (ce que fait le superviseur computers, `compose.computers.yml:52`) donne un contrôle total sur l'hôte. Traitez cette décision comme telle (voir [24 — Docker](24-deploiement-docker.md#limites-connues)).
 
 Permissions typiques :
 
@@ -194,7 +195,7 @@ Rien de tout cela n'est requis pour un premier démarrage. Chaque absence dégra
 | Chromium Playwright | `WEB_SEARCH_PROVIDER=browser` | Erreur au démarrage du service navigateur |
 | llama.cpp / LiteLLM | modèles locaux | Sélecteur limité aux providers distants |
 
-Les chemins des binaires PDF sont surchargeables : `PDFCRAFT_CLI_PATH` (`src/server/pdf-tools.ts:27`) et `OCRMYPDF_PATH` (`src/server/pdf-write-tools.ts:29`). **Définissez-les explicitement** : le défaut de `PDFCRAFT_CLI_PATH` pointe vers un chemin personnel propre à l'auteur du fork, qui n'existe pas chez vous.
+Les chemins des binaires PDF sont surchargeables : `PDFCRAFT_CLI_PATH` (`pdfcraftCliPath`, `src/server/pdf-tools.ts:33-46`) et `OCRMYPDF_PATH` (`src/server/pdf-write-tools.ts:30`). Sans `PDFCRAFT_CLI_PATH`, le serveur cherche `pdfcraft-cli` dans chaque dossier absolu du `PATH`, puis dans `~/.local/bin` de l'utilisateur du service ; s'il ne le trouve pas, les outils PDF sont simplement masqués (depuis le 2026-12-19, plus aucun chemin propre à une machine). Sous systemd, le `PATH` du service est souvent réduit : installez le binaire dans un dossier standard ou définissez la variable.
 
 L'image Docker officielle n'embarque volontairement pas ces binaires (`Dockerfile:13-16`) : en Docker, les outils PDF sont absents, et c'est assumé.
 
@@ -207,7 +208,7 @@ L'image Docker officielle n'embarque volontairement pas ces binaires (`Dockerfil
 - [ ] 2 Go de RAM libres (8 Go recommandés), 10 Go de disque (40 Go recommandés).
 - [ ] Le port 4310 est libre et restera en loopback.
 - [ ] La sortie HTTPS fonctionne vers au moins un provider de modèles.
-- [ ] Une décision est prise sur la télémétrie (laissée ou désactivée).
+- [ ] Une décision est prise sur la télémétrie (recommandé : `COPILOTKIT_TELEMETRY_DISABLED=true`).
 - [ ] Si vous voulez des ordinateurs par Dot : Docker est installé et vous acceptez le risque `docker.sock`.
 
 Suite : [06 — Installation](06-installation.md).

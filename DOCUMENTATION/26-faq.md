@@ -6,7 +6,7 @@ Trente et une questions fréquentes, réponses courtes et factuelles. Quand une 
 
 ### 1. Est-ce que ça marche sans GPU ?
 
-Oui. NevaDots est un orchestrateur : le modèle peut être un service cloud (OpenAI-compatible), une passerelle locale (LiteLLM) ou un serveur llama.cpp sur CPU. Sans GPU, un petit modèle GGUF peut tourner, lentement : le pré-remplissage d'un gros prompt système avec outils est le poste dominant, et la vitesse réelle dépend du matériel (non mesurée ici). C'est pour ça que NevaDots ne bascule pas un backend local vers un modèle de repli (`src/server/dot-agent.ts:1039-1047`).
+Oui. NevaDots est un orchestrateur : le modèle peut être un service cloud (OpenAI-compatible), une passerelle locale (LiteLLM) ou un serveur llama.cpp sur CPU. Sans GPU, un petit modèle GGUF peut tourner, lentement : le pré-remplissage d'un gros prompt système avec outils est le poste dominant, et la vitesse réelle dépend du matériel (non mesurée ici). C'est pour ça que NevaDots ne bascule pas un backend local vers un modèle de repli (`src/server/dot-agent.ts:1133-1141`).
 
 ### 2. Pourquoi le premier message est-il lent ?
 
@@ -18,7 +18,7 @@ Non vérifié : le dépôt ne contient aucune mesure de latence par provider. Ce
 
 ### 4. Combien ça coûte ?
 
-Le logiciel est gratuit (MIT). Le coût vient des modèles : un modèle local coûte 0, un modèle cloud coûte ce que facture son provider. NevaDots estime le coût par tour à partir d'une table de prix locale (`src/shared/pricing.ts`) et applique un plafond de **1 $ par tour** par défaut (`AGENT_MAX_TURN_COST_USD`) et une limite mensuelle optionnelle par compte. Les modèles absents de la table affichent `~` : coût réel inconnu, et ils échappent au plafond.
+Le logiciel est gratuit (MIT). Le coût vient des modèles : un modèle local coûte 0, un modèle cloud coûte ce que facture son provider. NevaDots estime le coût par tour à partir d'une table de prix locale (`src/shared/pricing.ts`) et applique un plafond de **1 $ par tour** par défaut (`AGENT_MAX_TURN_COST_USD`) et une limite mensuelle optionnelle par compte. Les modèles absents de la table affichent `~` : coût réel inconnu, et ils échappent au plafond. Pour réduire la facture des longues conversations : la part relue en cache est plus élevée depuis le 2026-12-19 (préfixe stable), et les résumés (notes, compaction) peuvent passer par un modèle léger, réglable par Dot (« Appels annexes », voir [19](19-couts-observabilite.md)).
 
 ### 5. Un VPS à 2 Go suffit-il ?
 
@@ -73,11 +73,11 @@ L'alias demandé n'est pas celui que sert le serveur. Alignez `LLAMACPP_MODELS` 
 
 ### 15. Changer de modèle en cours de conversation, ça marche ?
 
-Oui. Le sélecteur n'est jamais bloqué : la requête chat-completions est réécrite vers la cible courante du Dot, et un échec provider/réseau déclenche **un seul** rejeu de la même requête sur le nouveau modèle (`src/server/dot-agent.ts:1002-1032`). Le transcript reste idempotent : un identifiant de message = une bulle, la connexion réinitialise avant de rejouer. Un message optimiste sans réponse est retiré.
+Oui. Le sélecteur n'est jamais bloqué : la requête chat-completions est réécrite vers la cible courante du Dot, et un échec provider/réseau déclenche **un seul** rejeu de la même requête sur le nouveau modèle (`src/server/dot-agent.ts:1088-1126`). Le transcript reste idempotent : un identifiant de message = une bulle, la connexion réinitialise avant de rejouer. Un message optimiste sans réponse est retiré.
 
 ### 16. Le contexte est-il limité à 32K ?
 
-Par Dot, le budget de contexte est réglable : 32K, 64K, 128K ou « Max » (`null`, la fenêtre native du modèle) — voir `src/client/ComposerMenu.tsx:104-108`. Les anciens paliers 8K/16K ont été retirés et migrés vers 32K (`src/server/workspace.ts:107-109`). Au-delà de 50 % de l'espace utilisable, la compaction archive le milieu de la conversation et le remplace par un résumé (`src/server/context-compaction.ts`). Un budget serré n'est pas un bug : c'est ce qui évite d'envoyer 100 000 tokens à chaque tour.
+Par Dot, le budget de contexte est réglable : 32K, 64K, 128K ou « Max » (`null` : 256K, ou `OPENAI_CONTEXT_WINDOW` si vous l'avez définie à la vraie fenêtre de votre modèle) — voir `src/client/ComposerMenu.tsx:104-108`. Les anciens paliers 8K/16K ont été retirés et migrés vers 32K (`src/server/workspace.ts:114-116`). Au-delà de 50 % de l'espace utilisable, la compaction archive le milieu de la conversation et le remplace par un résumé (`src/server/context-compaction.ts`). Un budget serré n'est pas un bug : c'est ce qui évite d'envoyer 100 000 tokens à chaque tour.
 
 ## Comptes et accès
 
@@ -87,7 +87,7 @@ Un Admin crée les comptes dans Réglages → Comptes : nom, mot de passe (12+),
 
 ### 18. Y a-t-il une inscription publique ?
 
-Non. Seul le bootstrap du premier Admin est public, et il exige `ADMIN_MASTER_PASSWORD`. Ensuite, seules les routes Admin créent des comptes (`src/server/app.ts:644-699`). Aucune route « sign up ».
+Non. Seul le bootstrap du premier Admin est public, et il exige `ADMIN_MASTER_PASSWORD`. Ensuite, seules les routes Admin créent des comptes (`src/server/app.ts:657-712`). Aucune route « sign up ».
 
 ### 19. J'ai oublié mon mot de passe, que faire ?
 
@@ -105,7 +105,11 @@ L'app est une SPA responsive ; le dépôt contient une configuration TWA Android
 
 ### 22. Les ordinateurs par Dot sont-ils sûrs ?
 
-Ils sont isolés dans un conteneur Docker non privilégié, bornés (2 cœurs, 2 GiB par défaut), sans accès au socket Docker. Le risque principal n'est pas le conteneur du Dot mais le **superviseur**, qui monte le socket Docker de l'hôte : sa compromission vaut root. `COMPUTER_RUNTIME=runsc` (gVisor) réduit la surface d'évasion du conteneur, pas celle du superviseur. Détails : `docs/Nevadots/COMPUTERS.md` et [20 — Sécurité](20-securite.md).
+Ils sont isolés dans un conteneur Docker non privilégié, bornés (2 cœurs, 2 GiB par défaut), sans accès au socket Docker. Le risque principal n'est pas le conteneur du Dot mais le **superviseur**, qui monte le socket Docker de l'hôte : sa compromission vaut root. `COMPUTER_RUNTIME=runsc` (gVisor) réduit la surface d'évasion du conteneur, pas celle du superviseur. Côté réseau, en déploiement hôte, installez le pare-feu `opendots-computers-firewall.service` : sans lui, un Dot joint votre LAN et l'hôte ; avec lui, seulement l'Internet public. Détails : `docs/Nevadots/COMPUTERS.md` et [20 — Sécurité](20-securite.md).
+
+### 22 bis. Un Dot peut-il envoyer un message ou payer à ma place ?
+
+Pas sans votre accord. Il peut **lire** un compte connecté (Slack, GitHub, Stripe…) directement, mais toute **écriture** (envoi, création, modification, suppression, paiement) passe depuis le 2026-12-19 par une carte de validation dans le fil, avec les arguments exacts. Une page ou un mail piégés ne peuvent donc pas déclencher seuls un envoi. Les actions MCP qui modifient quelque chose suivaient déjà ce chemin. Une tâche planifiée, sans navigateur, ne peut pas faire ces écritures.
 
 ### 23. Les skills, c'est quoi ?
 
@@ -113,7 +117,7 @@ Une bibliothèque locale de procédures (`data/skills`, index YAML) que le Dot p
 
 ### 24. Le corpus RAG, comment ça marche ?
 
-NevaDots fait une pré-recherche optionnelle vers un service de retrieval (`RAG_URL`) et injecte les extraits en fin de prompt. C'est activable **par Dot** (`documentsEnabled`, OFF par défaut). Fail-open : service coupé ou question non couverte → le Dot répond avec sa connaissance propre.
+NevaDots fait une pré-recherche optionnelle vers un service de retrieval (`RAG_URL`) et injecte les extraits dans le contexte du tour (en tête du dernier message, traité comme une donnée). C'est activable **par Dot** (`documentsEnabled`, OFF par défaut). Fail-open : service coupé ou question non couverte → le Dot répond avec sa connaissance propre.
 
 ### 25. La voix fonctionne sans clé ?
 
@@ -121,7 +125,7 @@ La **lecture** des réponses peut utiliser le moteur du navigateur, gratuit et s
 
 ### 26. Les tâches planifiées sont-elles fiables ?
 
-Elles sont durables (SQLite) et reprennent après redémarrage, mais ce n'est pas un cron d'entreprise : une tâche en retard de plus de 10 minutes s'exécute quand même (`lastStatus = 'late'`), un run interrompu n'est **jamais** rejoué, et un échec récurrent applique un backoff exponentiel plafonné à 24 h. Si le serveur est éteint, rien ne tourne.
+Elles sont durables (SQLite) et reprennent après redémarrage ; depuis le 2026-12-19, deux tournent en parallèle (`SCHEDULER_CONCURRENCY`) et une tâche attend que sa conversation soit libre au lieu d'échouer. Ce n'est pas un cron d'entreprise pour autant : une tâche en retard de plus de 10 minutes s'exécute quand même (`lastStatus = 'late'`), un run interrompu n'est **jamais** rejoué, et un échec récurrent applique un backoff exponentiel plafonné à 24 h. Si le serveur est éteint, rien ne tourne.
 
 ### 27. Pourquoi Slack ne marche pas ?
 
@@ -135,7 +139,7 @@ Le module Slack amont (`@copilotkit/channels`) est **dormant** dans ce fork : le
 
 ### 29. Où sont les logs, et que puis-je y trouver ?
 
-Avec systemd : `journalctl -u <service>`. Les logs contiennent l'état de démarrage, les origines rejetées, les quarantaines SQLite, les plafonds de tour atteints. Ils ne contiennent **pas** les tokens, mais peuvent contenir des URLs, des noms de comptes et des messages d'erreur provider. Ne les collez pas dans un ticket sans les relire.
+Avec systemd : `journalctl -u <service>`. Les logs contiennent l'état de démarrage, les origines rejetées, les quarantaines SQLite, les plafonds de tour atteints, les relances d'appels modèle (`[model] HTTP … — relance`) et, tant qu'elle n'est pas coupée, la ligne `telemetry enabled` du SDK CopilotKit. Ils ne contiennent **pas** les tokens, mais peuvent contenir des URLs, des noms de comptes et des messages d'erreur provider. Ne les collez pas dans un ticket sans les relire.
 
 ### 30. Puis-je faire tourner plusieurs instances sur la même base ?
 
@@ -151,5 +155,6 @@ Non. Node ≥ 24 + `npm ci` + `npm run build` + `npm start` suffit, et c'est la 
 - Les conversations restent locales mais **en clair** ; seuls les secrets sont chiffrés. Perdre `SECRETS_KEY` = tout ressaisir.
 - Pas d'inscription publique, pas d'API à token, pas de « mot de passe oublié » en libre-service : ce sont des choix du code, pas des bugs.
 - Les coûts sont estimés par une table locale ; un modèle non tarifé affiche `~` et échappe aux plafonds.
+- Un Dot n'écrit sur un compte connecté qu'après votre validation ; ses ordinateurs ne joignent que l'Internet public si le pare-feu est installé.
 - Les fonctions lourdes (ordinateurs, modèles locaux, Chromium) sont ce qui coûte de la RAM ; le chat cloud tient sur une petite machine.
 - Sauvegarde et mise à jour ont chacune un piège : la copie du `.sqlite` seul, et le `build` sans restart.

@@ -14,6 +14,8 @@ COPILOTKIT_TELEMETRY_DISABLED=true
 DO_NOT_TRACK=1
 ```
 
+Vérification : tant que la télémétrie est active, le journal de démarrage contient `[CopilotKit Runtime] telemetry enabled` ; après la coupure et un redémarrage, cette ligne disparaît.
+
 `npm test` force déjà `DO_NOT_TRACK=1`. Un taux d'échantillonnage à `0` (`COPILOTKIT_TELEMETRY_SAMPLE_RATE=0`) supprime aussi les événements. La désactivation purge la file d'attente locale ; elle ne touche ni le propriétaire, ni les conversations, ni les réglages.
 
 ## Identité d'installation

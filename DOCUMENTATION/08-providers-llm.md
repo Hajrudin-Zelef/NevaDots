@@ -149,10 +149,26 @@ Un niveau absent du natif est grisé dans l'UI, jamais envoyé. Le mode « auto 
 Détails d'implémentation :
 
 - Le corps d'erreur HTTP est tronqué à 600 caractères avant d'être remonté (`dot-agent.ts`, `failureText`).
+- **Relances des erreurs passagères** (depuis le 2026-12-19) : `408`, `429`, `500`, `502`, `503`, `504` et les pannes réseau sont relancés jusqu'à 2 fois sur le **même** modèle, en respectant `Retry-After` (secondes ou date HTTP), sinon après 1 s puis 2 s. Si le provider demande plus de 30 s, la réponse d'erreur est rendue tout de suite (quota épuisé). Pas de relance en loopback, ni si le Dot a changé de modèle pendant le tour. Les relances internes du SDK sont coupées (`maxRetries: 0`) : il relançait aussi les 400/401/403 sans attendre `Retry-After` (`model-failover.ts`, `isTransientStatus`, `retryDelayMs` ; `dot-agent.ts`, `fetchModelWithRetry`).
+- **Flux muet** : un flux qui ne renvoie plus rien pendant 5 min après son premier morceau est coupé avec « Le modèle n'envoie plus rien depuis 300 s : flux coupé. Dis « continue » pour reprendre. » (`AGENT_STREAM_IDLE_TIMEOUT_MS`, `0` = désactivé ; `ttft.ts`, `StreamIdleError`). Avant, un provider figé en plein flux bloquait le tour jusqu'à sa limite de 60 min.
 - Les statuts `400, 401, 403, 404, 408, 409, 422, 429, ≥500` déclenchent un **rejeu unique** vers le modèle courant du Dot s'il a changé pendant le tour (`src/server/model-failover.ts`, `shouldFailover`).
 - Un **5xx** sans motif reconnu n'a pas de traduction dédiée : après l'éventuel rejeu, le message devient `Le modèle a échoué : <extrait tronqué>`. C'est volontaire — on n'invente pas une cause.
 - Sur un backend **loopback** (llama.cpp, LiteLLM local), un 503 et un 404 ont des messages dédiés : « le modèle local charge encore » / « modèle inconnu du serveur local » (`dot-agent.ts`, `localDownError`).
 - La bascule automatique sur premier token trop lent (`AGENT_TTFT_TIMEOUT_MS` + `AGENT_FALLBACK_MODEL`) est **désactivée pour les backends locaux** : un pré-remplissage CPU lent est normal, et un modèle cloud de repli n'existe pas sur le serveur local (404 garanti).
+
+---
+
+## Cache des fournisseurs et appels annexes
+
+Les fournisseurs (DeepSeek, OpenRouter, llama.cpp…) ne réutilisent leur cache que si le **début** de la requête est identique octet pour octet. Depuis le 2026-12-19 (`src/server/prompt-cache.ts`) :
+
+- le prompt système ne contient que des règles stables (Dot, réglages, jour) ; ce qui change à chaque tour part dans un bloc `[TURN CONTEXT]` en tête du dernier message utilisateur, après l'historique ;
+- vers OpenRouter, l'en-tête `x-session-id` (identifiant de la conversation) garde la conversation sur le même fournisseur, donc sur un cache chaud. C'est un en-tête et non un champ du corps, pour qu'une bascule vers un autre provider ne reçoive pas de champ inconnu ;
+- les résumés de compaction sont réutilisés à l'identique tant que le début de la conversation ne change pas.
+
+Les tokens relus depuis le cache apparaissent dans l'usage (`cachedTokens`, voir [19 — Coûts et observabilité](19-couts-observabilite.md)).
+
+Les **appels annexes** (résumé des notes de session, résumés de compaction) peuvent passer par un modèle plus léger : variables `AGENT_AUX_MODEL`, `AGENT_AUX_PROVIDER`, `AGENT_AUX_REASONING_EFFORT` ([07 — Configuration](07-configuration.md#budgets-dexécution-de-lagent)), ou réglage par Dot ([11 — Dots et Espaces](11-dots-espaces.md#appels-annexes)). Le modèle annexe doit exister chez son provider ; s'il est refusé, l'appel est relancé une fois sur le modèle de la conversation, sans effort ajouté.
 
 ---
 
@@ -211,4 +227,6 @@ Détails d'implémentation :
 - Un Dot explicite (`provider`/`model`) gagne toujours ; sinon défaut stocké → env → premier modèle.
 - Les clés saisies en UI sont chiffrées AES-256-GCM (`enc2:`) ; sans `SECRETS_KEY`, aucun scellement, donc aucun secret en clair.
 - La capacité d'outils n'est sondée que pour LiteLLM (`/model/info`), en fail-open ; les erreurs provider sont traduites en français par `model-errors.ts`.
+- Les erreurs passagères (408, 429, 5xx, réseau) sont relancées 2 fois avec `Retry-After` ; un flux muet 5 min après son début est coupé.
+- Le prompt est construit pour le cache des fournisseurs : préfixe stable, contexte du tour après l'historique, `x-session-id` vers OpenRouter.
 - Ajouter un provider = une entrée `PROVIDER_DEFS`, des variables dans `.env.example`, des tests dans `models.test.ts`, puis build et redémarrage.

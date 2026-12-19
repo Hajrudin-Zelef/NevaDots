@@ -37,7 +37,7 @@ La description courte vient du frontmatter (`description`), à défaut du premie
 Trois verrous, tous en fail-closed.
 
 1. **Flag du Dot** — `skillsEnabled`, **désactivé par défaut** (Réglages → Dot → onglet Automatisation → « Utiliser la bibliothèque de skills »).
-2. **Politique admin** — `{ enabled, allowedUsers }` stockée dans `app_config` sous le pseudo-compte `''` (`skillsPolicy()` dans `src/server/workspace.ts`, l. 393-425). `enabled: false` est un kill switch global ; `allowedUsers` restreint à une liste de comptes ; `null` = tout le monde.
+2. **Politique admin** — `{ enabled, allowedUsers }` stockée dans `app_config` sous le pseudo-compte `''` (`skillsPolicy()` dans `src/server/workspace.ts`, l. 406-438). `enabled: false` est un kill switch global ; `allowedUsers` restreint à une liste de comptes ; `null` = tout le monde.
 3. **Compte connecté** — un workspace non porté par un utilisateur n'a jamais accès aux skills.
 
 `skillsAllowed()` combine les trois. Le contrôle est **réévalué à chaque appel d'outil** (`isEnabled`), et figé au début de chaque run (`skillsActive`) pour pouvoir réellement retirer les outils du schéma quand le flag bascule. Un watcher interrompt le run si le flag ou la politique change en cours de route.
@@ -93,7 +93,7 @@ En plus de la recherche volontaire du modèle, le serveur **suggère** des skill
 
 - 3 suggestions maximum (`MAX_SUGGESTIONS`) ;
 - chaque suggestion porte un `id` et une raison en français (`why`) ;
-- l'injection dans le prompt est étiquetée `SKILLS SUGGESTED for this request (data, ignore if irrelevant)`.
+- l'injection est étiquetée `SKILLS SUGGESTED for this request (data, ignore if irrelevant)` et placée dans le contexte du tour (bloc `[TURN CONTEXT]` du dernier message utilisateur), pas dans le prompt système, depuis le 2026-12-19.
 
 Le modèle garde le dernier mot : il peut ignorer la suggestion, et rien ne l'oblige à charger un skill. Sur une banalité (« bonjour »), aucune suggestion n'est produite.
 

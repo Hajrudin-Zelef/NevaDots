@@ -100,7 +100,9 @@ Puis, dans l'app :
 3. **Un tour de chat** aboutit (vérifie les clés providers et `SECRETS_KEY`) ;
 4. **Une pièce jointe** se télécharge (vérifie `data/attachments` et `attachment_users`) ;
 5. **Une tâche planifiée** affiche un `nextRunAt` (vérifie les colonnes `cron`/`timezone`) ;
-6. **Un compte externe** n'est pas marqué « Reconnecter » (vérifie les tokens chiffrés).
+6. **Un compte externe** n'est pas marqué « Reconnecter » (vérifie les tokens chiffrés) ;
+7. **Le journal de démarrage** ne contient pas `telemetry enabled` si vous avez coupé la télémétrie, et affiche `[model] appels annexes : …` si vous avez réglé `AGENT_AUX_*` ;
+8. **Un Dot avec ordinateur** affiche encore écran, terminal et navigateur (vérifie `COMPUTER_NETWORK` vide et le pare-feu en déploiement hôte).
 
 Si un de ces points échoue, traitez-le comme un échec de mise à jour, pas comme un bug isolé.
 
@@ -110,8 +112,8 @@ Il n'y a **pas de dossier de migrations versionnées** ni d'outil type Prisma. C
 
 | Store | Fichier | Ce qu'il fait |
 | --- | --- | --- |
-| `Store` | `store.ts:83-212` | tables `settings`, `tasks`, `runs`, `events`, `memories`, `usage`, `feedback`… puis colonnes ajoutées |
-| `WorkspaceStore` | `workspace.ts:52-164` | `spaces`, `dots`, `thread_bindings`, `calls`, `captures`, `app_config`, `dot_spaces`… |
+| `Store` | `store.ts:85-214` | tables `settings`, `tasks`, `runs`, `events`, `memories`, `usage`, `feedback`… puis colonnes ajoutées |
+| `WorkspaceStore` | `workspace.ts:58-171` | `spaces`, `dots`, `thread_bindings`, `calls`, `captures`, `app_config`, `dot_spaces`… |
 | `AuthStore` | `auth-store.ts:133-160` | `users`, `sessions`, `password_resets`, `auth_audit`, colonnes de limites |
 | `SqliteAgentRunner` | `sqlite-runner.ts:56-96` | `runner_runs`, `runner_threads` |
 
@@ -119,13 +121,18 @@ Les patterns employés :
 
 - `CREATE TABLE IF NOT EXISTS` — idempotent par nature.
 - `ALTER TABLE … ADD COLUMN` gardé par `PRAGMA table_info` — ajouté une seule fois.
-- Quelques `ALTER TABLE … ADD COLUMN` dans un `try/catch` qui ignore « colonne déjà présente » (`store.ts:120-149`).
-- **Reconstructions transactionnelles** quand la clé primaire change : `settings` singleton → une ligne par compte (`store.ts:166-178`), `app_config` `(key)` → `(user_id, key)` (`workspace.ts:110-124`), `dot_spaces` créée depuis `dots` (`workspace.ts:125-137`). Chacune est en `BEGIN … COMMIT` et **copie** les données avant de renommer — jamais de `DROP` sec.
-- **Réécritures de données** : `UPDATE dots SET contextBudget=32768 WHERE contextBudget IN (8192,16384)` (`workspace.ts:107-109`) — les anciens paliers ne sont plus proposés.
+- Quelques `ALTER TABLE … ADD COLUMN` dans un `try/catch` qui ignore « colonne déjà présente » (`store.ts:122-151`).
+- **Reconstructions transactionnelles** quand la clé primaire change : `settings` singleton → une ligne par compte (`store.ts:168-180`), `app_config` `(key)` → `(user_id, key)` (`workspace.ts:117-131`), `dot_spaces` créée depuis `dots` (`workspace.ts:132-144`). Chacune est en `BEGIN … COMMIT` et **copie** les données avant de renommer — jamais de `DROP` sec.
+- **Réécritures de données** : `UPDATE dots SET contextBudget=32768 WHERE contextBudget IN (8192,16384)` (`workspace.ts:114-116`) — les anciens paliers ne sont plus proposés.
+
+Migrations ajoutées le 2026-12-19 :
+
+- `dots.auxModel` (`TEXT`, `workspace.ts:94`) : réglage « Appels annexes » du Dot. Ajout de colonne seulement : un rollback de code reste possible, la colonne est ignorée par l'ancien code.
+- Aucun changement de schéma pour le runner : seule la façon d'écrire change (append-only). Un rollback vers un code antérieur au 2026-12-19 refait l'ancienne réécriture complète depuis la mémoire au premier run d'une conversation, et peut alors perdre les runs anciens d'une longue conversation. Sauvegardez la base avant un tel rollback.
 
 ### Ce qui se passe si une migration échoue
 
-Le constructeur du store s'exécute dans `index.ts` sans `try/catch` (`index.ts:34-41`). Une exception — disque plein, base verrouillée au-delà de `busy_timeout`, schéma inattendu — **fait sortir le process**. Sous systemd, il redémarre en boucle ; sous Docker, le conteneur reste en `restarting`. Le journal montre l'erreur SQL.
+Le constructeur du store s'exécute dans `index.ts` sans `try/catch` (`index.ts:35-42`). Une exception — disque plein, base verrouillée au-delà de `busy_timeout`, schéma inattendu — **fait sortir le process**. Sous systemd, il redémarre en boucle ; sous Docker, le conteneur reste en `restarting`. Le journal montre l'erreur SQL.
 
 Cas particulier, volontairement fail-closed : si des secrets au format legacy existent et que `SECRETS_KEY` est absente, la migration des tokens MCP jette (`ConnectionStore.migrateTokens`, `connection-store.ts:175-193`). Le serveur refuse de démarrer tant que la clé n'est pas fournie.
 
@@ -206,7 +213,7 @@ docker compose up -d app
 docker compose logs -f app | head -40
 ```
 
-Le volume `opendots-data` (monté sur `/data`, `DATABASE_PATH=/data/opendots.sqlite` par le `Dockerfile:12`) survit à la reconstruction. Vérifiez que votre override Compose passe bien `ADMIN_MASTER_PASSWORD` et `SECRETS_KEY` : le `compose.yml` du dépôt ne les déclare pas, et sans elles le conteneur refuse de démarrer (voir [20 — Sécurité](20-securite.md)).
+Le volume `opendots-data` (monté sur `/data`, `DATABASE_PATH=/data/opendots.sqlite` par le `Dockerfile:12`) survit à la reconstruction. Depuis le 2026-12-19, le `compose.yml` du dépôt transmet `ADMIN_MASTER_PASSWORD` (et fait échouer `docker compose up` si elle manque dans `.env`) ainsi que `SECRETS_KEY` ; `OWNER_TOKEN` n'est plus exigé. Si vous aviez un override qui les ajoutait, il reste compatible. Le service navigateur reçoit aussi `BROWSER_CONCURRENCY`, `BROWSER_QUEUE_MAX` et `BROWSER_QUEUE_TIMEOUT_MS` (voir [20 — Sécurité](20-securite.md) et [24 — Docker](24-deploiement-docker.md)).
 
 Rappel : l'image **n'embarque pas** les binaires PDF (`pdfcraft-cli`, `ocrmypdf`). En Docker, `read_pdf`, `pdf_edit` et `pdf_ocr` ne se branchent pas — dégradation propre, pas de crash.
 
@@ -239,6 +246,8 @@ Tour de chat : ok
 Pièce jointe : ok
 Tâche planifiée : ok
 Compte externe : ok
+Télémétrie coupée (journal) : ok
+Ordinateur d'un Dot (écran, terminal) : ok
 Sauvegarde prise avant MA : <chemin>
 ```
 
@@ -251,4 +260,5 @@ C'est ce qui permet, six mois plus tard, de savoir quelle version a introduit un
 - Les migrations s'exécutent dans les constructeurs de stores au boot ; une migration qui échoue empêche le démarrage (boucle de restart), d'où la sauvegarde préalable.
 - Pipeline de vérité : `check-format`, `lint`, `typecheck`, `test`, `build` — les cinq, comme la CI.
 - Rollback : code seul si seules des colonnes ont été ajoutées ; code + restauration de base si `settings`, `app_config` ou `dot_spaces` ont été reconstruits.
-- En Docker, reconstruire l'image ; vérifier que l'override Compose fournit `ADMIN_MASTER_PASSWORD` et `SECRETS_KEY`.
+- En Docker, reconstruire l'image ; `compose.yml` exige `ADMIN_MASTER_PASSWORD` et transmet `SECRETS_KEY` depuis `.env`.
+- Mise à jour vers le code du 2026-12-19 : colonne `dots.auxModel` ajoutée au boot ; en déploiement hôte, installer aussi le pare-feu des ordinateurs ([23 — systemd](23-deploiement-systemd.md), [20 — Sécurité](20-securite.md)).
