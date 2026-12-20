@@ -1,4 +1,4 @@
-import { selectHits, type RagHit } from './rag.js';
+import { hitKey, selectHits, type RagHit } from './rag.js';
 
 export const TURN_FACTS_TTL_MS = 30 * 60_000;
 export const TURN_FACTS_MAX_PER_THREAD = 6;
@@ -51,6 +51,27 @@ export function recallTurnFacts(threadId: string): RagHit[] {
     return [];
   }
   return [...entry.hits];
+}
+
+/**
+ * Fusion pour une relance courte : les faits du tour courant passent
+ * d'abord (ils répondent à la question posée), puis les faits mémorisés,
+ * du plus récent au plus ancien, jusqu'à `max`. L'affichage les retrie
+ * ensuite par date (slimDocuments).
+ */
+export function mergeTurnFacts(
+  current: RagHit[],
+  previous: RagHit[],
+  max = 5,
+): RagHit[] {
+  const head = selectHits(current, max, false);
+  const seen = new Set(head.map(hitKey));
+  const tail = selectHits(
+    previous.filter((hit) => !seen.has(hitKey(hit))),
+    max - head.length,
+    true,
+  );
+  return [...head, ...tail];
 }
 
 export function clearTurnFactsForThread(threadId: string): void {

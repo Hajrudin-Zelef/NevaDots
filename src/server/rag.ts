@@ -88,9 +88,16 @@ function normalizeSnippetKey(snippet: string): string {
   return snippet.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+/** Clé de doublon d'un extrait (120 premiers caractères normalisés). */
+export function hitKey(hit: RagHit): string {
+  return normalizeSnippetKey(hit.snippet ?? '');
+}
+
 /**
- * Sélectionne les extraits à garder : dédoublonnage par chemin puis par
- * 120 premiers caractères normalisés du snippet ; sans préférence récence,
+ * Sélectionne les extraits à garder : dédoublonnage par les 120 premiers
+ * caractères normalisés du snippet — jamais par chemin seul, car plusieurs
+ * extraits distincts d'une même fiche (grille de prix, architecture…)
+ * partagent le même chemin ; sans préférence récence,
  * l'ordre du service est conservé ; sinon les plus récents d'abord (sans date
  * = les plus anciens).
  */
@@ -101,16 +108,10 @@ export function selectHits(
 ): RagHit[] {
   const limit = Math.max(0, Math.trunc(keep));
   if (limit === 0) return [];
-  const seenPaths = new Set<string>();
   const seenSnippets = new Set<string>();
   const deduped: Array<{ hit: RagHit; index: number }> = [];
   for (const hit of hits) {
-    const path = hit.path?.trim();
-    if (path) {
-      if (seenPaths.has(path)) continue;
-      seenPaths.add(path);
-    }
-    const snippetKey = normalizeSnippetKey(hit.snippet ?? '');
+    const snippetKey = hitKey(hit);
     if (snippetKey) {
       if (seenSnippets.has(snippetKey)) continue;
       seenSnippets.add(snippetKey);

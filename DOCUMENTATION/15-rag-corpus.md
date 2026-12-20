@@ -52,7 +52,7 @@ Champs exploités (`src/server/rag.ts`) :
 
 ### Sélection des extraits (NevaDots)
 
-`selectHits(hits, keep = 3, preferRecent)` (`src/server/rag.ts`) dédoublonne par `path` puis par les 120 premiers caractères normalisés du snippet. Sans préférence récence, il garde les `keep` premiers dans l'ordre du service. Avec `preferRecent` (vrai si `recencyMatch: true` ou si la question contient un mot de fraîcheur : dernier/dernière, actuel, récent, nouveau, aujourd'hui, maintenant, latest, current, new), il trie par `dates` décroissantes et garde les `keep` plus récents (sans date = les plus anciens). La pré-recherche du tour, le préchauffage et `search_corpus` demandent `limit: 6`, puis gardent 3 extraits.
+`selectHits(hits, keep = 3, preferRecent)` (`src/server/rag.ts`) dédoublonne par les 120 premiers caractères normalisés du snippet (`hitKey`), jamais par chemin seul : deux extraits distincts d'une même fiche (grille de prix, architecture…) sont conservés. Sans préférence récence, il garde les `keep` premiers dans l'ordre du service. Avec `preferRecent` (vrai si `recencyMatch: true` ou si la question contient un mot de fraîcheur : dernier/dernière, actuel, récent, nouveau, aujourd'hui, maintenant, latest, current, new), il trie par `dates` décroissantes et garde les `keep` plus récents (sans date = les plus anciens). La pré-recherche du tour, le préchauffage et `search_corpus` demandent `limit: 6`, puis gardent 3 extraits.
 
 Tout autre cas — `covered` non booléen, `hits` non tableau, JSON invalide — est traité comme « pas de corpus » avec un avertissement dans le journal. Aucune exception n'est propagée au Dot.
 
@@ -122,7 +122,7 @@ Quand les outils sont actifs (`effectiveTools`), le Dot a `documentsEnabled` et 
 `src/server/corpus-memory.ts` garde en RAM, par fil, les faits utilisés au tour (injectés + ceux rendus par `search_corpus`) : au plus **6 faits par fil**, **200 fils** (éviction du plus ancien), **TTL 30 min**, perdu au redémarrage.
 
 - Fin de bloc RAG : mémorisation des faits injectés et des faits d'outil (`onFacts`).
-- Début de tour : si `isContextualFollowUp(userText)` (relance courte/anaphorique, `src/server/thread-context.ts`), fusion des faits du tour courant (d'abord) + faits mémorisés, dédoublonnés, triés par date, **au plus 5 faits** dans le budget de 3600 caractères. Une question autonome ne reprend aucun fait mémorisé.
+- Début de tour : si `isContextualFollowUp(userText)` (relance courte/anaphorique, `src/server/thread-context.ts`), `mergeTurnFacts` garde d'abord les faits du tour courant (ils répondent à la question posée), puis complète avec les faits mémorisés les plus récents, sans doublon ; l'affichage trie par date, **au plus 5 faits** dans le budget de 3600 caractères. Une question autonome ne reprend aucun fait mémorisé.
 - Nettoyage : `Platform.deleteConversation`, `deleteAllConversations`, `deleteUserData` vident le cache (`clearTurnFactsForThread` / `clearTurnFacts`).
 
 ### Réécriture de requête (modèles sans outils)

@@ -307,7 +307,7 @@ describe('rag client (fail-open)', () => {
 });
 
 describe('rag sélection des extraits', () => {
-  it('dédoublonne par chemin puis par snippet normalisé', () => {
+  it('dédoublonne par snippet normalisé, jamais par chemin seul', () => {
     const hits = [
       {
         title: 'A',
@@ -340,10 +340,11 @@ describe('rag sélection des extraits', () => {
         dates: '2026-12-04',
       },
     ];
-    expect(selectHits(hits, 3, false).map((hit) => hit.path)).toEqual([
-      'a.md',
-      'c.md',
-      'd.md',
+    // Même chemin, extrait différent : gardé (fiche découpée en extraits).
+    expect(selectHits(hits, 3, false).map((hit) => hit.snippet)).toEqual([
+      'Alpha fait.',
+      'Autre.',
+      'Gamma.',
     ]);
   });
 

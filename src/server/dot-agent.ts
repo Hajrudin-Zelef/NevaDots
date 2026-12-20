@@ -42,7 +42,11 @@ import {
 } from './rag.js';
 import { createCorpusTool, MAX_CORPUS_TOOL_CALLS } from './corpus-tool.js';
 import { prefetchRagForThread, takePrefetchedRag } from './rag-prefetch.js';
-import { recallTurnFacts, rememberTurnFacts } from './corpus-memory.js';
+import {
+  mergeTurnFacts,
+  recallTurnFacts,
+  rememberTurnFacts,
+} from './corpus-memory.js';
 import { rewriteCorpusQuery } from './corpus-rewrite.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
@@ -1733,11 +1737,7 @@ export class DotAgent extends AbstractAgent {
             ) {
               const previous = recallTurnFacts(input.threadId);
               if (previous.length) {
-                const merged = selectHits(
-                  [...(ragDocuments ?? []), ...previous],
-                  5,
-                  true,
-                );
+                const merged = mergeTurnFacts(ragDocuments ?? [], previous, 5);
                 if (merged.length) {
                   ragDocuments = merged;
                   ragCorpusStats = {
