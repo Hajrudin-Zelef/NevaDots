@@ -7,6 +7,21 @@ import {
   slimMemories,
   slimPageContext,
 } from '../src/server/agent-prompt';
+import {
+  parseVisual,
+  VISUAL_MAX_CARDS,
+  VISUAL_MAX_CHART_POINTS,
+  VISUAL_MAX_COLUMNS,
+  VISUAL_MAX_CONNECTIONS,
+  VISUAL_MAX_FLOW_STEPS,
+  VISUAL_MAX_LABEL_CHARS,
+  VISUAL_MAX_NODES,
+  VISUAL_MAX_ROWS,
+  VISUAL_MAX_SERIES,
+  VISUAL_NODE_KINDS,
+  VISUAL_STEP_STATUSES,
+  VISUAL_TONES,
+} from '../src/shared/visuals';
 
 const base = {
   dotName: 'Leo',
@@ -58,9 +73,9 @@ describe('agent-prompt (phase 5)', () => {
     // itération heredoc/grep par défaut, ~680 car.). Relevé à 4600 pour la
     // ligne TURN CONTEXT (lot tokens) : ce prompt est désormais stable d'un
     // tour à l'autre, donc servi depuis le cache du fournisseur.
-    // Relevé à 5000 pour la bibliothèque d'émojis Unicode (règles + palette
-    // par domaine, ~310 car. de plus que l'ancienne ligne EMOJI).
-    expect(prompt.length).toBeLessThan(5000);
+    // Relevé à 5900 pour la consigne VISUALS exacte (protocole leo-visual
+    // synchronisé avec src/shared/visuals.ts), avec marge sous le plafond 6000.
+    expect(prompt.length).toBeLessThan(5900);
     expect(prompt).toContain('PERSONA');
     expect(prompt).toContain('Demanding mentor');
     // Voix naturelle : on ne récite pas ses règles (ni invention, ni
@@ -416,5 +431,97 @@ describe('agent-prompt (corpus documents)', () => {
     };
     const prompt = buildSystemPrompt({ ...base, documents: [huge] });
     expect(prompt.length).toBeLessThan(10_000);
+  });
+});
+
+describe('agent-prompt (lot 12 — visuels LEO)', () => {
+  function visualExamples(system: string) {
+    const examples: string[] = [];
+    let index = system.indexOf('{"type":"visual"');
+    while (index >= 0) {
+      let depth = 0;
+      let end = -1;
+      for (let cursor = index; cursor < system.length; cursor += 1) {
+        if (system[cursor] === '{') depth += 1;
+        else if (system[cursor] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = cursor + 1;
+            break;
+          }
+        }
+      }
+      if (end < 0) break;
+      examples.push(system.slice(index, end));
+      index = system.indexOf('{"type":"visual"', end);
+    }
+    return examples;
+  }
+
+  it('décrit le protocole leo-visual avec les champs, enums et limites exacts', () => {
+    const { system } = buildPromptParts(base);
+    expect(system).toContain('VISUALS —');
+    expect(system).toContain('leo-visual');
+    expect(system).toContain('type:"visual"');
+    expect(system).toContain('component');
+    expect(system).toContain('title?');
+    for (const field of [
+      'cards',
+      'nodes',
+      'connections',
+      'steps',
+      'chartType',
+      'labels',
+      'series',
+      'values',
+      'columns',
+      'rows',
+      'body?',
+      'description?',
+      'kind?',
+      'status?',
+      'tone?',
+    ]) {
+      expect(system, field).toContain(field);
+    }
+    expect(system).toContain('bar/line/donut/pie');
+    expect(system).toContain(VISUAL_TONES.join('/'));
+    expect(system).toContain(VISUAL_STEP_STATUSES.join('/'));
+    expect(system).toContain(VISUAL_NODE_KINDS.join('/'));
+    expect(system).toContain(`${VISUAL_MAX_CARDS} cards`);
+    expect(system).toContain(`${VISUAL_MAX_NODES} nodes`);
+    expect(system).toContain(`${VISUAL_MAX_CONNECTIONS} connections`);
+    expect(system).toContain(`${VISUAL_MAX_FLOW_STEPS} steps`);
+    expect(system).toContain(`${VISUAL_MAX_ROWS} rows`);
+    expect(system).toContain(`${VISUAL_MAX_COLUMNS} cols`);
+    expect(system).toContain(`${VISUAL_MAX_CHART_POINTS} points`);
+    expect(system).toContain(`${VISUAL_MAX_SERIES} series`);
+    expect(system).toContain(`${VISUAL_MAX_LABEL_CHARS}`);
+    expect(system).toContain('600');
+    expect(system).toContain('no HTML/JS/SVG/links/colors');
+    expect(system).toContain('table rows=cols');
+    expect(system).toContain('unique');
+    expect(system).not.toMatch(/\b(?:html|href|onclick|script|url|color)\s*:/i);
+  });
+
+  it('fournit cinq exemples réellement validés par parseVisual', () => {
+    const { system } = buildPromptParts(base);
+    const examples = visualExamples(system);
+    expect(examples).toHaveLength(5);
+    const components: string[] = [];
+    for (const example of examples) {
+      const parsed = parseVisual(JSON.parse(example));
+      expect(parsed.ok, example).toBe(true);
+      if (parsed.ok) components.push(parsed.visual.component);
+    }
+    expect(new Set(components)).toEqual(
+      new Set(['cards', 'diagram', 'flow', 'chart', 'table']),
+    );
+  });
+
+  it('conserve le plafond sous 5900 avec marge sous 6000', () => {
+    const { system } = buildPromptParts(base);
+    expect(system.length).toBeLessThan(5900);
+    expect(system.length).toBeGreaterThan(4855);
   });
 });

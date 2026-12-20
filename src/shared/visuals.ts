@@ -13,6 +13,17 @@ export const VISUAL_MAX_LABEL_CHARS = 160;
 export const VISUAL_MAX_CHART_POINTS = 30;
 export const VISUAL_MAX_SERIES = 4;
 
+/** Types de visuels acceptés (protocole partagé et prompt LEO). */
+export const VISUAL_COMPONENTS = [
+  'cards',
+  'diagram',
+  'flow',
+  'chart',
+  'table',
+] as const;
+/** Types de graphiques acceptés. */
+export const VISUAL_CHART_TYPES = ['bar', 'line', 'donut', 'pie'] as const;
+
 /** Tons autorisés (aucune couleur libre issue du modèle). */
 export const VISUAL_TONES = [
   'neutral',
@@ -145,7 +156,7 @@ const chartVisualSchema = z
     type: z.literal('visual'),
     component: z.literal('chart'),
     title: safeText().optional(),
-    chartType: z.enum(['bar', 'line', 'donut', 'pie']),
+    chartType: z.enum(VISUAL_CHART_TYPES),
     labels: z.array(safeText()).min(1).max(VISUAL_MAX_CHART_POINTS),
     series: z.array(chartSeriesSchema).min(1).max(VISUAL_MAX_SERIES),
   })

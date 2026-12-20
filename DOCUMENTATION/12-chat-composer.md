@@ -8,15 +8,15 @@ Le principe : le composer porte l'état visible (modèle, réflexion, outils, pi
 
 De gauche à droite, dans `Composer.tsx` :
 
-| Bouton | Ce qu'il fait |
-|---|---|
-| **+** | Ouvre le menu du composer (`src/client/ComposerMenu.tsx`) |
-| **Globe** | Active/désactive la recherche web, ou ouvre le champ « page web » quand la recherche n'est pas proposée |
-| **Micro** | Démarre une conversation vocale (désactivé si la voix n'est pas configurée côté serveur) |
-| **Chip modèle** | Sélecteur de modèle du Dot (`ModelSelector`) |
-| **Réflexion** | Un seul contrôle (icône cerveau + liste) : Auto, Aucune, Basse, Moyenne, Haute, Max |
-| **Wrench** | Active/désactive les outils de coding |
-| **Envoyer / Stop** | Barre tactile séparée à droite ; Stop remplace Envoyer pendant un tour |
+| Bouton             | Ce qu'il fait                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------- |
+| **+**              | Ouvre le menu du composer (`src/client/ComposerMenu.tsx`)                                               |
+| **Globe**          | Active/désactive la recherche web, ou ouvre le champ « page web » quand la recherche n'est pas proposée |
+| **Micro**          | Démarre une conversation vocale (désactivé si la voix n'est pas configurée côté serveur)                |
+| **Chip modèle**    | Sélecteur de modèle du Dot (`ModelSelector`)                                                            |
+| **Réflexion**      | Un seul contrôle (icône cerveau + liste) : Auto, Aucune, Basse, Moyenne, Haute, Max                     |
+| **Wrench**         | Active/désactive les outils de coding                                                                   |
+| **Envoyer / Stop** | Barre tactile séparée à droite ; Stop remplace Envoyer pendant un tour                                  |
 
 Sous le champ, une note n'apparaît plus que si le Dot est en pause (`<nom du Dot> est en pause`) : le modèle est déjà visible dans le sélecteur (`src/client/Chat.tsx`, l. 1957-1958). À l'accueil, le compteur de tokens n'est plus affiché avant le premier message, puisqu'il ne pouvait montrer que des zéros.
 
@@ -64,11 +64,55 @@ La valeur part en `reasoning_effort` vers la passerelle, qui l'ignore proprement
 Le fil a été retravaillé le 2026-12-19 (lots 1 à 3) pour rester lisible sur de longs tours :
 
 - **Mots de réflexion** : pendant un tour, le spinner affiche un petit mot qui change toutes les 2,4 s (« Je recoupe… », « Je lance le terminal… »), tiré parmi 50, selon l'outil en cours (réflexion, recherche, shell, code, fichiers, navigateur), jamais deux fois de suite le même (`src/client/thinking-words.ts`).
-- **Markdown progressif** : la réponse s'affiche mise en forme pendant qu'elle s'écrit. Les blocs terminés sont rendus une fois ; seul le dernier est relu à chaque mise à jour, et un bloc de code ouvert s'affiche déjà dans sa carte (`src/client/streaming-markdown.ts`).
+- **Markdown progressif** : la réponse s'affiche mise en forme pendant qu'elle s'écrit. Les blocs terminés sont rendus une fois ; seul le dernier est relu à chaque mise à jour, et un bloc de code ouvert s'affiche déjà dans sa carte (`src/client/streaming-markdown.ts`). Une fence `leo-visual` encore ouverte affiche un placeholder accessible « Préparation du visuel… » au lieu du JSON partiel (voir ci-dessous).
 - **Sorties d'outils repliées** : une sortie ou un code écrit par l'agent montre 20 lignes, avec « Afficher plus (N lignes) » / « Afficher moins ». Pour une commande shell, ce sont les **dernières** lignes qui restent visibles (là où sont les erreurs) (`src/client/FoldedOutput.tsx`). Côté serveur, une sortie de commande est bornée à 8 000 caractères côté service (début + fin), puis l'entrée modèle est bornée à 6 000 caractères avec archivage/`recall` (`clipHeadTail`, `dot-agent.ts`).
-- **Blocs de code** : coloration, boutons Copier, Télécharger (le nom suit le langage ou le chemin du fichier) et plein écran ; copier et télécharger prennent toujours le code complet, même replié (`src/client/CodeBlock.tsx`).
+- **Blocs de code** : coloration, boutons Copier, Télécharger (le nom suit le langage ou le chemin du fichier) et plein écran ; copier et télécharger prennent toujours le code complet, même replié (`src/client/CodeBlock.tsx`). Le langage spécial `leo-visual` est rendu comme un visuel contrôlé (voir ci-dessous).
 - **Cartes de fichiers produits** : un fichier créé par l'agent (`generate_file`, `generate_archive`, envoi depuis l'ordinateur, PDF édité ou OCRisé) apparaît sous la réponse avec Aperçu et Télécharger. La carte est lue dans le **résultat** de l'outil, pas dans le texte du modèle : elle ne dépend plus d'un lien recopié à l'identique (`src/client/produced-files.ts`, `ProducedFiles.tsx`).
 - **Stabilité** : le transcript est mémoïsé et le minuteur du tour est isolé (`RunClock.tsx`) : le compteur de secondes ne redessine plus tout le fil.
+
+## Visuels LEO (`leo-visual`)
+
+LEO continue de répondre en texte normal par défaut. Quand un visuel aide réellement, il peut ajouter à sa réponse un bloc de code clôturé **`leo-visual`** contenant un JSON strict, validé côté serveur et côté client par `src/shared/visuals.ts`. Aucun HTML, JS, SVG, CSS, lien cliquable ou couleur libre du modèle n'est exécuté : les composants React construisent le rendu contrôlé (SVG maison pour les diagrammes et graphiques). Le JSON brut n'est jamais interprété comme du HTML.
+
+### Les cinq types
+
+Enveloppe commune (tout champ inconnu est refusé, objets stricts) : `{"type":"visual","component":"cards|diagram|flow|chart|table","title":"optionnel"}`. Textes ≤ 160 caractères (`body`/`description` ≤ 600), caractères de contrôle et balises HTML/SVG interdits ; tons autorisés : `neutral`, `info`, `success`, `warning`, `danger`.
+
+| Type      | Structure JSON                                                                           | Limites et règles                                                                                                                                                                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cards`   | `cards: [{ title, body?, tone? }]`                                                       | 1 à 12 cartes ; `body` ≤ 600 ; `tone` dans l'allowlist                                                                                                                                                                                                |
+| `diagram` | `nodes: [{ id, label, description?, kind? }]`, `connections: [[from, to]]` (défaut `[]`) | 1 à 30 nœuds, 0 à 60 connexions ; ids uniques (`[a-zA-Z0-9_-]{1,40}`), références existantes, pas d'auto-connexion ni de doublon ; `kind` : `default`, `service`, `data`, `actor`, `decision`                                                         |
+| `flow`    | `steps: [{ label, description?, status? }]`                                              | 1 à 30 étapes ; `status` : `pending`, `active`, `done`, `error` (défaut d'affichage `pending`)                                                                                                                                                        |
+| `chart`   | `chartType`, `labels: [...]`, `series: [{ name, values: [...], tone? }]`                 | `chartType` : `bar`, `line`, `donut`, `pie` ; 1 à 30 libellés et points par série, 1 à 4 séries ; nombres finis, longueur des valeurs = nombre de labels ; `donut`/`pie` : une seule série, valeurs ≥ 0 (somme nulle → « Aucune donnée à afficher. ») |
+| `table`   | `columns: [...]`, `rows: [[...]]`                                                        | 1 à 8 colonnes, 0 à 50 lignes, cellules ≤ 160 ; chaque ligne a exactement le nombre de colonnes                                                                                                                                                       |
+
+Exemples minimaux valides :
+
+```json
+{"type":"visual","component":"cards","cards":[{"title":"A"}]}
+{"type":"visual","component":"diagram","nodes":[{"id":"a","label":"A"}],"connections":[]}
+{"type":"visual","component":"flow","steps":[{"label":"A"}]}
+{"type":"visual","component":"chart","chartType":"bar","labels":["A"],"series":[{"name":"S","values":[1]}]}
+{"type":"visual","component":"table","columns":["A"],"rows":[["1"]]}
+```
+
+### Validation et fallback
+
+- `parseVisual` / `parseVisualBlock` (`src/shared/visuals.ts`) valident le schéma Zod puis les règles d'intégrité ; un JSON illisible, un composant inconnu, une propriété supplémentaire, un secret/texte dangereux, une limite dépassée ou une incohérence rend le bloc invalide.
+- Un bloc invalide est remplacé par un **fallback lisible** : note discrète « Visuel invalide — … » et code brut échappé dans un `<pre>` (aucun HTML du modèle exécuté). Une exception de rendu est capturée par une frontière d'erreur locale : la bulle et le transcript ne cassent jamais.
+- Un bloc valide est routé vers `VisualRenderer` : `VisualCard`, `DiagramRenderer` (SVG + liste `.sr-only` équivalente), `FlowRenderer` (liste ordonnée sémantique), `ChartRenderer` (SVG + légende + tableau `.sr-only` des données) ou `TableRenderer` (tableau sémantique scrollable). Styles dans `refonte.css` uniquement.
+
+### Pendant le streaming
+
+- Les blocs Markdown terminés restent mémoïsés comme avant ; une fence `leo-visual` **fermée** est rendue normalement.
+- Une fence `leo-visual` **ouverte** affiche le texte précédent normalement puis un placeholder accessible (`role="status"`, `aria-live="polite"`) : « Préparation du visuel… ». Le JSON partiel n'est jamais parsé ni affiché.
+- Si le flux s'interrompt avant la fermeture, le message terminé retombe sur le fallback texte lisible (pas de placeholder bloqué, pas de crash).
+- Les fences de code ordinaires ouvertes gardent leur carte de code habituelle ; le comportement Markdown normal est inchangé.
+
+### Voix et copie
+
+- **Lecture vocale** : un bloc `leo-visual` n'est jamais lu comme du JSON ; `prepareSpeechBlocks` annonce `Visuel : <titre>.` (ou `Visuel.` / `Visuel invalide.`).
+- **Copier** : le bouton copie toujours le texte du message sans régression ; le feedback et les autres actions ne changent pas.
 
 ### Code : itérer ou livrer
 
@@ -146,17 +190,17 @@ Règles de vie : chargé au montage et au changement de contexte, vidé seulemen
 
 Le routage est centralisé dans `routeComposerKeyDown` (`src/client/chat-composer.ts`).
 
-| Raccourci | Action |
-|---|---|
-| `Ctrl+Entrée` / `⌘+Entrée` | Envoyer |
-| `Entrée` | Saut de ligne (jamais d'envoi accidentel) |
-| `Alt+Entrée` | Envoyer en tête de file |
-| `Mod+U` | Ouvrir le sélecteur de fichiers |
-| `Mod+'` | Ouvrir le champ « page web » |
-| `Mod+.` | Dot suivant |
-| `Maj+Mod+.` | Dot précédent |
-| `Ctrl+G` | Ouvrir/fermer le menu « + » |
-| `Échap` | Annuler la file, fermer le menu ou la citation |
+| Raccourci                  | Action                                         |
+| -------------------------- | ---------------------------------------------- |
+| `Ctrl+Entrée` / `⌘+Entrée` | Envoyer                                        |
+| `Entrée`                   | Saut de ligne (jamais d'envoi accidentel)      |
+| `Alt+Entrée`               | Envoyer en tête de file                        |
+| `Mod+U`                    | Ouvrir le sélecteur de fichiers                |
+| `Mod+'`                    | Ouvrir le champ « page web »                   |
+| `Mod+.`                    | Dot suivant                                    |
+| `Maj+Mod+.`                | Dot précédent                                  |
+| `Ctrl+G`                   | Ouvrir/fermer le menu « + »                    |
+| `Échap`                    | Annuler la file, fermer le menu ou la citation |
 
 `Entrée` seule n'envoie jamais : c'est une règle verrouillée, testée. Pendant une composition IME (ou `keyCode 229`), rien n'est routé — la saisie asiatique fonctionne normalement.
 
@@ -192,5 +236,6 @@ Un seul libellé d'état à la fois, dérivé des messages et non d'un compteur 
 - La notice « pré-remplissage local » n'apparaît qu'après 8 s sur un provider local, jamais sur un backend distant.
 - Un seul contrôle de réflexion (Auto, Aucune, Basse… Max) ; la note sous le champ ne sert plus qu'à la pause.
 - Sorties repliées à 20 lignes (fin visible pour le shell), code téléchargeable, cartes de fichiers produits, Markdown rendu pendant l'écriture.
+- Visuels `leo-visual` : cinq types validés (`cards`, `diagram`, `flow`, `chart`, `table`), limites strictes, fallback texte sûr, placeholder « Préparation du visuel… » pendant une fence ouverte, JSON jamais lu par la voix.
 - Questions de suivi : 3 boutons sous la dernière réponse, persistés par fil et par compte ; clic = envoi du texte exact ; `FOLLOWUPS_ENABLED=0` coupe la génération.
 - Code : itération par défaut, livraison prête à l'emploi sur demande (archive `.tar.gz` dès deux fichiers).
