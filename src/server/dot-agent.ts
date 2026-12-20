@@ -1624,6 +1624,11 @@ export class DotAgent extends AbstractAgent {
               replyLanguage: initialSettings.replyLanguage,
               documents: ragDocuments ?? [],
               documentsFreshness: ragDocumentsFreshness,
+              // Stable par Dot : les règles du corpus restent dans le préfixe
+              // caché même quand ce tour n'a aucun extrait.
+              corpusEnabled: Boolean(
+                dot.documentsEnabled && this.config.ragUrl,
+              ),
             });
             // Phase 9 : stratégie de compaction par Dot (défaut : native).
             const compact =

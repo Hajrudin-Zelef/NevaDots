@@ -39,9 +39,12 @@ const base = {
 
 describe('lot tokens — 1. préfixe stable entre les tours', () => {
   it('le prompt système ne bouge pas quand seul le contexte du tour change', () => {
-    const a = buildPromptParts(base);
+    // corpusEnabled est stable par Dot (dot-agent) : les règles du corpus
+    // restent dans le préfixe même sans extrait dans le tour.
+    const a = buildPromptParts({ ...base, corpusEnabled: true });
     const b = buildPromptParts({
       ...base,
+      corpusEnabled: true,
       sessionNotes: '- Décision : format court.',
       page: {
         id: 'p1',

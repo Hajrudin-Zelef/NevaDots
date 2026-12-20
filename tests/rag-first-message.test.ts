@@ -236,7 +236,10 @@ describe('RAG premier message (Dots-V4)', () => {
       .filter((call) => String(call[0]).endsWith('/chat/completions'))
       .map((call) => String(call[1]?.body));
     expect(mainBodies.length).toBeGreaterThan(0);
-    expect(mainBodies[0]).not.toContain('REFERENCE DATA');
+    expect(mainBodies[0]).not.toContain(
+      'REFERENCE DATA — facts, most recent first.',
+    );
+    expect(mainBodies[0]).not.toContain('Ancien extrait du sujet.');
     expect(mainBodies[0]).not.toContain('Ancien contexte du fil');
   });
 
@@ -311,6 +314,11 @@ describe('RAG premier message (Dots-V4)', () => {
       String(call[0]).endsWith('/chat/completions'),
     );
     expect(modelCalls.length).toBeGreaterThan(0);
-    expect(String(modelCalls[0][1]?.body)).not.toContain('REFERENCE DATA');
+    expect(String(modelCalls[0][1]?.body)).not.toContain(
+      'REFERENCE DATA — facts, most recent first.',
+    );
+    expect(String(modelCalls[0][1]?.body)).not.toContain(
+      'Extrait sans rapport avec la question.',
+    );
   });
 });

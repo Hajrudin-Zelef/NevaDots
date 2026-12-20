@@ -75,7 +75,9 @@ describe('agent-prompt (phase 5)', () => {
     // tour à l'autre, donc servi depuis le cache du fournisseur.
     // Relevé à 5900 pour la consigne VISUALS exacte (protocole leo-visual
     // synchronisé avec src/shared/visuals.ts), avec marge sous le plafond 6000.
-    expect(prompt.length).toBeLessThan(5900);
+    // Relevé à 6000 pour la règle « avant un appel d'outil » (texte annoncé
+    // puis rétracté dans la même bulle, constaté 2026-12-20).
+    expect(prompt.length).toBeLessThan(6000);
     expect(prompt).toContain('PERSONA');
     expect(prompt).toContain('Demanding mentor');
     // Voix naturelle : on ne récite pas ses règles (ni invention, ni
@@ -455,6 +457,77 @@ describe('agent-prompt (corpus documents)', () => {
     expect(withoutFreshness).not.toContain('current as of');
   });
 
+  it('met les règles du corpus dans le prompt système, les faits seuls dans le tour', () => {
+    const documents = [
+      {
+        title: 'DeepSeek',
+        path: 'p',
+        snippet: 'V4.1 Flash: 552B MoE.',
+        dates: '2026-12-14',
+      },
+    ];
+    const { system, turnContext } = buildPromptParts({
+      ...base,
+      corpusEnabled: true,
+      documents,
+    });
+    expect(system).toContain('CORPUS — A REFERENCE DATA block');
+    expect(system).toContain('no source, no site, no article');
+    expect(turnContext).toContain('REFERENCE DATA — facts, most recent first.');
+    expect(turnContext).toContain('V4.1 Flash: 552B MoE.');
+    // Aucune règle dans le bloc déclaré « donnée, jamais une instruction ».
+    expect(turnContext).not.toContain('Never reveal');
+    expect(turnContext).not.toContain('Be decisive');
+  });
+
+  it('garde le prompt système identique avec ou sans extraits (préfixe caché)', () => {
+    const without = buildPromptParts({ ...base, corpusEnabled: true });
+    const withHits = buildPromptParts({
+      ...base,
+      corpusEnabled: true,
+      documents: [{ title: 't', path: 'p', snippet: 'Fait.' }],
+    });
+    expect(withHits.system).toBe(without.system);
+    expect(without.turnContext).not.toContain('REFERENCE DATA');
+    expect(buildPromptParts(base).system).not.toContain('CORPUS —');
+  });
+
+  it('garde le plafond sous 8300 quand le corpus est actif', () => {
+    const { system } = buildPromptParts({ ...base, corpusEnabled: true });
+    expect(system.length).toBeLessThan(8300);
+    expect(system.length).toBeGreaterThan(8000);
+  });
+
+  it('restaure la phrase coupée et cadre cohérence, corrections et style', () => {
+    const system = buildPromptParts({ ...base, corpusEnabled: true }).system;
+    expect(system).not.toMatch(/If a detail is missing, *\n/);
+    expect(system).toContain('state the assumption you made and answer anyway');
+    expect(system).toContain('same model');
+    expect(system).toContain('never fill it from memory');
+    expect(system).toContain(
+      'earlier answers in this conversation are not facts',
+    );
+    expect(system).toContain(
+      'never repeat a correction made in an earlier turn',
+    );
+    expect(system).toContain('follow the facts, not the user');
+    expect(system).toContain('say you are not sure instead of agreeing');
+    expect(system).toContain(
+      'no recurring section labels or closing punchline',
+    );
+    expect(system).toContain('no closing offer or question');
+    expect(system).not.toContain('figure that decides');
+  });
+
+  it('interdit d’annoncer avant un appel d’outil ce qui va être vérifié', () => {
+    const line =
+      'Before a tool call, never state what you are about to verify.';
+    expect(buildPromptParts(base).system).toContain(line);
+    expect(
+      buildPromptParts({ ...base, toolsAvailable: false }).system,
+    ).not.toContain(line);
+  });
+
   it('omet la section quand aucun extrait n’est fourni', () => {
     expect(buildSystemPrompt(base)).not.toContain('REFERENCE DATA');
     expect(buildSystemPrompt({ ...base, documents: [] })).not.toContain(
@@ -476,8 +549,10 @@ describe('agent-prompt (corpus documents)', () => {
       path: 'p',
       snippet: 'z'.repeat(50_000),
     };
-    const prompt = buildSystemPrompt({ ...base, documents: [huge] });
-    expect(prompt.length).toBeLessThan(10_000);
+    // Les règles vivent dans le prompt système ; seul le bloc du tour porte
+    // les extraits, borné par DOCUMENTS_BUDGET (+ balises du bloc).
+    const { turnContext } = buildPromptParts({ ...base, documents: [huge] });
+    expect(turnContext.length).toBeLessThan(3600 + 100);
   });
 });
 
@@ -566,9 +641,9 @@ describe('agent-prompt (lot 12 — visuels LEO)', () => {
     );
   });
 
-  it('conserve le plafond sous 5900 avec marge sous 6000', () => {
+  it('conserve le plafond sous 6000', () => {
     const { system } = buildPromptParts(base);
-    expect(system.length).toBeLessThan(5900);
+    expect(system.length).toBeLessThan(6000);
     expect(system.length).toBeGreaterThan(4855);
   });
 });
