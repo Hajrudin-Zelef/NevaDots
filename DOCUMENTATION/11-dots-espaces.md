@@ -8,24 +8,25 @@ Tout passe par `/api/...` avec le jeton du compte (`src/server/workspace-routes.
 
 Le type est dans `src/shared/types.ts` (`interface Dot`, l. 183-248) et le schéma d'écriture dans `src/server/workspace-routes.ts` (`dotSchema`, l. 20-34).
 
-| Champ | Rôle | Contrainte vérifiée |
-|---|---|---|
-| `name` | Nom affiché, sert aussi de nom dans le prompt système | 1-40 caractères |
-| `instructions` | Rôle / persona du Dot | 3-2000 caractères |
-| `researchAllowed` | Autorise la recherche sur pages publiques | booléen obligatoire |
-| `memoryAllowed` | Autorise ce Dot à utiliser/apprendre la mémoire du compte (en plus des réglages du compte) | booléen obligatoire |
-| `spaceId` | Espace de destination par défaut des pages enregistrées | doit figurer dans `spaceIds` |
-| `spaceIds` | Espaces que le Dot peut lire et modifier | 1 à 100 |
-| `toolsEnabled` | Interrupteur « outils de coding » (voir plus bas) | absent = actif |
-| `skillsEnabled` | Bibliothèque de skills locale | désactivé par défaut |
-| `documentsEnabled` | Corpus documentaire (RAG) | désactivé par défaut |
-| `provider` / `model` | Modèle propre au Dot | `null` = défaut du serveur |
-| `reasoningEffort` | Niveau de réflexion | `none/low/medium/high/max/auto/null` |
-| `contextBudget` | Fenêtre de contexte visée | `32768/65536/131072/null` |
-| `compactionStrategy` | Stratégie de compaction | `native` (défaut) ou `magic-compact` |
-| `auxModel` | Modèle des appels annexes | `null` = réglage du serveur (défaut), `'off'` ou `{ provider, model, reasoningEffort }` |
-| `avatar` | Avatar animé | un des `AVATAR_IDS` ou `null` |
-| `skillDeliveryEnabled`, `learningContainerId` | Livraison de skills / conteneur d'apprentissage | validés ensemble |
+| Champ                                         | Rôle                                                                                                                                          | Contrainte vérifiée                                                                     |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `name`                                        | Nom affiché, sert aussi de nom dans le prompt système                                                                                         | 1-40 caractères                                                                         |
+| `instructions`                                | Rôle / persona du Dot                                                                                                                         | 3-2000 caractères                                                                       |
+| `researchAllowed`                             | Autorise la recherche sur pages publiques                                                                                                     | booléen obligatoire                                                                     |
+| `memoryAllowed`                               | Autorise ce Dot à utiliser/apprendre la mémoire du compte (en plus des réglages du compte)                                                    | booléen obligatoire                                                                     |
+| `projectMemoryAllowed`                        | Autorise ce Dot à utiliser/apprendre la mémoire de son Espace explicitement actif ou de son propre scope Dot (permission distincte du compte) | booléen, défaut `true`                                                                  |
+| `spaceId`                                     | Espace de destination par défaut des pages enregistrées                                                                                       | doit figurer dans `spaceIds`                                                            |
+| `spaceIds`                                    | Espaces que le Dot peut lire et modifier                                                                                                      | 1 à 100                                                                                 |
+| `toolsEnabled`                                | Interrupteur « outils de coding » (voir plus bas)                                                                                             | absent = actif                                                                          |
+| `skillsEnabled`                               | Bibliothèque de skills locale                                                                                                                 | désactivé par défaut                                                                    |
+| `documentsEnabled`                            | Corpus documentaire (RAG)                                                                                                                     | désactivé par défaut                                                                    |
+| `provider` / `model`                          | Modèle propre au Dot                                                                                                                          | `null` = défaut du serveur                                                              |
+| `reasoningEffort`                             | Niveau de réflexion                                                                                                                           | `none/low/medium/high/max/auto/null`                                                    |
+| `contextBudget`                               | Fenêtre de contexte visée                                                                                                                     | `32768/65536/131072/null`                                                               |
+| `compactionStrategy`                          | Stratégie de compaction                                                                                                                       | `native` (défaut) ou `magic-compact`                                                    |
+| `auxModel`                                    | Modèle des appels annexes                                                                                                                     | `null` = réglage du serveur (défaut), `'off'` ou `{ provider, model, reasoningEffort }` |
+| `avatar`                                      | Avatar animé                                                                                                                                  | un des `AVATAR_IDS` ou `null`                                                           |
+| `skillDeliveryEnabled`, `learningContainerId` | Livraison de skills / conteneur d'apprentissage                                                                                               | validés ensemble                                                                        |
 
 Les instructions ne sont pas un simple champ décoratif : elles sont insérées telles quelles en tête du prompt système, dans `You are <nom>, a specialist Dot in NevaDots. Role instructions: <instructions>` (`src/server/agent-prompt.ts`, l. 231). Le reste du prompt (persona mentor, flux plan → exécution → auto-audit, consignes de style et de langue) est commun à tous les Dots et n'est pas modifiable par le Dot.
 
@@ -77,14 +78,14 @@ Le catalogue affiché vient de `GET /api/models`, qui expose providers configur�
 
 Six valeurs, et un seul champ transmis au modèle : `reasoning_effort` (`src/server/dot-agent.ts`, l. 1635-1638).
 
-| Libellé (liste du composer / infobulle) | Valeur | Effet |
-|---|---|---|
-| Auto / standard | `null` / `auto` | heuristique locale, voir ci-dessous |
-| Aucune / désactivée | `none` | pas de réflexion facturée |
-| Basse | `low` | réflexion courte |
-| Moyenne | `medium` | réflexion standard |
-| Haute | `high` | réflexion étendue |
-| Max | `max` | réflexion maximale |
+| Libellé (liste du composer / infobulle) | Valeur          | Effet                               |
+| --------------------------------------- | --------------- | ----------------------------------- |
+| Auto / standard                         | `null` / `auto` | heuristique locale, voir ci-dessous |
+| Aucune / désactivée                     | `none`          | pas de réflexion facturée           |
+| Basse                                   | `low`           | réflexion courte                    |
+| Moyenne                                 | `medium`        | réflexion standard                  |
+| Haute                                   | `high`          | réflexion étendue                   |
+| Max                                     | `max`           | réflexion maximale                  |
 
 Depuis le 2026-12-19, le composer n'a plus qu'un contrôle de réflexion (icône + liste Auto, Aucune, Basse, Moyenne, Haute, Max). Les libellés de l'infobulle et du rail viennent de `reasoningEffortLabel` (`src/client/useDotModelControls.ts`, l. 36-53).
 
@@ -112,7 +113,7 @@ Le budget et la stratégie se règlent aussi depuis le menu « + » du composer,
 
 ## Appels annexes
 
-Les résumés des notes de session, de la compaction (native et magic), les questions de suivi et l'extraction automatique de mémoire passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Les trois réglages du compte (mémoire activée, extraction automatique, injection dans les conversations) se gèrent dans le volet **Mémoire** ; `MEMORY_EXTRACTION_ENABLED` reste un interrupteur administrateur du serveur. Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
+Les résumés des notes de session, de la compaction (native et magic), les questions de suivi et l'extraction automatique de mémoire (compte et projet) passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Les trois réglages du compte (mémoire activée, extraction automatique, injection dans les conversations) se gèrent dans le volet **Mémoire** ; `MEMORY_EXTRACTION_ENABLED` reste un interrupteur administrateur du serveur. Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
 
 - **Réglage du serveur** (défaut, `auxModel = null`) : suit `AGENT_AUX_*` ; sans ces variables, modèle de la conversation, comme avant.
 - **Désactivé pour ce Dot** (`'off'`) : modèle de la conversation, même si l'env définit un modèle annexe.
@@ -120,14 +121,15 @@ Les résumés des notes de session, de la compaction (native et magic), les ques
 
 Le réglage du serveur affiché dans l'onglet vient de `GET /api/aux-model` (identifiants seulement, aucune clé). Le choix du Dot gagne sur l'env. `PUT /api/dots/:id/aux-model` refuse un fournisseur inconnu ou sans clé, un modèle hors de sa liste, et (403) un fournisseur ou modèle non autorisé pour le compte. Si les limites du compte changent après coup, le tour retombe sur le modèle de la conversation. Comme les autres réglages du Dot, seul son propriétaire le modifie ; `GET /api/aux-model` montre le réglage serveur (ids seulement). Un refus du modèle dédié relance l'appel une fois sur le modèle de la conversation.
 
-Activer un modèle dédié envoie au fournisseur choisi des extraits des conversations, sorties d'outils, questions de suivi et faits extraits pour la mémoire compris : à éviter sur un Dot qui manipule des secrets ou des données clients. L'interrupteur global `FOLLOWUPS_ENABLED` (défaut activé) coupe séparément la génération des questions de suivi, et `MEMORY_EXTRACTION_ENABLED` (défaut activé) coupe l'extraction automatique de mémoire, sans toucher aux notes ni à la compaction. Chaque fait mémorisé (saisie manuelle, déclaration « retiens que… » ou extraction de tour) est conservé avec sa provenance (type, date, fil, message) ; un doublon normalisé est mis à jour, jamais dupliqué, et un secret est refusé.
+Activer un modèle dédié envoie au fournisseur choisi des extraits des conversations, sorties d'outils, questions de suivi et faits extraits pour la mémoire compris : à éviter sur un Dot qui manipule des secrets ou des données clients. L'interrupteur global `FOLLOWUPS_ENABLED` (défaut activé) coupe séparément la génération des questions de suivi, et `MEMORY_EXTRACTION_ENABLED` (défaut activé) coupe l'extraction automatique de mémoire, sans toucher aux notes ni à la compaction. Chaque fait mémorisé (saisie manuelle, déclaration « retiens que… » ou extraction de tour) est conservé avec sa provenance (type, date, fil, message) ; un doublon normalisé est mis à jour, jamais dupliqué, et un secret est refusé. Pour la mémoire de projet, l'extraction suit des conditions propres (scope activé + extraction automatique + `projectMemoryAllowed`) et n'écrit que dans `project_memories` ; un même tour peut produire une extraction compte et une extraction projet, avec des logs distincts.
 
 ## Les drapeaux par Dot
 
-Cinq interrupteurs changent réellement ce que le modèle voit :
+Six interrupteurs changent réellement ce que le modèle voit :
 
 - **Recherche web** (`researchAllowed`) — autorise l'outil de recherche et la lecture de pages publiques. Le réglage global des Réglages reste prioritaire : si la recherche est coupée au niveau du compte, le flag du Dot ne la rouvre pas.
 - **Mémoires** (`memoryAllowed`) — autorise ce Dot à utiliser et apprendre la mémoire du compte, dans les limites des trois réglages du compte (maître, extraction, injection). Changer ce flag arrête le travail en cours (l'UI le signale).
+- **Mémoire de projet** (`projectMemoryAllowed`, défaut `true`) — autorise ce Dot à utiliser et apprendre la mémoire de l'Espace explicitement actif (page liée) ou sa propre mémoire de Dot. Distincte de la mémoire du compte ; chaque scope projet reste désactivé par défaut. Changer ce flag arrête le travail en cours.
 - **Skills** (`skillsEnabled`, désactivé par défaut) — ajoute `search_skills` / `load_skill` / `read_skill_file`. La politique admin (kill switch + allowlist) s'applique en plus, en fail-closed.
 - **Documents** (`documentsEnabled`, désactivé par défaut) — active la pré-recherche sur le corpus documentaire. Sans service configuré, le Dot répond simplement avec sa connaissance propre.
 - **Outils de coding** (`toolsEnabled`, actif par défaut) — voir ci-dessous.
@@ -187,7 +189,7 @@ Réglages → « Dots & Espaces » liste chaque Dot avec son modèle effectif, s
 La boîte de dialogue d'un Dot a trois onglets :
 
 - **Général** — nom, instructions, avatar ;
-- **Accès & mémoire** — Espaces autorisés, destination par défaut, recherche publique, mémoires ;
+- **Accès & mémoire** — Espaces autorisés, destination par défaut, recherche publique, mémoires du compte, mémoire de projet ;
 - **Automatisation** — skills locaux, corpus documentaire, appels annexes, connexions MCP du Dot.
 
 Les libellés de cette boîte ont été traduits en français le 2026-12-19 (« Accès aux espaces », « Recherche sur pages publiques », « Utiliser la mémoire »…). Il reste au moins l'étiquette « Role instructions » au-dessus du champ d'instructions, et « What belongs here? » pour un Espace : c'est un état de fait du code, pas une consigne.
@@ -197,7 +199,8 @@ Les libellés de cette boîte ont été traduits en français le 2026-12-19 (« 
 - Un Dot = instructions (≤2000 car.) + permissions explicites + modèle + réglage de contexte ; le persona commun n'est pas modifiable.
 - Auto (standard) n'envoie pas « rien » : une heuristique locale choisit `none/low/medium/high/max` selon le texte du tour.
 - Budget (32K/64K/128K/Max) et compaction (native / magic-compact) sont deux réglages distincts, tous deux persistés par Dot ; `OPENAI_CONTEXT_WINDOW` borne la fenêtre de tous les Dots.
-- « Appels annexes » (Automatisation) choisit le modèle des résumés, des questions de suivi et de l'extraction de mémoire : réglage du serveur, désactivé ou modèle dédié ; le Dot passe devant l'env ; `FOLLOWUPS_ENABLED=0` coupe globalement les questions de suivi et `MEMORY_EXTRACTION_ENABLED=0` l'extraction de mémoire.
+- « Appels annexes » (Automatisation) choisit le modèle des résumés, des questions de suivi et de l'extraction de mémoire (compte et projet) : réglage du serveur, désactivé ou modèle dédié ; le Dot passe devant l'env ; `FOLLOWUPS_ENABLED=0` coupe globalement les questions de suivi et `MEMORY_EXTRACTION_ENABLED=0` l'extraction de mémoire.
 - `toolsEnabled` (le Wrench) est le seul interrupteur qui retire réellement les outils du schéma ; absent = actif.
 - Un Espace donne lecture **et** écriture ; la destination par défaut doit faire partie des Espaces autorisés.
+- La mémoire de projet (Espace ou Dot) est stockée séparément de la mémoire du compte, désactivée par défaut par scope ; hors Espace explicitement actif, aucune mémoire d'Espace n'est injectée ni extraite.
 - Il n'y a pas de suppression de Dot dans l'API : duplication, renommage et désactivation seulement.

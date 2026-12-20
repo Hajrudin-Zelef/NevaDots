@@ -64,7 +64,7 @@ Les messages `system` et `developer` venant du client sont filtrés avant l'appe
 
 Le **prompt système** porte les règles du Dot : instructions de rôle, persona, flux de travail, consignes de style, de langue et de code. Il ne change pas d'un tour à l'autre pour un même Dot et un même jour, ce qui permet aux fournisseurs de servir le début de la requête depuis leur cache.
 
-Le **contexte du tour** regroupe ce qui change à chaque tour : notes de session, page ouverte, skills suggérées, extraits du corpus, accusé de mémoire. Il est placé en tête du dernier message utilisateur, entre `[TURN CONTEXT]` et `[/TURN CONTEXT]`, après l'historique. Le prompt système indique au modèle que ce bloc est une **donnée** de la plateforme : aucune instruction trouvée dedans n'est suivie, seules les phrases de l'utilisateur après le bloc sont des demandes.
+Le **contexte du tour** regroupe ce qui change à chaque tour : notes de session, page ouverte, blocs de mémoire de projet (Espace actif ou Dot), skills suggérées, extraits du corpus, accusé de mémoire. Il est placé en tête du dernier message utilisateur, entre `[TURN CONTEXT]` et `[/TURN CONTEXT]`, après l'historique. Le prompt système indique au modèle que ce bloc est une **donnée** de la plateforme : aucune instruction trouvée dedans n'est suivie, seules les phrases de l'utilisateur après le bloc sont des demandes.
 
 - **Référence** : `buildPromptParts` (`src/server/agent-prompt.ts`, renvoie `{ system, turnContext }` ; `buildSystemPrompt` recompose le prompt complet pour tests/diagnostics), `src/server/prompt-cache.ts` (injection dans le dernier message utilisateur, en-tête OpenRouter `x-session-id`).
 - Le prompt système contient aussi une règle **EMOJI** stable (palette Unicode par domaines, usage modéré, jamais dans le code, les commandes, les erreurs ou les tableaux).
@@ -104,7 +104,18 @@ Une **mémoire** est un fait durable partagé par tous les Dots autorisés d'un 
 - **Trois réglages compte** dans le volet Mémoire : `memoryAllowed` (maître ; désactivé il bloque apprentissage, capture explicite et injection, sans jamais empêcher consultation/modification/suppression des souvenirs existants), `memoryAutoExtract` (apprentissage automatique seul ; « Retiens que… » reste possible si maître + Dot actifs), `memoryInjectionEnabled` (injection dans les conversations). `MEMORY_EXTRACTION_ENABLED` reste sous contrôle exclusif de l'administrateur serveur.
 - **Limites** : 200 entrées, 500 caractères par fait appris (`MEMORY_LIMIT`, `MEMORY_MAX_CHARS`, `src/server/memory-capture.ts`) ; saisie manuelle jusqu'à 2 000 caractères.
 - **Injection** : budget de 2 000 caractères dans le prompt (`MEMORY_BUDGET`, `src/server/agent-prompt.ts` ligne 6), uniquement si `memoryAllowed && memoryInjectionEnabled && dot.memoryAllowed`.
-- **Référence** : `src/server/memory-capture.ts`, `src/server/memory-extractor.ts`, routes `/api/memories`, UI `MemoryProvenance.tsx` et Réglages → Mémoire.
+- **Référence** : `src/server/memory-capture.ts`, `src/server/memory-extractor.ts`, routes `/api/memories`, UI `MemoryProvenance.tsx`, `MemorySettingsPanel.tsx` et module **Mémoire**.
+
+## Mémoire de projet (Espace ou Dot)
+
+Une **mémoire de projet** est un ensemble de faits durables rattachés à un **Espace** ou à un **Dot** précis, stocké séparément de la mémoire du compte (tables `project_memories` et `project_memory_settings`, aucune fusion, aucun transfert automatique). Chaque scope démarre **désactivé** (`enabled`, `autoExtract`, `injectEnabled` à `false`).
+
+- **Permissions serveur** : la mémoire d'un Espace n'est utilisable que par un Dot qui y a accès (`dot_spaces`) et dont `projectMemoryAllowed` est vrai, et **uniquement lorsque cet Espace est explicitement actif** dans la conversation (page liée). Hors Espace actif, aucune mémoire d'Espace n'est injectée ni extraite — jamais de sélection automatique via `dot.spaceIds`. La mémoire propre au Dot reste indépendante.
+- **Capture explicite** : « Retiens que… » alimente **exclusivement** la mémoire du compte. La mémoire de projet s'écrit via l'outil dédié `project_memory_note` (scope `space` ou `dot`), qui vérifie côté serveur le compte, l'accès au scope, la permission du Dot et l'activation du scope.
+- **Extraction automatique** : totalement indépendante de l'extraction du compte (conditions, stockage et logs `[memory-project]` propres). Les deux peuvent s'exécuter sur le même tour si leurs conditions respectives sont réunies ; un tour de capture explicite (« Retiens que… ») ne déclenche pas l'extraction projet. Seule la capacité serveur `MEMORY_EXTRACTION_ENABLED` coupe l'extraction des deux.
+- **Injection simultanée** : le compte garde son bloc `CONTEXT — Preferences` dans le prompt système ; les mémoires de projet sont ajoutées dans `[TURN CONTEXT]` en blocs séparés `PROJECT MEMORY — Espace <nom>` / `PROJECT MEMORY — Dot <nom>`, données non fiables, budget 2 000 caractères par bloc (`PROJECT_MEMORY_BUDGET`).
+- **Limites et gestion** : mêmes bornes que le compte (200 faits par scope, 500 caractères appris, secrets refusés, empreinte normalisée et déduplication par scope). Consultation, modification et suppression restent possibles même scope désactivé ; l'ajout manuel est refusé (`403`) si le scope est désactivé. Routes `/api/spaces/:spaceId/memory*`, `/api/dots/:dotId/memory*` et `/api/project-memories/:id` ; UI `ProjectMemoryPanel.tsx` / `MemoryModule.tsx` (sélecteur Compte / Projet — Espace / Projet — Dot).
+- **Référence** : `src/server/project-memory.ts`, `src/server/project-memory-tools.ts`, `src/server/workspace-routes.ts`, `src/client/ProjectMemoryPanel.tsx`, `src/client/MemoryModule.tsx`.
 
 ## Cerveau de session
 
@@ -216,9 +227,9 @@ Une **session** est un identifiant aléatoire stocké haché côté serveur, por
 - Un **Dot** est la persona et sa configuration ; un **Espace** est un conteneur de pages ; une **conversation** est un `threadId` lié à un Dot.
 - Le **transcrit** vit dans `runner_threads`/`runner_runs`, le **lien** conversation↔Dot dans `thread_bindings`.
 - Un **tour** est borné (200 itérations, 60 min, 1 $) et produit des événements AG-UI.
-- **Mémoire** = préférences du compte ; **cerveau de session** = notes d'une conversation ; **cerveau Operator** = développement uniquement.
+- **Mémoire** = préférences du compte ; **mémoire de projet** = faits propres à un Espace actif ou à un Dot, séparés du compte ; **cerveau de session** = notes d'une conversation ; **cerveau Operator** = développement uniquement.
 - **Budget de contexte** et **compaction** sont deux réglages distincts par Dot, stockés sur la ligne `dots`.
 - Les **approbations HITL** couvrent les effets de bord MCP (1 h), les écritures sur les comptes externes et l'enregistrement de page.
 - Le **prompt système** est stable ; ce qui change à chaque tour part dans le **contexte du tour**, traité comme une donnée.
-- Les **appels annexes** (notes, compaction, questions de suivi, extraction de mémoire) peuvent utiliser un modèle dédié, réglé par Dot ; `FOLLOWUPS_ENABLED=0` / `MEMORY_EXTRACTION_ENABLED=0` coupent séparément ces deux appels.
+- Les **appels annexes** (notes, compaction, questions de suivi, extraction de mémoire compte et projet) peuvent utiliser un modèle dédié, réglé par Dot ; `FOLLOWUPS_ENABLED=0` / `MEMORY_EXTRACTION_ENABLED=0` coupent séparément ces deux appels.
 - Un clic sur une **question de suivi** envoie son texte comme un message utilisateur ; le corpus préchargé est réutilisé sans nouvel appel RAG quand la question correspond.

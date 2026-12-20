@@ -92,6 +92,7 @@ export class WorkspaceStore {
       ['dots', 'contextBudget', 'INTEGER'],
       ['dots', 'compactionStrategy', 'TEXT'],
       ['dots', 'toolsEnabled', 'INTEGER NOT NULL DEFAULT 1'],
+      ['dots', 'projectMemoryAllowed', 'INTEGER NOT NULL DEFAULT 1'],
       ['dots', 'auxModel', 'TEXT'],
       ['thread_bindings', 'learningContainerId', 'TEXT'],
       ['thread_bindings', 'updatedAt', 'INTEGER'],
@@ -532,6 +533,8 @@ export class WorkspaceStore {
         .map((grant) => String(grant.spaceId)),
       researchAllowed: !!row.researchAllowed,
       memoryAllowed: !!row.memoryAllowed,
+      projectMemoryAllowed:
+        row.projectMemoryAllowed == null ? true : !!row.projectMemoryAllowed,
       // Dots créés avant le toggle : colonne absente/NULL → ON (fail-open,
       // comportement actuel conservé).
       toolsEnabled: row.toolsEnabled == null ? true : !!row.toolsEnabled,
@@ -676,6 +679,7 @@ export class WorkspaceStore {
     skillsEnabled = false,
     documentsEnabled = false,
     toolsEnabled = true,
+    projectMemoryAllowed = true,
   ): Dot {
     const userId = this.requireUser();
     // Phase E : nombre max de Dots + modèle autorisé pour ce compte.
@@ -706,6 +710,7 @@ export class WorkspaceStore {
       instructions,
       researchAllowed,
       memoryAllowed,
+      projectMemoryAllowed,
       toolsEnabled,
       learningContainerId,
       skillDeliveryEnabled,
@@ -719,7 +724,7 @@ export class WorkspaceStore {
     try {
       this.db
         .prepare(
-          'INSERT INTO dots (id, user_id, spaceId, name, instructions, researchAllowed, memoryAllowed, toolsEnabled, createdAt, learningContainerId, skillDeliveryEnabled, skillsEnabled, documentsEnabled, model, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO dots (id, user_id, spaceId, name, instructions, researchAllowed, memoryAllowed, projectMemoryAllowed, toolsEnabled, createdAt, learningContainerId, skillDeliveryEnabled, skillsEnabled, documentsEnabled, model, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(
           dot.id,
@@ -729,6 +734,7 @@ export class WorkspaceStore {
           instructions,
           +researchAllowed,
           +memoryAllowed,
+          +projectMemoryAllowed,
           +toolsEnabled,
           dot.createdAt,
           learningContainerId,
@@ -766,6 +772,8 @@ export class WorkspaceStore {
       current.avatar ?? null,
       current.skillsEnabled ?? false,
       current.documentsEnabled ?? false,
+      current.toolsEnabled ?? true,
+      current.projectMemoryAllowed ?? true,
     );
     if (current.contextBudget != null)
       this.setDotContextBudget(copy.id, current.contextBudget);
@@ -805,6 +813,7 @@ export class WorkspaceStore {
       skillsEnabled?: boolean;
       documentsEnabled?: boolean;
       toolsEnabled?: boolean;
+      projectMemoryAllowed?: boolean;
       avatar?: string | null;
     },
   ): Dot {
@@ -824,18 +833,21 @@ export class WorkspaceStore {
     const documentsEnabled =
       patch.documentsEnabled ?? current.documentsEnabled ?? false;
     const toolsEnabled = patch.toolsEnabled ?? current.toolsEnabled ?? true;
+    const projectMemoryAllowed =
+      patch.projectMemoryAllowed ?? current.projectMemoryAllowed ?? true;
     validateLearningSettings(learningContainerId, skillDeliveryEnabled);
     this.db.exec('BEGIN');
     try {
       this.db
         .prepare(
-          'UPDATE dots SET name=?, instructions=?, researchAllowed=?, memoryAllowed=?, learningContainerId=?, skillDeliveryEnabled=?, skillsEnabled=?, documentsEnabled=?, toolsEnabled=? WHERE id=? AND user_id=?',
+          'UPDATE dots SET name=?, instructions=?, researchAllowed=?, memoryAllowed=?, projectMemoryAllowed=?, learningContainerId=?, skillDeliveryEnabled=?, skillsEnabled=?, documentsEnabled=?, toolsEnabled=? WHERE id=? AND user_id=?',
         )
         .run(
           patch.name,
           patch.instructions,
           +patch.researchAllowed,
           +patch.memoryAllowed,
+          +projectMemoryAllowed,
           learningContainerId,
           +skillDeliveryEnabled,
           +skillsEnabled,

@@ -163,6 +163,32 @@ export interface Memory {
   /** Surface d'origine : `settings` ou `chat`. */
   origin?: 'settings' | 'chat';
 }
+/** Périmètre d'une mémoire de projet (Lot 11), distinct de la mémoire du compte. */
+export type ProjectMemoryScopeType = 'space' | 'dot';
+/** Trois réglages opt-in par scope projet (défauts false). */
+export interface ProjectMemorySettings {
+  enabled: boolean;
+  autoExtract: boolean;
+  injectEnabled: boolean;
+}
+/** Fait durable rattaché à un Espace ou un Dot, séparé de `memories`. */
+export interface ProjectMemory {
+  id: string;
+  /** Compte propriétaire : la mémoire projet ne traverse jamais les comptes. */
+  userId: string;
+  scopeType: ProjectMemoryScopeType;
+  scopeId: string;
+  text: string;
+  createdAt: number;
+  /** `manual` (ajout UI), `explicit` (capture explicite outil) ou `extracted`. */
+  source?: 'manual' | 'explicit' | 'extracted';
+  /** Conversation d'origine d'un fait appris. */
+  threadId?: string | null;
+  /** Message d'origine d'un fait appris. */
+  messageId?: string | null;
+  /** Surface d'origine : `settings` ou `chat`. */
+  origin?: 'settings' | 'chat';
+}
 export interface Detail {
   task: Task;
   runs: Run[];
@@ -197,6 +223,13 @@ export interface Dot {
   instructions: string;
   researchAllowed: boolean;
   memoryAllowed: boolean;
+  /**
+   * Mémoire de projet (Lot 11) : autorise ce Dot à utiliser/apprendre la
+   * mémoire de son Espace actif ou de son propre scope Dot. Distinct de
+   * `memoryAllowed` (mémoire du compte). Défaut true (scope projet reste
+   * désactivé par défaut côté réglages).
+   */
+  projectMemoryAllowed?: boolean;
   createdAt: number;
   /**
    * Interrupteur « outils de coding » du composer (séparation chat

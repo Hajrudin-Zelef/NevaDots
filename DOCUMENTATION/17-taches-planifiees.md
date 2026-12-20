@@ -10,12 +10,12 @@ POST /api/tasks
 
 Corps (`src/server/app.ts`, l. 873-922) :
 
-| Champ | Contrainte |
-|---|---|
-| `prompt` | 3 à 4000 caractères |
-| `intervalSeconds` | 60 à 31 536 000 (un an), ou `null` |
-| `runAt` | timestamp ms pour une exécution unique |
-| `threadId` | **obligatoire** avec le runtime local |
+| Champ             | Contrainte                             |
+| ----------------- | -------------------------------------- |
+| `prompt`          | 3 à 4000 caractères                    |
+| `intervalSeconds` | 60 à 31 536 000 (un an), ou `null`     |
+| `runAt`           | timestamp ms pour une exécution unique |
+| `threadId`        | **obligatoire** avec le runtime local  |
 
 Deux points qui surprennent souvent :
 
@@ -72,7 +72,7 @@ Conséquences directes :
 
 - les outils disponibles sont ceux du Dot, avec ses permissions ;
 - une écriture sur un compte externe ou un outil MCP qui modifie quelque chose ne peut pas être approuvée sans navigateur : l'outil répond qu'il faut continuer dans l'application web ;
-- les mémoires du compte sont injectées si `memoryAllowed` ;
+- les mémoires du compte sont injectées si `memoryAllowed` et `memoryInjectionEnabled` ; la mémoire de projet (Espace/Dot) n'est pas chargée par les tâches planifiées (pas de conversation/page active liée) ;
 - un compte en pause ne fait pas tourner ses tâches ;
 - une tâche dont le propriétaire a coupé la recherche n'est pas réclamée du tout.
 
@@ -106,14 +106,14 @@ GET /api/tasks/:id  → { task, events, runs }
 
 `task` porte les champs de diagnostic (`src/shared/types.ts`, `interface Task`) :
 
-| Champ | Sens |
-|---|---|
-| `status` | `queued`, `running`, `paused`, `completed`, `failed`, `interrupted`, `cancelled` |
-| `nextRunAt` | prochaine échéance (ms), `null` si aucune |
-| `lastStatus` | sort du **dernier** run : `ok`, `failed`, `late`, `interrupted`, `skipped_busy` |
-| `lastError` | dernière erreur, conservée même quand la récurrence continue |
-| `failCount` | échecs consécutifs (pilote le backoff) |
-| `intervalSeconds` / `cron` / `timezone` | récurrence effective |
+| Champ                                   | Sens                                                                             |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `status`                                | `queued`, `running`, `paused`, `completed`, `failed`, `interrupted`, `cancelled` |
+| `nextRunAt`                             | prochaine échéance (ms), `null` si aucune                                        |
+| `lastStatus`                            | sort du **dernier** run : `ok`, `failed`, `late`, `interrupted`, `skipped_busy`  |
+| `lastError`                             | dernière erreur, conservée même quand la récurrence continue                     |
+| `failCount`                             | échecs consécutifs (pilote le backoff)                                           |
+| `intervalSeconds` / `cron` / `timezone` | récurrence effective                                                             |
 
 `skipped_busy` est déclaré dans le type mais **n'est pas émis par le store actuel** : quand toutes les places sont prises, le runner ne réclame simplement pas la tâche, sans la marquer. Ne l'attendez pas dans l'historique.
 
@@ -140,17 +140,17 @@ Le cron à 5 champs n'est pas proposé dans cette boîte : il s'ajoute par `PUT 
 
 ## Les plafonds en un tableau
 
-| Plafond | Valeur | Où |
-|---|---|---|
-| Tick du runner | 1 s | `src/server/runner.ts` |
-| Runs simultanés | 2 (`SCHEDULER_CONCURRENCY`) | `src/server/runner.ts`, `src/server/index.ts` |
-| Bail (lease) | 180 s, renouvelé toutes les 60 s | `src/server/store.ts`, `src/server/runner.ts` |
-| Contrôle de propriété | 100 ms | `src/server/runner.ts` |
-| Durée d'un run | 10 min (`RESEARCH_TIMEOUT_MS`) | `src/server/runner.ts` |
-| Retard signalé `late` | > 10 min | `src/server/store.ts` |
-| Backoff | `2^n` min, max 24 h | `src/server/store.ts` |
-| Intervalle | 60 s – 1 an | `src/server/app.ts` |
-| Prompt | 3 – 4000 car. | `src/server/app.ts` |
+| Plafond               | Valeur                           | Où                                            |
+| --------------------- | -------------------------------- | --------------------------------------------- |
+| Tick du runner        | 1 s                              | `src/server/runner.ts`                        |
+| Runs simultanés       | 2 (`SCHEDULER_CONCURRENCY`)      | `src/server/runner.ts`, `src/server/index.ts` |
+| Bail (lease)          | 180 s, renouvelé toutes les 60 s | `src/server/store.ts`, `src/server/runner.ts` |
+| Contrôle de propriété | 100 ms                           | `src/server/runner.ts`                        |
+| Durée d'un run        | 10 min (`RESEARCH_TIMEOUT_MS`)   | `src/server/runner.ts`                        |
+| Retard signalé `late` | > 10 min                         | `src/server/store.ts`                         |
+| Backoff               | `2^n` min, max 24 h              | `src/server/store.ts`                         |
+| Intervalle            | 60 s – 1 an                      | `src/server/app.ts`                           |
+| Prompt                | 3 – 4000 car.                    | `src/server/app.ts`                           |
 
 ## Diagnostiquer une tâche qui ne part pas
 

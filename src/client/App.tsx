@@ -31,6 +31,8 @@ import type {
   Conversation,
   Detail,
   Dot,
+  ProjectMemory,
+  ProjectMemorySettings,
   Result,
   State,
   WorkspaceState,
@@ -75,10 +77,8 @@ import {
   useTabs,
 } from './useTabs';
 import { WorkspaceDialog, type Dialog } from './WorkspaceDialog';
-import {
-  MemorySettingsPanel,
-  type MemorySettingPatch,
-} from './MemorySettingsPanel';
+import { MemoryModule } from './MemoryModule';
+import type { MemorySettingPatch } from './MemorySettingsPanel';
 import {
   hasUnread,
   loadSeen,
@@ -162,6 +162,7 @@ export function App() {
   const dirtyPage = useRef(false);
   const [spaceId, setSpaceId] = useState('');
   const [pageId, setPageId] = useState<string>();
+  const [memoryReload, setMemoryReload] = useState(0);
   const setDirtyPage = useCallback((value: boolean) => {
     dirtyPage.current = value;
   }, []);
@@ -1779,47 +1780,98 @@ export function App() {
                 <h1>{view === 'memories' ? 'Mémoire' : 'Tâches planifiées'}</h1>
                 <p>
                   {view === 'memories'
-                    ? 'Préférences que tu partages avec tes Dots.'
+                    ? 'Mémoire du compte et mémoires de projet (Espace ou Dot), chacune séparée.'
                     : 'Les tâches planifiées s’exécutent sur le serveur, dans leur conversation d’origine.'}
                 </p>
               </div>
             </div>
             {view === 'memories' ? (
-              <MemorySettingsPanel
-                settings={state.settings}
-                memories={state.memories}
-                memoryExtractionAvailable={
-                  state.memoryExtractionAvailable === true
+              <MemoryModule
+                account={{
+                  settings: state.settings,
+                  memories: state.memories,
+                  memoryExtractionAvailable:
+                    state.memoryExtractionAvailable === true,
+                  onPatchSettings: async (patch: MemorySettingPatch) => {
+                    const updated = await api<State['settings']>(
+                      '/settings',
+                      'PATCH',
+                      patch,
+                    );
+                    await refresh();
+                    return updated;
+                  },
+                  onSyncSettings: async () => {
+                    try {
+                      const current = await api<State>('/state');
+                      await refresh();
+                      return current.settings;
+                    } catch {
+                      return null;
+                    }
+                  },
+                  onAddMemory: () => setDialog({ type: 'memory' }),
+                  onEditMemory: (memory) =>
+                    setDialog({ type: 'memory', memory }),
+                  onDeleteMemory: async (memory) => {
+                    await api(
+                      `/memories/${encodeURIComponent(memory.id)}`,
+                      'DELETE',
+                    );
+                    await refresh();
+                  },
+                  onForgetAll: async () => {
+                    await api('/memories', 'DELETE');
+                    await refresh();
+                  },
+                }}
+                spaces={workspace.spaces}
+                dots={workspace.dots}
+                reloadToken={memoryReload}
+                onLoadProjectMemory={async (scopeType, scopeId) =>
+                  api<{
+                    settings: ProjectMemorySettings;
+                    memories: ProjectMemory[];
+                  }>(
+                    scopeType === 'space'
+                      ? `/spaces/${encodeURIComponent(scopeId)}/memory`
+                      : `/dots/${encodeURIComponent(scopeId)}/memory`,
+                  )
                 }
-                onPatchSettings={async (patch: MemorySettingPatch) => {
-                  const updated = await api<State['settings']>(
-                    '/settings',
+                onPatchProjectSettings={async (scopeType, scopeId, patch) =>
+                  api<ProjectMemorySettings>(
+                    scopeType === 'space'
+                      ? `/spaces/${encodeURIComponent(scopeId)}/memory/settings`
+                      : `/dots/${encodeURIComponent(scopeId)}/memory/settings`,
                     'PATCH',
                     patch,
-                  );
-                  await refresh();
-                  return updated;
-                }}
-                onSyncSettings={async () => {
-                  try {
-                    const current = await api<State>('/state');
-                    await refresh();
-                    return current.settings;
-                  } catch {
-                    return null;
-                  }
-                }}
-                onAddMemory={() => setDialog({ type: 'memory' })}
-                onEditMemory={(memory) => setDialog({ type: 'memory', memory })}
-                onDeleteMemory={async (memory) => {
+                  )
+                }
+                onAddProjectMemory={(scopeType, scopeId) =>
+                  setDialog({ type: 'project-memory', scopeType, scopeId })
+                }
+                onEditProjectMemory={(scopeType, scopeId, memory) =>
+                  setDialog({
+                    type: 'project-memory',
+                    scopeType,
+                    scopeId,
+                    memory,
+                  })
+                }
+                onDeleteProjectMemory={async (_scopeType, _scopeId, memory) => {
                   await api(
-                    `/memories/${encodeURIComponent(memory.id)}`,
+                    `/project-memories/${encodeURIComponent(memory.id)}`,
                     'DELETE',
                   );
                   await refresh();
                 }}
-                onForgetAll={async () => {
-                  await api('/memories', 'DELETE');
+                onForgetProjectMemory={async (scopeType, scopeId) => {
+                  await api(
+                    scopeType === 'space'
+                      ? `/spaces/${encodeURIComponent(scopeId)}/memory`
+                      : `/dots/${encodeURIComponent(scopeId)}/memory`,
+                    'DELETE',
+                  );
                   await refresh();
                 }}
               />
@@ -1979,7 +2031,10 @@ export function App() {
           dialog={dialog}
           state={state}
           workspace={workspace}
-          onClose={() => setDialog(undefined)}
+          onClose={() => {
+            setDialog(undefined);
+            setMemoryReload((value) => value + 1);
+          }}
           onOpenDialog={setDialog}
           mutate={mutate}
         />

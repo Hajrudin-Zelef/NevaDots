@@ -17,12 +17,15 @@ import { AVATAR_IDS } from '../shared/avatars.js';
 import { defaultProvider, findProvider, providersView } from './providers.js';
 import { auxServerView } from './aux-model.js';
 import { AUX_REASONING_EFFORTS } from '../shared/aux-model.js';
+import type { ProjectMemoryScopeType } from '../shared/types.js';
+import { containsSecret } from './memory-capture.js';
 const dotSchema = z
   .object({
     name: z.string().trim().min(1).max(40),
     instructions: z.string().trim().min(3).max(2000),
     researchAllowed: z.boolean(),
     memoryAllowed: z.boolean(),
+    projectMemoryAllowed: z.boolean().optional(),
     learningContainerId: learningContainerIdSchema.optional(),
     skillDeliveryEnabled: z.boolean().optional(),
     skillsEnabled: z.boolean().optional(),
@@ -457,6 +460,8 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         data.data.avatar ?? null,
         data.data.skillsEnabled ?? false,
         data.data.documentsEnabled ?? false,
+        true,
+        data.data.projectMemoryAllowed ?? true,
       ),
       201,
     );
@@ -689,6 +694,160 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
       c.get('workspace').setDotAvatar(c.req.param('id'), data.data.avatar),
     );
   });
+  // ---- Mémoire de projet (Lot 11) : stockage séparé par Espace ou par Dot ----
+  const projectMemoryText = z
+    .object({ text: z.string().trim().min(1).max(2000) })
+    .strict();
+  const projectMemorySettingsPatch = z
+    .object({
+      enabled: z.boolean().optional(),
+      autoExtract: z.boolean().optional(),
+      injectEnabled: z.boolean().optional(),
+    })
+    .strict();
+  const scopeMissing = (kind: ProjectMemoryScopeType) =>
+    kind === 'space'
+      ? { error: 'Space not found.' }
+      : { error: 'Dot not found.' };
+  const hasScope = (
+    workspace: {
+      space: (id: string) => unknown;
+      dot: (id: string) => unknown;
+    },
+    kind: ProjectMemoryScopeType,
+    id: string,
+  ) => (kind === 'space' ? !!workspace.space(id) : !!workspace.dot(id));
+
+  app.get('/spaces/:spaceId/memory', (c) => {
+    const spaceId = c.req.param('spaceId');
+    if (!hasScope(c.get('workspace'), 'space', spaceId))
+      return c.json(scopeMissing('space'), 404);
+    const pm = c.get('store').projectMemory;
+    return c.json({
+      settings: pm.settings('space', spaceId),
+      memories: pm.memories('space', spaceId),
+    });
+  });
+  app.patch('/spaces/:spaceId/memory/settings', async (c) => {
+    const spaceId = c.req.param('spaceId');
+    if (!hasScope(c.get('workspace'), 'space', spaceId))
+      return c.json(scopeMissing('space'), 404);
+    const parsed = projectMemorySettingsPatch.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success)
+      return c.json({ error: 'Réglages de mémoire de projet invalides.' }, 400);
+    return c.json(
+      c
+        .get('store')
+        .projectMemory.updateSettings('space', spaceId, parsed.data),
+    );
+  });
+  app.post('/spaces/:spaceId/memory', async (c) => {
+    const spaceId = c.req.param('spaceId');
+    if (!hasScope(c.get('workspace'), 'space', spaceId))
+      return c.json(scopeMissing('space'), 404);
+    const parsed = projectMemoryText.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success)
+      return c.json(
+        { error: 'Memory must be between 1 and 2,000 characters.' },
+        400,
+      );
+    if (containsSecret(parsed.data.text))
+      return c.json({ error: 'Un secret ne peut pas être mémorisé.' }, 400);
+    const pm = c.get('store').projectMemory;
+    if (!pm.settings('space', spaceId).enabled)
+      return c.json({ error: 'La mémoire de projet est désactivée.' }, 403);
+    return c.json(pm.saveMemory('space', spaceId, parsed.data.text), 201);
+  });
+  app.delete('/spaces/:spaceId/memory', (c) => {
+    const spaceId = c.req.param('spaceId');
+    if (!hasScope(c.get('workspace'), 'space', spaceId))
+      return c.json(scopeMissing('space'), 404);
+    return c.json({
+      ok: true,
+      removed: c.get('store').projectMemory.deleteScope('space', spaceId),
+    });
+  });
+
+  app.get('/dots/:dotId/memory', (c) => {
+    const dotId = c.req.param('dotId');
+    if (!hasScope(c.get('workspace'), 'dot', dotId))
+      return c.json(scopeMissing('dot'), 404);
+    const pm = c.get('store').projectMemory;
+    return c.json({
+      settings: pm.settings('dot', dotId),
+      memories: pm.memories('dot', dotId),
+    });
+  });
+  app.patch('/dots/:dotId/memory/settings', async (c) => {
+    const dotId = c.req.param('dotId');
+    if (!hasScope(c.get('workspace'), 'dot', dotId))
+      return c.json(scopeMissing('dot'), 404);
+    const parsed = projectMemorySettingsPatch.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success)
+      return c.json({ error: 'Réglages de mémoire de projet invalides.' }, 400);
+    return c.json(
+      c.get('store').projectMemory.updateSettings('dot', dotId, parsed.data),
+    );
+  });
+  app.post('/dots/:dotId/memory', async (c) => {
+    const dotId = c.req.param('dotId');
+    if (!hasScope(c.get('workspace'), 'dot', dotId))
+      return c.json(scopeMissing('dot'), 404);
+    const parsed = projectMemoryText.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success)
+      return c.json(
+        { error: 'Memory must be between 1 and 2,000 characters.' },
+        400,
+      );
+    if (containsSecret(parsed.data.text))
+      return c.json({ error: 'Un secret ne peut pas être mémorisé.' }, 400);
+    const pm = c.get('store').projectMemory;
+    if (!pm.settings('dot', dotId).enabled)
+      return c.json({ error: 'La mémoire de projet est désactivée.' }, 403);
+    return c.json(pm.saveMemory('dot', dotId, parsed.data.text), 201);
+  });
+  app.delete('/dots/:dotId/memory', (c) => {
+    const dotId = c.req.param('dotId');
+    if (!hasScope(c.get('workspace'), 'dot', dotId))
+      return c.json(scopeMissing('dot'), 404);
+    return c.json({
+      ok: true,
+      removed: c.get('store').projectMemory.deleteScope('dot', dotId),
+    });
+  });
+
+  app.put('/project-memories/:id', async (c) => {
+    const parsed = projectMemoryText.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success)
+      return c.json(
+        { error: 'Memory must be between 1 and 2,000 characters.' },
+        400,
+      );
+    if (containsSecret(parsed.data.text))
+      return c.json({ error: 'Un secret ne peut pas être mémorisé.' }, 400);
+    const updated = c
+      .get('store')
+      .projectMemory.editMemory(c.req.param('id'), parsed.data.text);
+    return updated
+      ? c.json(updated)
+      : c.json({ error: 'Project memory not found.' }, 404);
+  });
+  app.delete('/project-memories/:id', (c) =>
+    c.get('store').projectMemory.deleteMemory(c.req.param('id'))
+      ? c.json({ ok: true })
+      : c.json({ error: 'Project memory not found.' }, 404),
+  );
+
   app.post('/conversations', async (c) => {
     const data = z
       .object({

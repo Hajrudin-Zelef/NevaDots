@@ -93,6 +93,7 @@ import {
 } from './thread-context.js';
 import type { FollowUpScheduler } from './follow-ups.js';
 import type { MemoryExtractor } from './memory-extractor.js';
+import { projectMemoryNoteTool } from './project-memory-tools.js';
 import {
   clipHeadTail,
   prependTurnContext,
@@ -208,6 +209,7 @@ export class DotAgent extends AbstractAgent {
     private toolGroupState?: ToolGroupState,
     private followUps?: FollowUpScheduler,
     private memoryExtractor?: MemoryExtractor,
+    private projectMemoryExtractor?: MemoryExtractor,
   ) {
     super({ agentId: dotId });
   }
@@ -225,6 +227,7 @@ export class DotAgent extends AbstractAgent {
       this.toolGroupState,
       this.followUps,
       this.memoryExtractor,
+      this.projectMemoryExtractor,
     );
   }
   abortRun() {
@@ -402,6 +405,7 @@ export class DotAgent extends AbstractAgent {
             settings.researchAllowed !== initialSettings.researchAllowed ||
             settings.memoryAllowed !== initialSettings.memoryAllowed ||
             current.memoryAllowed !== dot.memoryAllowed ||
+            current.projectMemoryAllowed !== dot.projectMemoryAllowed ||
             current.learningContainerId !== dot.learningContainerId ||
             current.skillDeliveryEnabled !== dot.skillDeliveryEnabled ||
             current.skillsEnabled !== dot.skillsEnabled ||
@@ -693,11 +697,58 @@ export class DotAgent extends AbstractAgent {
           dot.memoryAllowed
             ? this.store.memories().map((memory) => memory.text)
             : [];
+        // Mémoire de projet (Lot 11) : Espace explicitement actif uniquement
+        // (page liée à la conversation), jamais dot.spaceIds ; le scope Dot
+        // reste indépendant. Les deux blocs sont séparés du compte.
+        const projectMemoryBlocks: Array<{
+          scopeType: 'space' | 'dot';
+          scopeName: string;
+          memories: string[];
+        }> = [];
+        if (dot.projectMemoryAllowed !== false) {
+          const activeSpaceId = pageContext?.spaceId;
+          if (activeSpaceId) {
+            const activeSpace = this.workspace.space(activeSpaceId);
+            if (
+              activeSpace &&
+              this.workspace.canAccessSpace(dot.id, activeSpaceId)
+            ) {
+              const spaceSettings = this.store.projectMemory.settings(
+                'space',
+                activeSpaceId,
+              );
+              if (spaceSettings.enabled && spaceSettings.injectEnabled) {
+                const facts = this.store.projectMemory
+                  .memories('space', activeSpaceId)
+                  .map((memory) => memory.text);
+                if (facts.length)
+                  projectMemoryBlocks.push({
+                    scopeType: 'space',
+                    scopeName: activeSpace.name,
+                    memories: facts,
+                  });
+              }
+            }
+          }
+          const dotSettings = this.store.projectMemory.settings('dot', dot.id);
+          if (dotSettings.enabled && dotSettings.injectEnabled) {
+            const facts = this.store.projectMemory
+              .memories('dot', dot.id)
+              .map((memory) => memory.text);
+            if (facts.length)
+              projectMemoryBlocks.push({
+                scopeType: 'dot',
+                scopeName: dot.name,
+                memories: facts,
+              });
+          }
+        }
         // Mémoire explicite (« retiens que… ») : déterministe, sans modèle.
         // Le fait est enregistré avec sa provenance et visible dès ce tour.
+        const explicitRequest = captureExplicitMemory(userTurnText);
         const explicitMemory =
           initialSettings.memoryAllowed && dot.memoryAllowed
-            ? captureExplicitMemory(userTurnText)
+            ? explicitRequest
             : null;
         const savedMemory = explicitMemory
           ? this.store.learnMemory({
@@ -1268,6 +1319,19 @@ export class DotAgent extends AbstractAgent {
         const skillsActive = skillsAllowed();
         const coreServerTools: ToolDefinition[] = [
           ...pageTools(pages),
+          ...(dot.projectMemoryAllowed !== false
+            ? [
+                projectMemoryNoteTool({
+                  workspace: this.workspace,
+                  store: this.store,
+                  dotId: dot.id,
+                  threadId: input.threadId,
+                  activeSpaceId: () => pages.context()?.spaceId,
+                  messageId: () => lastUserMessageId(input.messages),
+                  check,
+                }),
+              ]
+            : []),
           ...(this.sessionBrains
             ? sessionBrainTools(
                 this.sessionBrains,
@@ -1500,6 +1564,7 @@ export class DotAgent extends AbstractAgent {
               dotName: dot.name,
               instructions: dot.instructions,
               memories,
+              projectMemories: projectMemoryBlocks,
               sessionNotes,
               page: pageContext,
               computerConfigured: computer.configured,
@@ -1933,6 +1998,125 @@ export class DotAgent extends AbstractAgent {
                         });
                       } catch {
                         // L'extracteur est optionnel.
+                      }
+                    }
+                  }
+                  if (
+                    event.type === EventType.RUN_FINISHED &&
+                    !finished &&
+                    this.projectMemoryExtractor &&
+                    dot.projectMemoryAllowed !== false &&
+                    !explicitRequest &&
+                    !this.channel &&
+                    !controller.signal.aborted &&
+                    !timedOut &&
+                    !costExceeded &&
+                    !iterationsExhausted &&
+                    userTurnText.trim() &&
+                    assistantText.trim()
+                  ) {
+                    const projectMessageId = lastUserMessageId(input.messages);
+                    if (projectMessageId) {
+                      const pm = this.store.projectMemory;
+                      const targets: Array<{
+                        scopeType: 'space' | 'dot';
+                        scopeId: string;
+                        scopeName: string;
+                      }> = [];
+                      const activeSpaceId = pageContext?.spaceId;
+                      const activeSpace = activeSpaceId
+                        ? this.workspace.space(activeSpaceId)
+                        : undefined;
+                      if (
+                        activeSpace &&
+                        activeSpaceId &&
+                        this.workspace.canAccessSpace(dot.id, activeSpaceId)
+                      ) {
+                        const spaceSettings = pm.settings(
+                          'space',
+                          activeSpaceId,
+                        );
+                        if (spaceSettings.enabled && spaceSettings.autoExtract)
+                          targets.push({
+                            scopeType: 'space',
+                            scopeId: activeSpaceId,
+                            scopeName: activeSpace.name,
+                          });
+                      }
+                      const dotSettings = pm.settings('dot', dot.id);
+                      if (dotSettings.enabled && dotSettings.autoExtract)
+                        targets.push({
+                          scopeType: 'dot',
+                          scopeId: dot.id,
+                          scopeName: dot.name,
+                        });
+                      for (const target of targets) {
+                        const memoryTarget = { ...effectiveTarget };
+                        const memoryFetch = auxFetchFor(memoryTarget);
+                        try {
+                          this.projectMemoryExtractor.schedule({
+                            key: `${input.threadId}:project:${target.scopeType}:${target.scopeId}`,
+                            target: target.scopeType,
+                            scopeName: target.scopeName,
+                            existing: pm
+                              .memories(target.scopeType, target.scopeId)
+                              .map((memory) => memory.text),
+                            userText: userTurnText,
+                            assistantText,
+                            model: memoryTarget.model,
+                            baseUrl: memoryTarget.baseUrl,
+                            apiKey: memoryTarget.apiKey,
+                            fetchImpl: memoryFetch.fetch,
+                            onUsage: (usage) => {
+                              const served = memoryFetch.servedModel();
+                              try {
+                                this.store.recordUsage({
+                                  ts: Date.now(),
+                                  dotId: dot.id,
+                                  model: served,
+                                  promptTokens: usage.promptTokens,
+                                  completionTokens: usage.completionTokens,
+                                  cachedTokens: usage.cachedTokens ?? 0,
+                                  costUsd: estimateCostUsd(
+                                    served,
+                                    usage.promptTokens,
+                                    usage.completionTokens,
+                                    usage.cachedTokens ?? 0,
+                                  ),
+                                });
+                              } catch {
+                                // Usage best-effort.
+                              }
+                            },
+                            onResult: (facts) => {
+                              let stored = 0;
+                              for (const fact of facts) {
+                                try {
+                                  const saved = pm.learnMemory({
+                                    scopeType: target.scopeType,
+                                    scopeId: target.scopeId,
+                                    text: fact,
+                                    threadId: input.threadId,
+                                    messageId: projectMessageId,
+                                    source: 'extracted',
+                                  });
+                                  if (saved) stored += 1;
+                                } catch {
+                                  // Une extraction ne casse jamais le tour.
+                                }
+                              }
+                              try {
+                                console.info(
+                                  `[memory-project] ${dot.name} (${target.scopeType}): ${stored} fait(s) extrait(s)`,
+                                );
+                              } catch {
+                                // Log best-effort.
+                              }
+                            },
+                          });
+                        } catch {
+                          // L'extracteur est optionnel.
+                        }
                       }
                     }
                   }

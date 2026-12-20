@@ -38,7 +38,7 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Computer** — Ordinateur isolé par Dot (navigateur, fichiers, shell optionnel) dans un conteneur OpenBot piloté par un superviseur externe.
 
-**Contexte du tour (`[TURN CONTEXT]`)** — Bloc placé en tête du dernier message utilisateur : notes de session, page ouverte, skills suggérées, corpus, accusé d'une mémoire enregistrée. Traité comme une donnée, jamais comme une instruction ; placé après l'historique pour garder celui-ci en cache.
+**Contexte du tour (`[TURN CONTEXT]`)** — Bloc placé en tête du dernier message utilisateur : notes de session, page ouverte, blocs de mémoire de projet (Espace actif ou Dot), skills suggérées, corpus, accusé d'une mémoire enregistrée. Traité comme une donnée, jamais comme une instruction ; placé après l'historique pour garder celui-ci en cache.
 
 **Conversation (thread)** — Fil entre un compte et un Dot, identifié par un `threadId`. Lien dans `thread_bindings`, contenu dans `runner_threads`/`runner_runs`.
 
@@ -83,6 +83,8 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 **MCP** — Model Context Protocol. Les serveurs MCP fournissent des outils distants, activables par Dot, avec approbation pour les actions non read-only.
 
 **Mémoire** — Préférence durable du compte, partagée par tous ses Dots. 200 entrées max, 500 caractères par note, 2 000 caractères injectés dans le prompt.
+
+**Mémoire de projet** — Faits durables propres à un Espace (uniquement lorsque cet Espace est explicitement actif dans la conversation) ou à un Dot, stockés séparément de la mémoire du compte (`project_memories`), désactivés par défaut par scope et soumis à la permission `projectMemoryAllowed` du Dot. Aucun transfert automatique entre compte et projet.
 
 **`MESSAGES_SNAPSHOT`** — Événement AG-UI qui remplace l'historique par id à la reconnexion. Évite le replay complet et les réponses en double.
 
@@ -161,9 +163,9 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 ## À retenir
 
 - Les trois piliers du vocabulaire : **Dot** (agent), **Espace/Page** (documents), **Conversation/tour** (exécution).
-- **Mémoire**, **cerveau de session** et **cerveau Operator** sont trois mémoires distinctes, avec des portées différentes.
+- **Mémoire du compte**, **mémoire de projet (Espace ou Dot)**, **cerveau de session** et **cerveau Operator** sont des mémoires distinctes, avec des portées et des stockages séparés.
 - **Budget de contexte** et **compaction** règlent la taille du prompt ; **tool groups** règlent la taille du catalogue d'outils.
 - **Fail-closed** s'applique aux secrets et à l'auth ; **fail-open** s'applique aux services optionnels (RAG, recherche).
 - **`MESSAGES_SNAPSHOT`** est la clé de la reconnexion sans doublon.
-- **Prompt système** stable + **contexte du tour** après l'historique = cache fournisseur préservé ; **appels annexes** = notes, compaction et questions de suivi sur un modèle réglable.
+- **Prompt système** stable + **contexte du tour** après l'historique = cache fournisseur préservé ; **appels annexes** = notes, compaction, questions de suivi et extraction de mémoire compte/projet sur un modèle réglable.
 - Les **questions de suivi** sont stockées par fil/compte, affichées sous la dernière réponse et coupées par `FOLLOWUPS_ENABLED=0` ; le corpus peut être préchargé pour elles.

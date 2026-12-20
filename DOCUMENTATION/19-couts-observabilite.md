@@ -55,18 +55,18 @@ Le cache est plafonné aux tokens d'entrée : un provider ne peut pas relire plu
 
 Chaque appel modèle écrit une ligne dans la table SQLite `usage` (`src/server/store.ts`, `recordUsage`). Colonnes utiles :
 
-| Colonne | Contenu |
-| --- | --- |
-| `ts` | horodatage |
-| `dotId` | Dot responsable (null pour TTS/traduction) |
-| `model` | modèle **demandé** (alias) pour le chat ; pour les appels annexes, modèle réellement servi (cible annexe ou modèle du tour) |
-| `resolvedModel` | modèle réellement servi par un routeur, si différent de l'alias (chat) |
-| `messageId` | message assistant servi (vote → vrai modèle) |
-| `promptTokens` | tokens d'entrée |
-| `completionTokens` | tokens de sortie |
-| `cachedTokens` | tokens d'entrée relus depuis le cache |
-| `costUsd` | estimation, ou `null` |
-| `user_id` | compte propriétaire |
+| Colonne            | Contenu                                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `ts`               | horodatage                                                                                                                  |
+| `dotId`            | Dot responsable (null pour TTS/traduction)                                                                                  |
+| `model`            | modèle **demandé** (alias) pour le chat ; pour les appels annexes, modèle réellement servi (cible annexe ou modèle du tour) |
+| `resolvedModel`    | modèle réellement servi par un routeur, si différent de l'alias (chat)                                                      |
+| `messageId`        | message assistant servi (vote → vrai modèle)                                                                                |
+| `promptTokens`     | tokens d'entrée                                                                                                             |
+| `completionTokens` | tokens de sortie                                                                                                            |
+| `cachedTokens`     | tokens d'entrée relus depuis le cache                                                                                       |
+| `costUsd`          | estimation, ou `null`                                                                                                       |
+| `user_id`          | compte propriétaire                                                                                                         |
 
 Points importants :
 
@@ -84,9 +84,10 @@ Points importants :
 - **résumé automatique de session** : les tokens du résumeur sont comptés sur le Dot courant ; une réponse vide ou tronquée (`finish_reason=length`) est rejetée sans note, mais l'usage de l'appel reste compté ;
 - **résumés de compaction** (native et `magic-compact`) : comptés depuis le 2026-12-19, une ligne par appel de résumé, sur le Dot courant, avec le modèle réellement servi ; un résumé vide/tronqué est rejeté et l'usage reste compté ;
 - **questions de suivi** (depuis le 2026-12-20) : un appel annexe supplémentaire après un tour éligible (≈ 2–3 k tokens d'entrée, ≤ 600 tokens de sortie), compté sur le Dot courant avec le modèle réellement servi, même quand aucune suggestion n'est retenue ; coupé globalement par `FOLLOWUPS_ENABLED=0` ;
-- **extraction de mémoire** (mémoire partagée) : un appel annexe supplémentaire après un tour éligible (0–2 faits, sortie ≤ 400 tokens), compté sur le Dot courant au modèle servi, même si aucun fait n'est retenu ; nécessite la capacité serveur `MEMORY_EXTRACTION_ENABLED`, le maître `memoryAllowed`, l'extraction automatique du compte et la permission du Dot.
+- **extraction de mémoire du compte** : un appel annexe supplémentaire après un tour éligible (0–2 faits, sortie ≤ 400 tokens), compté sur le Dot courant au modèle servi, même si aucun fait n'est retenu ; nécessite la capacité serveur `MEMORY_EXTRACTION_ENABLED`, le maître `memoryAllowed`, l'extraction automatique du compte et la permission `dot.memoryAllowed` ;
+- **extraction de mémoire de projet** : un appel annexe par scope projet éligible (Espace explicitement actif et/ou Dot), indépendant de l'extraction du compte (conditions, stockage et logs `[memory-project]` propres), compté sur le Dot courant au modèle servi même sans fait retenu ; nécessite `MEMORY_EXTRACTION_ENABLED`, `dot.projectMemoryAllowed`, le scope activé avec extraction automatique, et — pour un Espace — la page/conversation liée à cet Espace. Un même tour peut donc déclencher une extraction compte et une ou deux extractions projet.
 
-Ces quatre derniers passent par le modèle des **appels annexes** : si vous en réglez un (variables `AGENT_AUX_*` ou réglage « Appels annexes » du Dot, voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes)), leur coût est calculé avec le prix de ce modèle. C'est le levier pour faire baisser le coût des longues conversations sans toucher au modèle qui répond.
+Ces appels passent par le modèle des **appels annexes** : si vous en réglez un (variables `AGENT_AUX_*` ou réglage « Appels annexes » du Dot, voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes)), leur coût est calculé avec le prix de ce modèle. C'est le levier pour faire baisser le coût des longues conversations sans toucher au modèle qui répond.
 
 Conséquence : le nombre d'« appels » du panneau Usage n'est pas le nombre de messages de chat.
 
@@ -183,7 +184,7 @@ Le débit affiché exclut volontairement le temps de pré-remplissage : sinon un
   - `[model] premier token > … ms — bascule vers …` ;
   - `[model] HTTP <statut> — relance n/2 dans <délai> ms` (erreur passagère du provider relancée) ;
   - `[model] appels annexes : <modèle> (<provider>), effort …` au démarrage, si un modèle annexe est réglé par l'env ;
-  - `[followups] activé` / `[followups] désactivé` et `[memory] extraction automatique activée|désactivée` au démarrage, et `[followups] <Dot>: N suggestion(s)|aucune`, `[memory] <Dot>: N fait(s) extrait(s)` — jamais le contenu des questions ou des mémoires ;
+  - `[followups] activé` / `[followups] désactivé` et `[memory] extraction automatique activée|désactivée` au démarrage, et `[followups] <Dot>: N suggestion(s)|aucune`, `[memory] <Dot>: N fait(s) extrait(s)`, `[memory-project] <Dot> (space|dot): N fait(s) extrait(s)` — jamais le contenu des questions ou des mémoires ;
   - `SqliteAgentRunner: persistance du thread … échouée (réessayée au prochain run).` ;
   - `[corpus] … extrait(s) injecté(s)` (avec `version` et `bm25=`), `[corpus] prefetch hit`, `[corpus] prefetch: N question(s) planifiée(s)` sans texte ;
   - `[agent]` et erreurs API génériques.
@@ -216,8 +217,8 @@ Pour éviter les fausses conclusions :
 
 - `MODEL_PRICES_USD_PER_M` est une table best-effort : local et routes gratuites à `[0, 0]`, modèle absent → `null`, jamais 0 inventé.
 - Le cache est facturé 0,1× par défaut, ≈0,26× pour DeepSeek, avec des prix exacts pour certaines familles.
-- Une ligne `usage` par appel modèle, en best-effort ; TTS et traduction écrivent aussi, avec des coûts souvent `null` ou approximés ; les résumés (notes, compaction), les questions de suivi et l'extraction de mémoire sont comptés, au prix du modèle annexe s'il y en a un ; les résumés tronqués rejetés restent comptés.
-- `FOLLOWUPS_ENABLED=0` supprime l'appel annexe de questions de suivi et `MEMORY_EXTRACTION_ENABLED=0` celui d'extraction de mémoire (un appel de moins chacun par tour éligible).
+- Une ligne `usage` par appel modèle, en best-effort ; TTS et traduction écrivent aussi, avec des coûts souvent `null` ou approximés ; les résumés (notes, compaction), les questions de suivi et l'extraction de mémoire (compte et projet) sont comptés, au prix du modèle annexe s'il y en a un ; les résumés tronqués rejetés restent comptés.
+- `FOLLOWUPS_ENABLED=0` supprime l'appel annexe de questions de suivi et `MEMORY_EXTRACTION_ENABLED=0` celui d'extraction de mémoire compte et projet (un appel de moins par tour éligible et par scope).
 - Préfixe stable, `x-session-id` OpenRouter, résumés réutilisés et captures bornées augmentent la part relue en cache.
 - Plafond par tour : **1 $** par défaut (`AGENT_MAX_TURN_COST_USD`) ; un modèle non tarifé échappe au plafond.
 - Limite mensuelle par compte : contrôle dur au démarrage du tour, aussi appliqué à la voix et à la traduction.

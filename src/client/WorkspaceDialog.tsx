@@ -18,6 +18,7 @@ import {
 import type {
   Dot,
   Memory,
+  ProjectMemory,
   ReplyLanguage,
   ReplyStyle,
   Space,
@@ -63,6 +64,12 @@ export type Dialog =
   | { type: 'dot'; dot?: Dot; spaceId: string }
   | { type: 'settings'; tab?: SettingsTab }
   | { type: 'memory'; memory?: Memory }
+  | {
+      type: 'project-memory';
+      scopeType: 'space' | 'dot';
+      scopeId: string;
+      memory?: ProjectMemory;
+    }
   | { type: 'schedule'; threadId: string }
   | { type: 'profile' }
   | { type: 'faq' };
@@ -112,6 +119,74 @@ function formatCost(s: UsageSummary): string {
   return s.unknownCost ? `${base} (~)` : base;
 }
 
+export function DotAccessPermissions({
+  research,
+  memory,
+  projectMemory,
+  onResearch,
+  onMemory,
+  onProjectMemory,
+}: {
+  research: boolean;
+  memory: boolean;
+  projectMemory: boolean;
+  onResearch: (value: boolean) => void;
+  onMemory: (value: boolean) => void;
+  onProjectMemory: (value: boolean) => void;
+}) {
+  return (
+    <>
+      <label className="permission-row">
+        <input
+          type="checkbox"
+          aria-label="Recherche sur pages publiques"
+          checked={research}
+          onChange={(e) => onResearch(e.target.checked)}
+        />
+        <span>
+          <strong>Recherche sur pages publiques</strong>
+          <small>
+            Autorise le navigateur en lecture seule côté serveur. Les réglages
+            globaux priment toujours.
+          </small>
+        </span>
+      </label>
+      <label className="permission-row">
+        <input
+          type="checkbox"
+          aria-label="Mémoires du compte autorisées"
+          checked={memory}
+          onChange={(e) => onMemory(e.target.checked)}
+        />
+        <span>
+          <strong>Mémoires du compte</strong>
+          <small>
+            Ajoute tes préférences du compte aux nouveaux tours. Changer ce
+            droit arrête le travail en cours.
+          </small>
+        </span>
+      </label>
+      <label className="permission-row">
+        <input
+          type="checkbox"
+          aria-label="Mémoire de projet autorisée"
+          checked={projectMemory}
+          onChange={(e) => onProjectMemory(e.target.checked)}
+        />
+        <span>
+          <strong>Mémoire de projet</strong>
+          <small>
+            Autorise ce Dot à utiliser et apprendre la mémoire de l’Espace
+            explicitement actif ou sa propre mémoire de Dot. Distincte de la
+            mémoire du compte ; chaque scope projet reste désactivé par défaut.
+            Changer ce droit arrête le travail en cours.
+          </small>
+        </span>
+      </label>
+    </>
+  );
+}
+
 export function WorkspaceDialog({
   dialog,
   state,
@@ -139,9 +214,11 @@ export function WorkspaceDialog({
       ? (dialog.dot?.instructions ?? '')
       : dialog.type === 'memory'
         ? (dialog.memory?.text ?? '')
-        : dialog.type === 'space'
-          ? (dialog.space?.description ?? '')
-          : '',
+        : dialog.type === 'project-memory'
+          ? (dialog.memory?.text ?? '')
+          : dialog.type === 'space'
+            ? (dialog.space?.description ?? '')
+            : '',
   );
   const [research, setResearch] = useState(
     dialog.type === 'dot'
@@ -152,6 +229,9 @@ export function WorkspaceDialog({
     dialog.type === 'dot'
       ? (dialog.dot?.memoryAllowed ?? true)
       : state.settings.memoryAllowed,
+  );
+  const [projectMemoryAllowed, setProjectMemoryAllowed] = useState(
+    dialog.type === 'dot' ? (dialog.dot?.projectMemoryAllowed ?? true) : true,
   );
   const [replyStyle, setReplyStyle] = useState<ReplyStyle>(
     state.settings.replyStyle ?? 'standard',
@@ -270,7 +350,9 @@ export function WorkspaceDialog({
           ? 'Paramètres'
           : dialog.type === 'memory'
             ? 'Quelque chose à retenir.'
-            : 'Planifier une tâche.';
+            : dialog.type === 'project-memory'
+              ? 'Un souvenir pour ce projet.'
+              : 'Planifier une tâche.';
   // Phase F (menu avatar) : Profil et FAQ = petits modaux dédiés.
   if (dialog.type === 'profile') return <ProfileDialog onClose={onClose} />;
   if (dialog.type === 'faq') return <FaqDialog onClose={onClose} />;
@@ -318,6 +400,7 @@ export function WorkspaceDialog({
                 instructions: text,
                 researchAllowed: research,
                 memoryAllowed: memory,
+                projectMemoryAllowed,
                 learningContainerId: dialog.dot?.learningContainerId ?? null,
                 skillDeliveryEnabled: dialog.dot?.skillDeliveryEnabled ?? false,
                 skillsEnabled,
@@ -344,6 +427,19 @@ export function WorkspaceDialog({
                 ? `/memories/${dialog.memory.id}`
                 : '/memories';
               method = dialog.memory ? 'PUT' : 'POST';
+              body = { text };
+            }
+            if (dialog.type === 'project-memory') {
+              if (dialog.memory) {
+                path = `/project-memories/${dialog.memory.id}`;
+                method = 'PUT';
+              } else {
+                path =
+                  dialog.scopeType === 'space'
+                    ? `/spaces/${dialog.scopeId}/memory`
+                    : `/dots/${dialog.scopeId}/memory`;
+                method = 'POST';
+              }
               body = { text };
             }
             if (dialog.type === 'schedule') {
@@ -394,7 +490,9 @@ export function WorkspaceDialog({
                     ? 'What belongs here?'
                     : dialog.type === 'memory'
                       ? 'Préférence ou contexte'
-                      : 'Tâche à revoir'}
+                      : dialog.type === 'project-memory'
+                        ? 'Souvenir de projet'
+                        : 'Tâche à revoir'}
               </label>
               <textarea
                 id="entity-text"
@@ -517,36 +615,14 @@ export function WorkspaceDialog({
             </fieldset>
           )}
           {dialog.type === 'dot' && dotTab === 'access' && (
-            <>
-              <label className="permission-row">
-                <input
-                  type="checkbox"
-                  checked={research}
-                  onChange={(e) => setResearch(e.target.checked)}
-                />
-                <span>
-                  <strong>Recherche sur pages publiques</strong>
-                  <small>
-                    Autorise le navigateur en lecture seule côté serveur. Les
-                    réglages globaux priment toujours.
-                  </small>
-                </span>
-              </label>
-              <label className="permission-row">
-                <input
-                  type="checkbox"
-                  checked={memory}
-                  onChange={(e) => setMemory(e.target.checked)}
-                />
-                <span>
-                  <strong>Mémoires du compte</strong>
-                  <small>
-                    Ajoute tes préférences aux nouveaux tours. Changer ce droit
-                    arrête le travail en cours.
-                  </small>
-                </span>
-              </label>
-            </>
+            <DotAccessPermissions
+              research={research}
+              memory={memory}
+              projectMemory={projectMemoryAllowed}
+              onResearch={setResearch}
+              onMemory={setMemory}
+              onProjectMemory={setProjectMemoryAllowed}
+            />
           )}
           {dialog.type === 'dot' && dotTab === 'automation' && (
             <fieldset className="space-access-fields">
@@ -1350,6 +1426,15 @@ export function WorkspaceDialog({
               conservé avec sa provenance et sa date. L’extraction utilise les
               appels annexes : n’y mets jamais de secret. Les réglages de la
               mémoire se gèrent dans le volet « Mémoire ».
+            </p>
+          )}
+          {dialog.type === 'project-memory' && (
+            <p className="muted">
+              Ce souvenir appartient uniquement à ce périmètre projet (Espace ou
+              Dot), séparé de la mémoire du compte et des autres Espaces/Dots.
+              Il est conservé avec sa provenance et sa date ; n’y mets jamais de
+              secret. Le périmètre doit être activé dans le volet « Mémoire »
+              pour l’ajout manuel.
             </p>
           )}
           {error && (

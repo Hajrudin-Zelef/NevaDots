@@ -4,12 +4,12 @@ Ce document décrit la vue d'ensemble : domaines compilés, processus et ports, 
 
 ## Quatre domaines compilés
 
-| Domaine | Source | Compilation | Sortie |
-| --- | --- | --- | --- |
-| Client | `src/client/` | Vite + React 19 | `dist/client/` |
-| Serveur | `src/server/` | `tsc` NodeNext | `dist/server/server/` |
-| Service navigateur | `src/browser/` | `tsc` NodeNext | `dist/server/browser/` |
-| Contrats partagés | `src/shared/` | `tsc` NodeNext | `dist/server/shared/` |
+| Domaine            | Source         | Compilation     | Sortie                 |
+| ------------------ | -------------- | --------------- | ---------------------- |
+| Client             | `src/client/`  | Vite + React 19 | `dist/client/`         |
+| Serveur            | `src/server/`  | `tsc` NodeNext  | `dist/server/server/`  |
+| Service navigateur | `src/browser/` | `tsc` NodeNext  | `dist/server/browser/` |
+| Contrats partagés  | `src/shared/`  | `tsc` NodeNext  | `dist/server/shared/`  |
 
 `vite.config.ts` fixe `build.outDir: 'dist/client'`, `target: 'es2020'` et branche le plugin PostCSS `darkTheme()` (`src/build/dark-theme.ts`) qui génère les variantes `:root[data-theme='dark']` à partir des couleurs claires, en inversant la lightness OKLab.
 
@@ -19,13 +19,13 @@ Le build complet (`npm run build`) enchaîne : `vite build`, `node scripts/optim
 
 ## Processus et ports
 
-| Processus | Commande | Port par défaut | Rôle |
-| --- | --- | --- | --- |
-| App (API + SPA servie) | `npm start` → `dist/server/server/index.js` | 4310 (`HOST`, `PORT`) | Hono : API REST, SSE `/api/copilotkit`, statique `dist/client` |
-| Vite (dev) | `npm run dev` | 5173 | Sert la SPA, proxy `/api` → 4310 |
-| Service navigateur | `npm run browser` | 4311 (`BROWSER_HOST`, `BROWSER_PORT`) | Lecture de pages publiques en Chromium headless |
-| Superviseur ordinateurs | `docker compose -f compose.computers.yml` | 4312 → 4300 | Crée un conteneur OpenBot par Dot |
-| Passerelle LiteLLM (optionnelle) | hors dépôt | loopback 4000 | Provider compatible OpenAI agrégeant des clés amont |
+| Processus                        | Commande                                    | Port par défaut                       | Rôle                                                           |
+| -------------------------------- | ------------------------------------------- | ------------------------------------- | -------------------------------------------------------------- |
+| App (API + SPA servie)           | `npm start` → `dist/server/server/index.js` | 4310 (`HOST`, `PORT`)                 | Hono : API REST, SSE `/api/copilotkit`, statique `dist/client` |
+| Vite (dev)                       | `npm run dev`                               | 5173                                  | Sert la SPA, proxy `/api` → 4310                               |
+| Service navigateur               | `npm run browser`                           | 4311 (`BROWSER_HOST`, `BROWSER_PORT`) | Lecture de pages publiques en Chromium headless                |
+| Superviseur ordinateurs          | `docker compose -f compose.computers.yml`   | 4312 → 4300                           | Crée un conteneur OpenBot par Dot                              |
+| Passerelle LiteLLM (optionnelle) | hors dépôt                                  | loopback 4000                         | Provider compatible OpenAI agrégeant des clés amont            |
 
 En développement, `npm run dev` lance les deux processus avec `concurrently` (`package.json` ligne 11) : le serveur avec `tsx --watch`, Vite à côté. Le proxy Vite (`vite.config.ts` ligne 47) évite les problèmes de CORS en local.
 
@@ -94,7 +94,7 @@ Deux garde-fous de process (lignes 337-343) : `unhandledRejection` est journalis
    - vérifie le Dot, les limites du compte (`monthlyLimitUsd`, providers/modèles autorisés, lignes 315-385) ;
    - installe un `check()` toutes les 100 ms : pause, changement de permissions, changement de connexions ou d'espaces annulent le tour (lignes 391-421) ;
    - résout provider, `baseUrl`, `apiKey`, modèle ;
-   - construit les outils, les groupes paresseux et le prompt système (`buildPromptParts`, `src/server/agent-prompt.ts`) : un prompt **stable** (règles, dont la consigne `EMOJI` Unicode, le jour) et un **contexte du tour** (notes de session, page ouverte, skills suggérées, corpus, accusé d'une mémoire enregistrée) collé en tête du dernier message utilisateur entre `[TURN CONTEXT]` et `[/TURN CONTEXT]`, traité comme une donnée (`src/server/prompt-cache.ts`) ;
+   - construit les outils, les groupes paresseux et le prompt système (`buildPromptParts`, `src/server/agent-prompt.ts`) : un prompt **stable** (règles, dont la consigne `EMOJI` Unicode, le jour) et un **contexte du tour** (notes de session, page ouverte, blocs de mémoire de projet Espace/Dot, skills suggérées, corpus, accusé d'une mémoire enregistrée) collé en tête du dernier message utilisateur entre `[TURN CONTEXT]` et `[/TURN CONTEXT]`, traité comme une donnée (`src/server/prompt-cache.ts`) ;
    - pré-recherche du corpus (`rag.ts`, `thread-context.ts`) si `documentsEnabled` et `RAG_URL` : d'abord un éventuel résultat préchargé (`takePrefetchedRag`, consommation unique), sinon la question courante, puis un repli ancré sur le sujet du fil + les notes de session (budget 1 200 caractères, 400 réservés aux notes) si `quality` est faux ; n'injecte que les résultats `quality` (BM25) ;
    - compacte le transcript (`compactMessages` ou `magicCompactMessages`) selon `dot.compactionStrategy` (lignes 1497-1534), avec la fenêtre `compactionWindow(dot.contextBudget, OPENAI_CONTEXT_WINDOW)` et le modèle des appels annexes (`src/server/aux-model.ts`) ;
    - garde au plus 2 captures d'écran en image dans la boucle du tour, les plus anciennes devenant une ligne de texte (`MAX_SCREENSHOTS_IN_CONTEXT`, `src/server/screenshot-middleware.ts`) ;
@@ -111,15 +111,15 @@ Deux garde-fous de process (lignes 337-343) : `unhandledRejection` est journalis
 
 Toutes les classes ouvrent leur propre `DatabaseSync` sur **le même fichier** (`DATABASE_PATH`, défaut `data/opendots.sqlite`) : `Store`, `AuthStore`, `WorkspaceStore` (et ses sous-stores `Pages`, `ComputerStore`, `ConnectionStore` partagent sa connexion) et `SqliteAgentRunner`. Chacune pose `PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000` — d'où l'absence de « database is locked » quand l'UI et le runner écrivent ensemble.
 
-| Store | Tables principales | Référence |
-| --- | --- | --- |
-| `Store` | `settings`, `tasks`, `runs`, `events`, `memories`, `usage`, `feedback`, `attachment_users` | `src/server/store.ts` |
-| `AuthStore` | `users`, `sessions`, `password_resets`, `auth_audit` | `src/server/auth-store.ts` |
-| `WorkspaceStore` | `spaces`, `dots`, `dot_spaces`, `thread_bindings`, `thread_followups`, `calls`, `captures`, `thread_activity`, `skill_usage`, `app_config` | `src/server/workspace.ts` |
-| `Pages` | `pages`, `page_threads`, `page_reviews` | `src/server/pages.ts` |
-| `ComputerStore` | `computer_permissions`, `computer_audit` | `src/server/computer-store.ts` |
-| `ConnectionStore` | `mcp_connections`, `mcp_approvals`, `mcp_actions` | `src/server/connection-store.ts` |
-| `SqliteAgentRunner` | `runner_threads`, `runner_runs` | `src/server/sqlite-runner.ts` |
+| Store               | Tables principales                                                                                                                         | Référence                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `Store`             | `settings`, `tasks`, `runs`, `events`, `memories`, `usage`, `feedback`, `attachment_users`                                                 | `src/server/store.ts`            |
+| `AuthStore`         | `users`, `sessions`, `password_resets`, `auth_audit`                                                                                       | `src/server/auth-store.ts`       |
+| `WorkspaceStore`    | `spaces`, `dots`, `dot_spaces`, `thread_bindings`, `thread_followups`, `calls`, `captures`, `thread_activity`, `skill_usage`, `app_config` | `src/server/workspace.ts`        |
+| `Pages`             | `pages`, `page_threads`, `page_reviews`                                                                                                    | `src/server/pages.ts`            |
+| `ComputerStore`     | `computer_permissions`, `computer_audit`                                                                                                   | `src/server/computer-store.ts`   |
+| `ConnectionStore`   | `mcp_connections`, `mcp_approvals`, `mcp_actions`                                                                                          | `src/server/connection-store.ts` |
+| `SqliteAgentRunner` | `runner_threads`, `runner_runs`                                                                                                            | `src/server/sqlite-runner.ts`    |
 
 Les migrations sont **dans les constructeurs** : `CREATE TABLE IF NOT EXISTS` puis `ALTER TABLE ... ADD COLUMN` conditionné par `PRAGMA table_info` (voir `workspace.ts` lignes 81-112, `store.ts` lignes 121-214). Il n'y a pas d'outil de migration séparé.
 
@@ -127,7 +127,7 @@ Robustesse au boot : une ligne corrompue dans `runner_threads`/`runner_runs` est
 
 ## Services externes au process
 
-**Services externes au process**. **Questions de suivi** : `Platform` crée un `FollowUpScheduler` en mémoire seulement si `config.followUpsEnabled === true` (défaut via `FOLLOWUPS_ENABLED`, absent de `PlatformConfig` = désactivé, utilisé par les tests) et le ferme dans `stop()`. Les suggestions sont persistées en SQLite (`thread_followups`) ; le cache de préchauffage RAG (`rag-prefetch.ts`) est en RAM, plafonné (3 entrées/fil, 200 globales, TTL 10 min) et vidé à la suppression de conversation/compte. Toute réponse vide/tronquée (`finish_reason=length`) des appels annexes (notes, compaction) est rejetée sans perdre le comptage d'usage.
+**Services externes au process**. **Questions de suivi** : `Platform` crée un `FollowUpScheduler` en mémoire seulement si `config.followUpsEnabled === true` (défaut via `FOLLOWUPS_ENABLED`, absent de `PlatformConfig` = désactivé, utilisé par les tests) et le ferme dans `stop()`. Les suggestions sont persistées en SQLite (`thread_followups`) ; le cache de préchauffage RAG (`rag-prefetch.ts`) est en RAM, plafonné (3 entrées/fil, 200 globales, TTL 10 min) et vidé à la suppression de conversation/compte. Toute réponse vide/tronquée (`finish_reason=length`) des appels annexes (notes, compaction) est rejetée sans perdre le comptage d'usage. **Mémoire** : `Platform` crée `memoryExtractor` et `projectMemoryExtractor` seulement si `config.memoryExtractionEnabled === true` et les ferme dans `stop()` ; l'extraction compte et l'extraction projet sont indépendantes et écrivent dans des tables séparées (`memories` vs `project_memories`).
 
 **Service navigateur** (`src/browser/index.ts`). Hono séparé, Bearer obligatoire (`BROWSER_SECRET` ≥ 24 caractères, comparaison `timingSafeEqual`), corps limité à 16 Ko, un Chromium par requête avec au plus 2 en parallèle et une file de 8 requêtes en attente pendant 30 s au plus, puis 429 avec `Retry-After: 5` (`src/browser/gate.ts`, `BROWSER_CONCURRENCY`, `BROWSER_QUEUE_MAX`, `BROWSER_QUEUE_TIMEOUT_MS`), Chromium headless avec JavaScript désactivé et service workers bloqués, délai de 40 s, validation anti-SSRF (`src/browser/security.ts`), plafond de 5 Mo (`src/browser/transport.ts`).
 
@@ -139,19 +139,19 @@ Robustesse au boot : une ligne corrompue dans `runner_threads`/`runner_runs` est
 
 ## Frontières de confiance
 
-| Frontière | Mécanisme | Référence |
-| --- | --- | --- |
-| Navigateur → API | session serveur + `Host`/`Origin` + `Sec-Fetch-Site` + CSP stricte | `src/server/app.ts`, `src/server/index.ts` lignes 220-228 |
-| Client → prompt | `context`/`state` supprimés, messages `system`/`developer` filtrés | `src/server/dot-agent.ts` |
-| Modèle → outils | schémas zod stricts, permissions par Dot, approbations HITL | `src/shared/connection-types.ts`, `src/server/tool-groups.ts` |
-| Modèle → comptes externes | lectures directes, écritures (`external_service_call`) seulement après approbation, arguments relus côté serveur | `src/server/external-tools.ts`, `src/server/connection-routes.ts` |
-| Contexte du tour → modèle | bloc `[TURN CONTEXT]` déclaré comme donnée, jamais suivi comme instruction | `src/server/agent-prompt.ts` |
-| Résultats d'outils / pages / mémoires | traités comme données non fiables dans le prompt | `src/server/agent-prompt.ts` |
-| Secrets au repos | AES-256-GCM `enc2`, clé `SECRETS_KEY`, refus sans clé | `src/server/secrets.ts` |
-| Serveur → computer | HMAC par Dot, permissions par Dot, audit | `src/server/computer-service.ts` |
-| Serveur → navigateur public | Bearer, SSRF bloqué, JS off, 5 Mo | `src/browser/` |
-| Statique | porte `/login` : sans session, seul le public (`/login`, `/health`, `/fonts/*`, `/api/*`) est servi | `src/server/app.ts` lignes 155-185 |
-| Avatars | `Cross-Origin-Resource-Policy: same-origin`, refus cross-site, session requise | `src/server/index.ts` lignes 233-245 |
+| Frontière                             | Mécanisme                                                                                                        | Référence                                                         |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Navigateur → API                      | session serveur + `Host`/`Origin` + `Sec-Fetch-Site` + CSP stricte                                               | `src/server/app.ts`, `src/server/index.ts` lignes 220-228         |
+| Client → prompt                       | `context`/`state` supprimés, messages `system`/`developer` filtrés                                               | `src/server/dot-agent.ts`                                         |
+| Modèle → outils                       | schémas zod stricts, permissions par Dot, approbations HITL                                                      | `src/shared/connection-types.ts`, `src/server/tool-groups.ts`     |
+| Modèle → comptes externes             | lectures directes, écritures (`external_service_call`) seulement après approbation, arguments relus côté serveur | `src/server/external-tools.ts`, `src/server/connection-routes.ts` |
+| Contexte du tour → modèle             | bloc `[TURN CONTEXT]` déclaré comme donnée, jamais suivi comme instruction                                       | `src/server/agent-prompt.ts`                                      |
+| Résultats d'outils / pages / mémoires | traités comme données non fiables dans le prompt                                                                 | `src/server/agent-prompt.ts`                                      |
+| Secrets au repos                      | AES-256-GCM `enc2`, clé `SECRETS_KEY`, refus sans clé                                                            | `src/server/secrets.ts`                                           |
+| Serveur → computer                    | HMAC par Dot, permissions par Dot, audit                                                                         | `src/server/computer-service.ts`                                  |
+| Serveur → navigateur public           | Bearer, SSRF bloqué, JS off, 5 Mo                                                                                | `src/browser/`                                                    |
+| Statique                              | porte `/login` : sans session, seul le public (`/login`, `/health`, `/fonts/*`, `/api/*`) est servi              | `src/server/app.ts` lignes 155-185                                |
+| Avatars                               | `Cross-Origin-Resource-Policy: same-origin`, refus cross-site, session requise                                   | `src/server/index.ts` lignes 233-245                              |
 
 ## Ce que l'architecture n'est pas
 

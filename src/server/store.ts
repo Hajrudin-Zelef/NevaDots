@@ -9,6 +9,7 @@ import {
   MEMORY_MAX_CHARS,
   normalizeMemoryText,
 } from './memory-capture.js';
+import { ProjectMemoryStore } from './project-memory.js';
 import { dirname } from 'node:path';
 import type {
   Action,
@@ -94,6 +95,7 @@ function memoryFromRow(row: Record<string, unknown>): Memory {
 
 export class Store {
   private db: DatabaseSync;
+  readonly projectMemory: ProjectMemoryStore;
   constructor(
     pathOrDb: string | DatabaseSync,
     readonly userId: string | null = null,
@@ -237,6 +239,7 @@ export class Store {
       )
         this.db.exec(`ALTER TABLE tasks ADD COLUMN ${column} ${definition}`);
     }
+    this.projectMemory = new ProjectMemoryStore(this.db, userId);
   }
   /** Nouvelle instance portée par cet utilisateur, même connexion DB. */
   forUser(userId: string): Store {
@@ -249,7 +252,14 @@ export class Store {
   }
   /** Migration (système) : réclame les lignes orphelines. Idempotente. */
   claimOrphans(userId: string) {
-    for (const table of ['tasks', 'runs', 'events', 'memories'])
+    for (const table of [
+      'tasks',
+      'runs',
+      'events',
+      'memories',
+      'project_memories',
+      'project_memory_settings',
+    ])
       this.db
         .prepare(`UPDATE ${table} SET user_id=? WHERE user_id IS NULL`)
         .run(userId);
@@ -974,7 +984,15 @@ export class Store {
     this.db.prepare('DELETE FROM settings WHERE userId=?').run(userId);
     // attachment_users utilise userId (pas user_id).
     this.db.prepare('DELETE FROM attachment_users WHERE userId=?').run(userId);
-    for (const table of ['tasks', 'runs', 'events', 'memories', 'usage'])
+    for (const table of [
+      'tasks',
+      'runs',
+      'events',
+      'memories',
+      'project_memories',
+      'project_memory_settings',
+      'usage',
+    ])
       this.db.prepare(`DELETE FROM ${table} WHERE user_id=?`).run(userId);
     // settings_quarantine n'existe que si une valeur a été mise de côté.
     if (

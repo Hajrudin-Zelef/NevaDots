@@ -6,16 +6,16 @@ Références : `src/server/index.ts` (chemins, arrêt propre), `src/server/store
 
 ## 1. Ce qu'il faut sauvegarder
 
-| Chemin | Contenu | Critique |
-| --- | --- | --- |
-| `data/opendots.sqlite` (ou `$DATABASE_PATH`) | comptes, sessions, audit, espaces, Dots, conversations (`runner_threads`, `runner_runs`), suggestions de suivi (`thread_followups`), pages, mémoires, tâches planifiées, consommation, avis, connexions MCP, config par compte (dont credentials chiffrés), ordinateurs (métadonnées) | **oui** |
-| `data/opendots.sqlite-wal` et `-shm` | journal WAL et index partagé | **oui si copie à chaud** |
-| `data/attachments/` (`$ATTACHMENTS_DIR`) | pièces jointes et fichiers générés : `<uuid>/file` + `<uuid>/meta.json` | **oui** |
-| `data/session-brains/` (`$SESSION_BRAIN_DIR`) | notes par conversation (Brotli) | oui, pour ne pas perdre la mémoire de session |
-| `data/skills/` (`$SKILLS_DIR`) | bibliothèque locale de skills | oui si vous l'avez enrichie |
-| `.env` | `SECRETS_KEY`, `ADMIN_MASTER_PASSWORD`, clés providers, clients OAuth, tokens superviseur | **oui, chiffré** |
-| `public/dots/` | avatars animés (art privé, non versionné) | oui si vous tenez à vos avatars |
-| volumes Docker des ordinateurs | workspace et profils navigateur par Dot | selon usage |
+| Chemin                                        | Contenu                                                                                                                                                                                                                                                                                                      | Critique                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `data/opendots.sqlite` (ou `$DATABASE_PATH`)  | comptes, sessions, audit, espaces, Dots, conversations (`runner_threads`, `runner_runs`), suggestions de suivi (`thread_followups`), pages, mémoires du compte et de projet, tâches planifiées, consommation, avis, connexions MCP, config par compte (dont credentials chiffrés), ordinateurs (métadonnées) | **oui**                                       |
+| `data/opendots.sqlite-wal` et `-shm`          | journal WAL et index partagé                                                                                                                                                                                                                                                                                 | **oui si copie à chaud**                      |
+| `data/attachments/` (`$ATTACHMENTS_DIR`)      | pièces jointes et fichiers générés : `<uuid>/file` + `<uuid>/meta.json`                                                                                                                                                                                                                                      | **oui**                                       |
+| `data/session-brains/` (`$SESSION_BRAIN_DIR`) | notes par conversation (Brotli)                                                                                                                                                                                                                                                                              | oui, pour ne pas perdre la mémoire de session |
+| `data/skills/` (`$SKILLS_DIR`)                | bibliothèque locale de skills                                                                                                                                                                                                                                                                                | oui si vous l'avez enrichie                   |
+| `.env`                                        | `SECRETS_KEY`, `ADMIN_MASTER_PASSWORD`, clés providers, clients OAuth, tokens superviseur                                                                                                                                                                                                                    | **oui, chiffré**                              |
+| `public/dots/`                                | avatars animés (art privé, non versionné)                                                                                                                                                                                                                                                                    | oui si vous tenez à vos avatars               |
+| volumes Docker des ordinateurs                | workspace et profils navigateur par Dot                                                                                                                                                                                                                                                                      | selon usage                                   |
 
 Le fichier SQLite contient **tout le contenu applicatif** : conversations, pages, comptes. Il n'est pas chiffré. Voir §5.
 
@@ -71,13 +71,13 @@ Les pièces jointes, elles, ne sont pas transactionnelles : sauvegardez `data/at
 
 ## 4. Fréquence recommandée
 
-| Donnée | Fréquence | Rétention |
-| --- | --- | --- |
-| Base SQLite | quotidienne | 7 quotidiennes + 4 hebdomadaires |
-| Pièces jointes | quotidienne (incrémentale) | 30 jours |
-| `session-brains` | hebdomadaire | 4 |
-| `.env` et clés | à chaque changement, hors site | versionné chiffré |
-| Avatars, skills | à chaque changement | 2 |
+| Donnée           | Fréquence                      | Rétention                        |
+| ---------------- | ------------------------------ | -------------------------------- |
+| Base SQLite      | quotidienne                    | 7 quotidiennes + 4 hebdomadaires |
+| Pièces jointes   | quotidienne (incrémentale)     | 30 jours                         |
+| `session-brains` | hebdomadaire                   | 4                                |
+| `.env` et clés   | à chaque changement, hors site | versionné chiffré                |
+| Avatars, skills  | à chaque changement            | 2                                |
 
 Une sauvegarde non testée n'est pas une sauvegarde : restaurez-la sur une machine de test au moins une fois par trimestre.
 
@@ -148,14 +148,14 @@ Puis, dans l'ordre :
 
 ## 7. Ce qui est irrécupérable
 
-| Perte | Conséquence |
-| --- | --- |
-| `SECRETS_KEY` | Tous les secrets stockés sont illisibles : ressaisir les clés providers, reconnecter les comptes externes, recréer les tokens MCP. Aucune récupération possible. |
-| Base sans pièces jointes (ou l'inverse) | Fichiers orphelins ou références mortes ; les conversations restent lisibles, les pièces jointes non. |
-| Base seule, sans `.env` | Démarrage impossible sans `ADMIN_MASTER_PASSWORD` ; recréez-en un et réinitialisez les comptes en base. |
-| `session-brains` | Les conversations restent, la mémoire de session est perdue. |
-| Volumes Docker des ordinateurs | Fichiers et sessions navigateur des Dots perdus ; les conversations ne sont pas affectées. |
-| Compte supprimé | `platform.deleteUserData` efface Dots, conversations, mémoire, fichiers, ordinateurs, consommation — irréversible, même avec une sauvegarde antérieure si vous ne la restaurez pas en entier. |
+| Perte                                   | Conséquence                                                                                                                                                                                   |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SECRETS_KEY`                           | Tous les secrets stockés sont illisibles : ressaisir les clés providers, reconnecter les comptes externes, recréer les tokens MCP. Aucune récupération possible.                              |
+| Base sans pièces jointes (ou l'inverse) | Fichiers orphelins ou références mortes ; les conversations restent lisibles, les pièces jointes non.                                                                                         |
+| Base seule, sans `.env`                 | Démarrage impossible sans `ADMIN_MASTER_PASSWORD` ; recréez-en un et réinitialisez les comptes en base.                                                                                       |
+| `session-brains`                        | Les conversations restent, la mémoire de session est perdue.                                                                                                                                  |
+| Volumes Docker des ordinateurs          | Fichiers et sessions navigateur des Dots perdus ; les conversations ne sont pas affectées.                                                                                                    |
+| Compte supprimé                         | `platform.deleteUserData` efface Dots, conversations, mémoire, fichiers, ordinateurs, consommation — irréversible, même avec une sauvegarde antérieure si vous ne la restaurez pas en entier. |
 
 ## 8. Script d'exemple générique
 

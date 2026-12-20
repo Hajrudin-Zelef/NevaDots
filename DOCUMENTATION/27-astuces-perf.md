@@ -18,15 +18,15 @@ Conséquence : un gros prompt peut coûter plusieurs dizaines de secondes avant 
 
 ## Ce que ça donne sur CPU
 
-| Mesure | Ordre de grandeur (i5-12500, CPU only) |
-| --- | --- |
-| Prompt système + outils d'un tour | **≈ 8 400 tokens** |
-| Pré-remplissage | **36–47 tok/s** selon la version du binaire |
-| Décodage | **12–14 tok/s** |
-| Gros prompt (~24 Ko), cache froid | **~59 s** avant le premier token |
-| Même prompt, cache chaud | **~0,5 s** |
-| TTFT après warmup du préfixe système | **~0,5 s** (contre **~18 s** à froid) |
-| Hit de cache observé en chat | **~85 %** des tokens d'entrée |
+| Mesure                               | Ordre de grandeur (i5-12500, CPU only)      |
+| ------------------------------------ | ------------------------------------------- |
+| Prompt système + outils d'un tour    | **≈ 8 400 tokens**                          |
+| Pré-remplissage                      | **36–47 tok/s** selon la version du binaire |
+| Décodage                             | **12–14 tok/s**                             |
+| Gros prompt (~24 Ko), cache froid    | **~59 s** avant le premier token            |
+| Même prompt, cache chaud             | **~0,5 s**                                  |
+| TTFT après warmup du préfixe système | **~0,5 s** (contre **~18 s** à froid)       |
+| Hit de cache observé en chat         | **~85 %** des tokens d'entrée               |
 
 Ces relevés proviennent de sessions et de prompts différents : ne les combinez pas arithmétiquement (chargement du modèle, taille réelle du prompt et état du cache varient). Ils varient aussi fortement avec le modèle (un 1,7B n'est pas un 7B), la quantification (Q4/Q5/Q8) et le contexte. Ils servent à **situer** un comportement, pas à benchmarker.
 
@@ -49,7 +49,7 @@ NevaDots est conçu pour ça (`src/server/agent-prompt.ts`) :
 - la date est injectée **au jour près** (`nowDay` + `nowIso`), jamais à l'heure ;
 - le prompt interdit explicitement de citer l'heure ;
 - le prompt système (persona, flow, sécurité, règles) est stable d'un tour à l'autre ;
-- depuis le 2026-12-19, les blocs variables d'un tour (page ouverte, notes de session, skills suggérées, corpus, accusé d'une mémoire enregistrée) ne sont plus dans le prompt système ; les préférences du compte y restent, car elles changent rarement : ils partent dans un bloc `[TURN CONTEXT]` en tête du **dernier** message utilisateur, donc **après** l'historique (`src/server/prompt-cache.ts`). Avant, un changement de note ou de page invalidait tout l'historique qui suivait le prompt système ; désormais l'historique reste servi depuis le cache au premier appel de chaque tour ;
+- depuis le 2026-12-19, les blocs variables d'un tour (page ouverte, notes de session, blocs de mémoire de projet, skills suggérées, corpus, accusé d'une mémoire enregistrée) ne sont plus dans le prompt système ; les préférences du compte y restent, car elles changent rarement : ils partent dans un bloc `[TURN CONTEXT]` en tête du **dernier** message utilisateur, donc **après** l'historique (`src/server/prompt-cache.ts`). Avant, un changement de note ou de page invalidait tout l'historique qui suivait le prompt système ; désormais l'historique reste servi depuis le cache au premier appel de chaque tour ;
 - vers OpenRouter, l'en-tête `x-session-id` garde la conversation sur le même fournisseur (cache chaud).
 
 Résultat mesuré : ~85 % de hit en chat, et un deuxième tour quasi instantané sur le même prompt.
@@ -133,12 +133,13 @@ Relevé : le prompt d'un chat général sans outils est **environ deux fois plus
 
 `src/server/agent-prompt.ts` borne les blocs variables :
 
-| Bloc | Budget |
-| --- | --- |
-| Mémoires | 2 000 caractères |
-| Contenu de page | 3 000 caractères |
-| Extraits de corpus | 3 600 caractères (3 extraits max) |
-| Notes de session | ~2 KiB (`SESSION_BRAIN_PROMPT_BYTES`) |
+| Bloc                           | Budget                                              |
+| ------------------------------ | --------------------------------------------------- |
+| Mémoires du compte             | 2 000 caractères                                    |
+| Mémoires de projet (par scope) | 2 000 caractères par bloc (`PROJECT_MEMORY_BUDGET`) |
+| Contenu de page                | 3 000 caractères                                    |
+| Extraits de corpus             | 3 600 caractères (3 extraits max)                   |
+| Notes de session               | ~2 KiB (`SESSION_BRAIN_PROMPT_BYTES`)               |
 
 Ce ne sont pas des détails : sans bornes, un `JSON.stringify` de mémoires ou une page entière font exploser l'entrée. Le contenu complet reste accessible par outil (`read_space_page`, `session_brain_read`).
 
@@ -150,15 +151,15 @@ Chaque Dot peut avoir un `contextBudget` : `32768`, `65536`, `131072`, ou `null`
 
 Le lot « tokens » du 2026-12-19 réduit l'entrée sans rien jeter que le modèle ne puisse relire :
 
-| Mesure | Effet | Source |
-| --- | --- | --- |
-| Contexte du tour après l'historique | l'historique reste en cache d'un tour à l'autre | `prompt-cache.ts` |
-| Captures d'écran | 2 gardées en image dans la boucle d'un tour ; les plus anciennes deviennent une ligne de texte | `screenshot-middleware.ts` (`MAX_SCREENSHOTS_IN_CONTEXT`) |
-| Sorties de commande | bornées à 8 000 caractères côté service (30 % / 70 %) puis à 6 000 côté entrée modèle avec archivage/`recall`, en gardant début et fin | `computer-service.ts`, `clipHeadTail`, `dot-agent.ts` |
-| Compaction | tout le milieu est lu par morceaux de 64 000 caractères ; un résumé fait n'est jamais refait ; une réponse vide/tronquée est rejetée | `context-compaction.ts`, `magic-compaction.ts` |
-| Appels annexes | notes de session, résumés et questions de suivi peuvent passer par un modèle léger, sans réflexion ; les questions de suivi sont coupées par `FOLLOWUPS_ENABLED=0` | `aux-model.ts`, `follow-ups.ts`, `AGENT_AUX_*` ou réglage du Dot |
-| Réflexion auto | une question courte avec un mot comme « erreur » ou « bug » passe en `medium` au lieu de `high` | `reasoning-effort.ts` |
-| Préchargement RAG | après un tour avec corpus, les questions de suivi candidates sont préchargées en RAM (TTL 10 min) pour éviter un nouvel appel `/rag/search` au clic ; le gain réel dépend du taux de clic et du temps de préparation | `rag-prefetch.ts` |
+| Mesure                              | Effet                                                                                                                                                                                                                | Source                                                           |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Contexte du tour après l'historique | l'historique reste en cache d'un tour à l'autre                                                                                                                                                                      | `prompt-cache.ts`                                                |
+| Captures d'écran                    | 2 gardées en image dans la boucle d'un tour ; les plus anciennes deviennent une ligne de texte                                                                                                                       | `screenshot-middleware.ts` (`MAX_SCREENSHOTS_IN_CONTEXT`)        |
+| Sorties de commande                 | bornées à 8 000 caractères côté service (30 % / 70 %) puis à 6 000 côté entrée modèle avec archivage/`recall`, en gardant début et fin                                                                               | `computer-service.ts`, `clipHeadTail`, `dot-agent.ts`            |
+| Compaction                          | tout le milieu est lu par morceaux de 64 000 caractères ; un résumé fait n'est jamais refait ; une réponse vide/tronquée est rejetée                                                                                 | `context-compaction.ts`, `magic-compaction.ts`                   |
+| Appels annexes                      | notes de session, résumés et questions de suivi peuvent passer par un modèle léger, sans réflexion ; les questions de suivi sont coupées par `FOLLOWUPS_ENABLED=0`                                                   | `aux-model.ts`, `follow-ups.ts`, `AGENT_AUX_*` ou réglage du Dot |
+| Réflexion auto                      | une question courte avec un mot comme « erreur » ou « bug » passe en `medium` au lieu de `high`                                                                                                                      | `reasoning-effort.ts`                                            |
+| Préchargement RAG                   | après un tour avec corpus, les questions de suivi candidates sont préchargées en RAM (TTL 10 min) pour éviter un nouvel appel `/rag/search` au clic ; le gain réel dépend du taux de clic et du temps de préparation | `rag-prefetch.ts`                                                |
 
 Les appels de résumé et de questions de suivi sont comptés dans l'usage : vous voyez ce qu'ils coûtent dans le panneau de consommation. Le préchauffage RAG ne consomme pas de modèle (uniquement le service corpus), mais peut ajouter des requêtes ; il reste fail-open et silencieux dans les logs.
 

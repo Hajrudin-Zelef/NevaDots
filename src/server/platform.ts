@@ -40,6 +40,7 @@ export class Platform {
   readonly toolGroups: ToolGroupState;
   readonly followUps?: FollowUpScheduler;
   readonly memoryExtractor?: MemoryExtractor;
+  readonly projectMemoryExtractor?: MemoryExtractor;
   constructor(
     readonly store: Store,
     readonly workspace: WorkspaceStore,
@@ -56,6 +57,10 @@ export class Platform {
     this.followUps =
       config.followUpsEnabled === true ? new FollowUpScheduler() : undefined;
     this.memoryExtractor =
+      config.memoryExtractionEnabled === true
+        ? new MemoryExtractor()
+        : undefined;
+    this.projectMemoryExtractor =
       config.memoryExtractionEnabled === true
         ? new MemoryExtractor()
         : undefined;
@@ -99,6 +104,7 @@ export class Platform {
                 this.toolGroups,
                 this.followUps,
                 this.memoryExtractor,
+                this.projectMemoryExtractor,
               ),
             ]),
         ),
@@ -123,6 +129,7 @@ export class Platform {
   }
   async stop() {
     await this.memoryExtractor?.close();
+    await this.projectMemoryExtractor?.close();
     await this.followUps?.close();
     await this.sessionSummarizer.close();
     await this.sessionBrains.close();

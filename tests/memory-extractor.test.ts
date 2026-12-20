@@ -297,7 +297,7 @@ describe('memory-extractor — intégration DotAgent', () => {
     );
     await f.extractor.waitForIdle();
     const memories = f.store.memories();
-    expect(memories.map((m) => m.text)).toEqual([
+    expect(memories.map((m) => m.text).sort()).toEqual([
       'Je m’appelle Sam.',
       'Je préfère les réponses courtes.',
     ]);
