@@ -139,7 +139,7 @@ export function slimDocuments(
   );
   let remaining = DOCUMENTS_BUDGET - header.length - 1;
   const lines: string[] = [];
-  for (const hit of ordered.slice(0, 3)) {
+  for (const hit of ordered) {
     if (remaining <= 0) break;
     const full = formatCorpusFact(hit);
     if (!full) continue;

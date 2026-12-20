@@ -42,6 +42,7 @@ import {
 } from './rag.js';
 import { createCorpusTool, MAX_CORPUS_TOOL_CALLS } from './corpus-tool.js';
 import { prefetchRagForThread, takePrefetchedRag } from './rag-prefetch.js';
+import { recallTurnFacts, rememberTurnFacts } from './corpus-memory.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
 import { classifyModelError } from './model-errors.js';
@@ -95,6 +96,7 @@ import { pickAutoReasoningEffort } from './reasoning-effort.js';
 import { buildPromptParts } from './agent-prompt.js';
 import {
   lastUserText,
+  isContextualFollowUp,
   messageText,
   ragQueriesForTurn,
   topicHint,
@@ -1341,6 +1343,7 @@ export class DotAgent extends AbstractAgent {
                   budget: corpusToolBudget,
                   onFacts: (hits) => {
                     if (!hits.length) return;
+                    rememberTurnFacts(input.threadId, hits);
                     const current = ragCorpusStats;
                     ragCorpusStats = {
                       hits: (current?.hits ?? 0) + hits.length,
@@ -1584,6 +1587,7 @@ export class DotAgent extends AbstractAgent {
                   }
                   if (rag) ragCorpusVersion = rag.corpusVersion;
                   if (rag?.quality) {
+                    rememberTurnFacts(input.threadId, rag.hits);
                     ragDocuments = rag.hits;
                     ragDocumentsFreshness = {
                       ...(rag.corpusUpdatedAt
@@ -1635,6 +1639,33 @@ export class DotAgent extends AbstractAgent {
                       })`,
                     );
                   }
+                }
+              }
+            }
+            // Relance courte : les faits du tour précédent restent disponibles
+            // en plus des faits du tour courant (dédoublonnés, triés par date,
+            // au plus 5 dans le budget du bloc). Question autonome : aucun report.
+            if (
+              dot.documentsEnabled &&
+              this.config.ragUrl &&
+              isContextualFollowUp(userTurnText)
+            ) {
+              const previous = recallTurnFacts(input.threadId);
+              if (previous.length) {
+                const merged = selectHits(
+                  [...(ragDocuments ?? []), ...previous],
+                  5,
+                  true,
+                );
+                if (merged.length) {
+                  ragDocuments = merged;
+                  ragCorpusStats = {
+                    hits: merged.length,
+                    version: ragCorpusStats?.version ?? ragCorpusVersion,
+                    ...(ragCorpusStats?.bm25Top !== undefined
+                      ? { bm25Top: ragCorpusStats.bm25Top }
+                      : {}),
+                  };
                 }
               }
             }

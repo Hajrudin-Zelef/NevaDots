@@ -38,7 +38,7 @@ export function lastUserText(messages: RunAgentInput['messages']): string {
 const FOLLOW_UP_RE =
   /\b(?:ça|cela|ceci|ce modèle|ces modèles|cette version|celui|celle|ceux|celles|combien|pareil|plus récent|plus récente|encore|autre|autres|le prix|la date|lequel|laquelle|lesquels|lesquelles)\b|^\s*(?:et|mais|donc|alors|pour|sur|dans|avec|sans)\b/i;
 
-function isContextualFollowUp(text: string): boolean {
+export function isContextualFollowUp(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return true;
   if (trimmed.length > 240) return false;

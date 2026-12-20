@@ -20,6 +20,7 @@ import { SessionBrainStore } from './session-brain.js';
 import { SessionBrainSummarizer } from './session-brain-summarizer.js';
 import { ToolGroupState } from './tool-groups.js';
 import { clearRagPrefetch, clearRagPrefetchForThread } from './rag-prefetch.js';
+import { clearTurnFacts, clearTurnFactsForThread } from './corpus-memory.js';
 import { FollowUpScheduler } from './follow-ups.js';
 import { MemoryExtractor } from './memory-extractor.js';
 import { SkillLibrary } from './skills-library.js';
@@ -158,6 +159,7 @@ export class Platform {
     }
     this.toolGroups.clear(threadId);
     clearRagPrefetchForThread(threadId);
+    clearTurnFactsForThread(threadId);
     workspace.deleteThread(threadId);
     this.runner.deleteThread(threadId);
   }
@@ -177,6 +179,7 @@ export class Platform {
       }
       this.toolGroups.clear(conversation.id);
       clearRagPrefetchForThread(conversation.id);
+      clearTurnFactsForThread(conversation.id);
       workspace.deleteThread(conversation.id);
       this.runner.deleteThread(conversation.id);
     }
@@ -201,6 +204,7 @@ export class Platform {
     }
     this.toolGroups.clearAll();
     clearRagPrefetch();
+    clearTurnFacts();
     this.workspace.deleteUserData(userId);
     this.store.deleteUserData(userId);
     this.runner.deleteUserThreads(userId);
