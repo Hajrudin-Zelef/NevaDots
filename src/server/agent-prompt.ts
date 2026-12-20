@@ -280,8 +280,15 @@ export function buildPromptParts(input: SystemPromptInput): PromptParts {
     documentsLine,
     memorySavedLine,
   ].filter(Boolean);
+  // Une donnée (page, note, fait mémorisé, extrait) ne doit jamais pouvoir
+  // fermer le bloc et faire passer la suite pour des mots de l'utilisateur.
   const turnText = turnContext.length
-    ? `[TURN CONTEXT]\n${turnContext.join('\n\n')}\n[/TURN CONTEXT]`
+    ? `[TURN CONTEXT]\n${turnContext
+        .join('\n\n')
+        .replace(
+          /\[\s*\/?\s*TURN\s+CONTEXT\s*\]/gi,
+          '(turn context)',
+        )}\n[/TURN CONTEXT]`
     : '';
 
   const system = `You are ${dotName}, a specialist Dot in NevaDots. Role instructions: ${instructions}

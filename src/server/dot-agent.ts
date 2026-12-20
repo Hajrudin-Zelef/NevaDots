@@ -252,6 +252,9 @@ export class DotAgent extends AbstractAgent {
       let sessionNotes: string | undefined;
       let assistantText = '';
       const assistantMessageIds = new Set<string>();
+      // Dernier message assistant ayant reçu du texte : un TEXT_MESSAGE_START
+      // sans contenu (avant des appels d'outils) ne doit pas servir d'ancre.
+      let lastTextAssistantId: string | undefined;
       const turnStartedAt = Date.now();
       const turnUsage = {
         promptTokens: 0,
@@ -1819,6 +1822,13 @@ export class DotAgent extends AbstractAgent {
                 ) {
                   const delta = (event as { delta?: unknown }).delta;
                   if (typeof delta === 'string') assistantText += delta;
+                  const deltaId = (event as { messageId?: unknown }).messageId;
+                  if (
+                    typeof delta === 'string' &&
+                    delta.trim() &&
+                    typeof deltaId === 'string'
+                  )
+                    lastTextAssistantId = deltaId;
                 }
                 if (controller.signal.aborted)
                   observe({ type: EventType.RUN_ERROR });
@@ -1973,6 +1983,19 @@ export class DotAgent extends AbstractAgent {
                             }
                           },
                           onResult: (facts) => {
+                            try {
+                              this.workspace.requireThread(input.threadId);
+                              const now = this.store.settings();
+                              if (
+                                !now.memoryAllowed ||
+                                !now.memoryAutoExtract ||
+                                this.workspace.dot(dot.id)?.memoryAllowed ===
+                                  false
+                              )
+                                return;
+                            } catch {
+                              return;
+                            }
                             let stored = 0;
                             for (const fact of facts) {
                               try {
@@ -2089,6 +2112,16 @@ export class DotAgent extends AbstractAgent {
                               }
                             },
                             onResult: (facts) => {
+                              try {
+                                this.workspace.requireThread(input.threadId);
+                                const now = pm.settings(
+                                  target.scopeType,
+                                  target.scopeId,
+                                );
+                                if (!now.enabled || !now.autoExtract) return;
+                              } catch {
+                                return;
+                              }
                               let stored = 0;
                               for (const fact of facts) {
                                 try {
@@ -2130,9 +2163,9 @@ export class DotAgent extends AbstractAgent {
                     !costExceeded &&
                     !iterationsExhausted &&
                     assistantText.trim() &&
-                    assistantMessageIds.size > 0
+                    lastTextAssistantId
                   ) {
-                    const lastAssistantId = [...assistantMessageIds].at(-1)!;
+                    const lastAssistantId = lastTextAssistantId;
                     // Cible figée en fin de tour : le scheduler réutilise la
                     // même chaîne d'appels annexes que les notes/compactions.
                     const followTarget = { ...effectiveTarget };
@@ -2170,17 +2203,21 @@ export class DotAgent extends AbstractAgent {
                           }
                         },
                         onResult: (suggestions) => {
+                          let stored = false;
                           try {
-                            if (suggestions.length > 0)
+                            if (suggestions.length > 0) {
                               this.workspace.setThreadFollowUps(
                                 input.threadId,
                                 lastAssistantId,
                                 suggestions,
                               );
+                              stored = true;
+                            }
                           } catch {
-                            // La persistance des suggestions ne casse jamais le tour.
+                            // Conversation supprimée entre-temps : rien à préchauffer.
                           }
                           if (
+                            stored &&
                             dot.documentsEnabled &&
                             this.config.ragUrl &&
                             suggestions.length > 0

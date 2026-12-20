@@ -51,7 +51,7 @@ export const VISUAL_NODE_KINDS = [
 ] as const;
 
 const UNSAFE_TEXT_PATTERNS: readonly RegExp[] = [
-  /<\s*\/?\s*[a-zA-Z!/][^>]*>/,
+  /<\s*\/?\s*[a-zA-Z!/][^<>]*>/,
   /<!--/,
   /\bon[a-z]+\s*=/i,
   /\b(?:javascript|vbscript|data)\s*:/i,
@@ -60,8 +60,11 @@ const UNSAFE_TEXT_PATTERNS: readonly RegExp[] = [
 /** Filtre fail-closed : aucun markup HTML/SVG, script ou protocole actif. */
 export function isSafeVisualText(value: string): boolean {
   if (typeof value !== 'string') return false;
+  // zod exécute le refine même quand .max() a échoué : borner ici.
+  if (value.length > 600) return false;
   for (let index = 0; index < value.length; index += 1) {
-    if (value.charCodeAt(index) < 32) return false;
+    const code = value.charCodeAt(index);
+    if (code < 32 && code !== 9 && code !== 10) return false;
   }
   return !UNSAFE_TEXT_PATTERNS.some((pattern) => pattern.test(value));
 }
@@ -146,7 +149,10 @@ const flowVisualSchema = z
 const chartSeriesSchema = z
   .object({
     name: safeText(),
-    values: z.array(z.number().finite()).min(1).max(VISUAL_MAX_CHART_POINTS),
+    values: z
+      .array(z.number().finite().min(-1e12).max(1e12))
+      .min(1)
+      .max(VISUAL_MAX_CHART_POINTS),
     tone: toneSchema.optional(),
   })
   .strict();

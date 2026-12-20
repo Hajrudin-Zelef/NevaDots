@@ -213,6 +213,37 @@ describe('visuals — rejets et fallback sûr', () => {
     ).toBe(false);
   });
 
+  it('rejette en temps borné un libellé géant piégé (ReDoS)', () => {
+    const started = Date.now();
+    const result = parseVisual({
+      type: 'visual',
+      component: 'cards',
+      cards: [{ title: '<a'.repeat(40_000) }],
+    });
+    expect(result.ok).toBe(false);
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it('accepte les retours à la ligne et refuse les valeurs extrêmes', () => {
+    expect(
+      parseVisual({
+        type: 'visual',
+        component: 'cards',
+        cards: [{ title: 'Notes', body: 'Ligne 1\nLigne 2' }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseVisual({
+        type: 'visual',
+        component: 'chart',
+        title: 'Extrêmes',
+        chartType: 'bar',
+        labels: ['A', 'B'],
+        series: [{ name: 'S', values: [1e308, -1e308] }],
+      }).ok,
+    ).toBe(false);
+  });
+
   it('retourne un message d’erreur lisible en fallback', () => {
     const invalid = parseVisualBlock('{"type":"visual"');
     expect(invalid.ok).toBe(false);
