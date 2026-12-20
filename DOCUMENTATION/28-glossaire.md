@@ -44,7 +44,7 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Cookie de session** — `nevadots-session` : identifiant aléatoire, `HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS. La session vit côté serveur et reste révocable.
 
-**Corpus (RAG)** — Base documentaire interrogeable par pré-recherche (`/rag/search`) et injectée dans le contexte du tour (`[TURN CONTEXT]`, en-tête `REFERENCE DATA`). Seul `quality` (seuil BM25) déclenche l'injection ; `covered` seul ne suffit plus. Repli ancré sur le sujet du fil + les notes de session (1 200 car.). Optionnel, fail-open ; marqueur `Corpus · N extraits` dans le pied de réponse. Les questions de suivi peuvent être préchargées en RAM (`rag-prefetch.ts`).
+**Corpus (RAG)** — Base documentaire interrogeable par pré-recherche (`/rag/search`) et injectée dans le contexte du tour (`[TURN CONTEXT]`, en-tête `REFERENCE DATA`, faits datés). Les règles d'usage vivent dans le prompt système (`CORPUS_RULES`). Seul `quality` (seuil BM25) déclenche l'injection ; `covered` seul ne suffit plus. 6 extraits demandés, 3 gardés (`selectHits`, plus récent d'abord), faits du tour précédent sur relance courte (`corpus-memory.ts`, 5 max), outil `search_corpus` avec outils (2/tour) et réécriture annexe pour modèles sans outils. Repli ancré sur le sujet du fil + les notes de session (1 200 car.). Optionnel, fail-open ; marqueur `Corpus · N extraits` dans le pied de réponse. Les questions de suivi peuvent être préchargées en RAM (`rag-prefetch.ts`).
 
 **Coût estimé** — Coût d'un tour ou d'une journée calculé à partir d'une table USD par million de tokens (`src/shared/pricing.ts`). Les modèles non tarifés rendent le total partiel.
 

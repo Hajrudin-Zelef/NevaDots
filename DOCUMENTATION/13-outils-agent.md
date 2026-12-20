@@ -19,18 +19,18 @@ Le résultat est un ET : `effectiveTools = codingActive && toolsAllowed` (`src/s
 
 Toujours présent quand les outils sont actifs. C'est ce qui fait fonctionner le Dot au quotidien :
 
-| Outil | Rôle |
-|---|---|
-| `list_authorized_spaces` | Espaces accessibles au Dot |
-| `list_space_pages` | Pages d'un Espace |
-| `read_space_page` | Lire une page (à relire avant édition) |
-| `create_space_page` | Créer une page |
-| `edit_space_page` | Modifier une page |
-| `session_brain_note` | Écrire une note durable de session |
-| `session_brain_read` | Relire les notes de session |
-| `session_brain_write` | Réécrire/compacter les notes |
-| `generate_file` | Produire un fichier téléchargeable |
-| `generate_archive` | Regrouper plusieurs fichiers texte écrits par l'agent en une archive `.tar.gz` téléchargeable (200 fichiers max, chemins relatifs de 255 octets max) |
+| Outil                    | Rôle                                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_authorized_spaces` | Espaces accessibles au Dot                                                                                                                           |
+| `list_space_pages`       | Pages d'un Espace                                                                                                                                    |
+| `read_space_page`        | Lire une page (à relire avant édition)                                                                                                               |
+| `create_space_page`      | Créer une page                                                                                                                                       |
+| `edit_space_page`        | Modifier une page                                                                                                                                    |
+| `session_brain_note`     | Écrire une note durable de session                                                                                                                   |
+| `session_brain_read`     | Relire les notes de session                                                                                                                          |
+| `session_brain_write`    | Réécrire/compacter les notes                                                                                                                         |
+| `generate_file`          | Produire un fichier téléchargeable                                                                                                                   |
+| `generate_archive`       | Regrouper plusieurs fichiers texte écrits par l'agent en une archive `.tar.gz` téléchargeable (200 fichiers max, chemins relatifs de 255 octets max) |
 
 Déclarations : `src/server/page-tools.ts`, `src/server/session-brain-tools.ts`, `src/server/generate-file.ts`.
 
@@ -38,6 +38,7 @@ Le chat affiche la carte du fichier produit d'après le **résultat** de l'outil
 
 Trois outils apparaissent **conditionnellement** dans le noyau :
 
+- `search_corpus` — seulement si le Dot a `documentsEnabled`, `RAG_URL` est défini et les outils sont actifs ; il permet de reformuler une requête autonome et de relancer le corpus (2 appels/tour max, faits sans titre/chemin/URL), c'est un outil du noyau, jamais d'un groupe paresseux.
 - `recall`, `recall_search` et `read_omitted_content` — seulement si un résultat d'outil a déjà été archivé dans la conversation (`hasArchives`). Ils ne coûtent donc aucun jeton de schéma sur un fil neuf. `read_omitted_content` est l'alias utilisé par la compaction Magic Compact.
 - `review_space_page` et `request_connection_action` — outils de validation humaine, ajoutés seulement quand le client les propose (`src/server/dot-agent.ts`, l. 653-661). Les tours sans navigateur (canal, exécution de fond) ne les reçoivent pas : personne ne pourrait approuver.
 
@@ -45,14 +46,14 @@ Trois outils apparaissent **conditionnellement** dans le noyau :
 
 Six groupes, déclarés dans `src/server/tool-groups.ts` :
 
-| Groupe | Contenu | Libellé du prompt |
-|---|---|---|
-| `research` | `search_web`, `read_public_page`, `read_page_slice`, `grep_page` | web research and public page reading |
-| `pdf` | `read_pdf`, `pdf_edit`, `pdf_ocr` | read, edit and OCR PDF attachments |
-| `computer` | navigateur, fichiers, shell du Dot | this Dot computer: browser, files and shell |
-| `external` | `external_service_call` | configured external accounts |
-| `mcp` | outils des connexions MCP | connected MCP tools |
-| `skills` | `search_skills`, `load_skill`, `read_skill_file` | local skills library |
+| Groupe     | Contenu                                                          | Libellé du prompt                           |
+| ---------- | ---------------------------------------------------------------- | ------------------------------------------- |
+| `research` | `search_web`, `read_public_page`, `read_page_slice`, `grep_page` | web research and public page reading        |
+| `pdf`      | `read_pdf`, `pdf_edit`, `pdf_ocr`                                | read, edit and OCR PDF attachments          |
+| `computer` | navigateur, fichiers, shell du Dot                               | this Dot computer: browser, files and shell |
+| `external` | `external_service_call`                                          | configured external accounts                |
+| `mcp`      | outils des connexions MCP                                        | connected MCP tools                         |
+| `skills`   | `search_skills`, `load_skill`, `read_skill_file`                 | local skills library                        |
 
 Ces outils ne sont **pas** dans le schéma initial. Le modèle doit appeler `load_tools({ groups: [...] })` d'abord.
 
@@ -163,14 +164,14 @@ Chaque étape porte un résumé sûr (chemin, requête tronquée, compteur), jam
 
 Résumé de ce qui change quand le Wrench est OFF :
 
-| | Coding (ON) | Chat général (OFF) |
-|---|---|---|
-| Schéma d'outils | noyau + groupes chargés | vide |
-| `load_tools` | présent | absent |
-| Section `TOOLS` du prompt | détaillée | « No tools are available for this model » |
-| Section `TOOL GROUPS` | présente si groupes disponibles | absente |
-| Notes de session | lecture + écriture | lecture seule |
-| Coût d'entrée | plus élevé (schémas) | plus faible |
+|                           | Coding (ON)                     | Chat général (OFF)                        |
+| ------------------------- | ------------------------------- | ----------------------------------------- |
+| Schéma d'outils           | noyau + groupes chargés         | vide                                      |
+| `load_tools`              | présent                         | absent                                    |
+| Section `TOOLS` du prompt | détaillée                       | « No tools are available for this model » |
+| Section `TOOL GROUPS`     | présente si groupes disponibles | absente                                   |
+| Notes de session          | lecture + écriture              | lecture seule                             |
+| Coût d'entrée             | plus élevé (schémas)            | plus faible                               |
 
 La ligne « Notes are read-only for this model because no tools are available » est écrite explicitement dans le prompt de session : un modèle sans outils ne doit pas prétendre avoir enregistré une note.
 
