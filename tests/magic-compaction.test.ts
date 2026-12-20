@@ -140,6 +140,28 @@ describe('magic-compaction (phase 9)', () => {
     expect(outcome.messages).toBe(messages);
   });
 
+  it('demande de garder les entités et termes clés dans chaque bloc [Tour N]', async () => {
+    let system = '';
+    const fetchImpl = vi.fn().mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String((init as RequestInit)?.body ?? '{}')) as {
+        messages?: { content?: string }[];
+      };
+      system = String(body.messages?.[0]?.content ?? '');
+      return Response.json({
+        choices: [{ message: { content: '[Tour 1] Résumé du premier tour.' } }],
+      });
+    });
+    const outcome = await magicCompactMessages(bigMessages(), {
+      ...deps(fetchImpl),
+      threadId: 'thread-magic-prompt',
+    });
+    expect(outcome.compacted).toBe(true);
+    expect(system).toMatch(/^You compress old assistant turns/);
+    expect(system).toContain('[Tour N]');
+    expect(system).toContain('key entities');
+    expect(system).toContain('terms');
+  });
+
   it('applique la même réserve que la compaction native', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       Response.json({

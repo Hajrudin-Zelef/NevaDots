@@ -126,6 +126,35 @@ describe('context compaction', () => {
     });
   });
 
+  it('demande au résumé de garder le sujet, les entités et les relations', async () => {
+    let system = '';
+    const fetchImpl = vi.fn().mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String((init as RequestInit)?.body ?? '{}')) as {
+        messages?: { content?: string }[];
+      };
+      system = String(body.messages?.[0]?.content ?? '');
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content:
+                'Decision: the earlier discussion covered six large detail exchanges.',
+            },
+          },
+        ],
+      });
+    });
+    const outcome = await compactMessages(sample(), {
+      ...deps(fetchImpl as never),
+      threadId: 'thread-prompt',
+    });
+    expect(outcome.compacted).toBe(true);
+    expect(system).toMatch(/^You compress/);
+    expect(system).toContain('main topic');
+    expect(system).toContain('key entities');
+    expect(system).toContain('relationships between notions');
+  });
+
   it('calcule les budgets une seule fois à partir de la fenêtre brute', () => {
     expect(compactionBudgets(10_000, 4_000)).toEqual({
       usable: 6_000,

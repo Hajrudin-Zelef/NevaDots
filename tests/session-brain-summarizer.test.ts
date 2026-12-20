@@ -124,6 +124,28 @@ describe('SessionBrainSummarizer', () => {
     });
   });
 
+  it('demande de garder le sujet, les entités et les liens entre notions', async () => {
+    const store = fixture();
+    const summarizer = new SessionBrainSummarizer();
+    let system = '';
+    const fetchImpl = vi.fn().mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        messages?: { content?: string }[];
+      };
+      system = String(body.messages?.[0]?.content ?? '');
+      return reply('NONE');
+    });
+    await expect(
+      summarizer.summarizeNow(
+        request(store, { fetchImpl: fetchImpl as never }),
+      ),
+    ).resolves.toBe(false);
+    expect(system).toMatch(/^You extract durable notes/);
+    expect(system).toContain('current topic');
+    expect(system).toContain('key entities');
+    expect(system).toContain('links between notions');
+  });
+
   it('ajoute les nouvelles puces sans écraser les anciennes', async () => {
     const store = fixture();
     const existing = '# Notes\n\n- Ancienne note importante\n';

@@ -171,7 +171,7 @@ export class SessionBrainStore {
     if (content.length <= this.promptBytes)
       return { text: content, truncated: false, bytes };
     return {
-      text: `${content.slice(0, this.promptBytes)}\n…[tronqué — session_brain_read pour le reste]`,
+      text: clipNotesPrompt(content, this.promptBytes),
       truncated: true,
       bytes,
     };
@@ -583,6 +583,30 @@ function numericEnv(name: string): number | undefined {
   if (!raw) return undefined;
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * Tronque les notes en gardant le début (≈ 1/3 : sujet de départ) et la fin
+ * (≈ 2/3 : notes récentes), coupés sur des fins de ligne. La sémantique du
+ * budget reste en caractères (compatibilité `promptBytes` historique) ; le
+ * marqueur s'ajoute au budget.
+ */
+function clipNotesPrompt(content: string, budget: number): string {
+  const marker = '\n…[tronqué — session_brain_read pour le reste]';
+  if (budget <= 0) return marker;
+  const usable = Math.max(0, budget - 1);
+  const headBudget = Math.max(1, Math.floor(usable / 3));
+  const tailBudget = Math.max(0, usable - headBudget);
+  let head = content.slice(0, headBudget);
+  const headBreak = head.lastIndexOf('\n');
+  if (headBreak > 0) head = head.slice(0, headBreak);
+  head = head.trimEnd();
+  let tail = tailBudget > 0 ? content.slice(content.length - tailBudget) : '';
+  const tailBreak = tail.indexOf('\n');
+  if (tailBreak >= 0 && tailBreak < tail.length - 1)
+    tail = tail.slice(tailBreak + 1);
+  tail = tail.trimStart();
+  return `${head}${marker}${tail ? `\n${tail}` : ''}`;
 }
 
 function positive(value: number | undefined, fallback: number): number {

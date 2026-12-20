@@ -63,6 +63,32 @@ describe('SessionBrainStore', () => {
     );
   });
 
+  it('garde le début et la fin des notes tronquées (sujet + notes récentes)', async () => {
+    const budget = 200;
+    const marker = '\n…[tronqué — session_brain_read pour le reste]';
+    const store = new SessionBrainStore({
+      rootDir: root(),
+      promptBytes: budget,
+    });
+    const content = [
+      '# Session notes',
+      '',
+      '- SUJET-DEPART: Kimi K3 en local',
+      ...Array.from(
+        { length: 20 },
+        (_, index) => `- Détail intermédiaire ${index} ${'x'.repeat(35)}`,
+      ),
+      '- NOTE-RECENTE: MoE et GGUF',
+    ].join('\n');
+    await store.write(scope, content);
+    const prompt = await store.promptNotes(scope);
+    expect(prompt.truncated).toBe(true);
+    expect(prompt.text).toContain('SUJET-DEPART');
+    expect(prompt.text).toContain('NOTE-RECENTE');
+    expect(prompt.text).toContain('[tronqué');
+    expect(prompt.text.length).toBeLessThanOrEqual(budget + marker.length);
+  });
+
   it('sert les données chaudes depuis la RAM après suppression du fichier', async () => {
     const dir = root();
     const store = new SessionBrainStore({ rootDir: dir });
