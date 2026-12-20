@@ -78,7 +78,8 @@ describe('agent-prompt (phase 5)', () => {
     // synchronisé avec src/shared/visuals.ts), avec marge sous le plafond 6000.
     // Relevé à 6000 pour la règle « avant un appel d'outil » (texte annoncé
     // puis rétracté dans la même bulle, constaté 2026-12-20).
-    expect(prompt.length).toBeLessThan(6000);
+    // Relevé à 6800 pour CALC + la règle de style général (2026-12-20).
+    expect(prompt.length).toBeLessThan(6800);
     expect(prompt).toContain('PERSONA');
     expect(prompt).toContain('Demanding mentor');
     // Voix naturelle : on ne récite pas ses règles (ni invention, ni
@@ -495,9 +496,9 @@ describe('agent-prompt (corpus documents)', () => {
     expect(buildPromptParts(base).system).not.toContain('CORPUS —');
   });
 
-  it('garde le plafond sous 8600 quand le corpus est actif', () => {
+  it('garde le plafond sous 9300 quand le corpus est actif', () => {
     const { system } = buildPromptParts({ ...base, corpusEnabled: true });
-    expect(system.length).toBeLessThan(8600);
+    expect(system.length).toBeLessThan(9300);
     expect(system.length).toBeGreaterThan(8000);
   });
 
@@ -533,6 +534,44 @@ describe('agent-prompt (corpus documents)', () => {
     });
     expect(b.system).toBe(a.system);
     expect(b.system).toContain('search_corpus');
+  });
+
+  it('encadre les calculs avec calculate ou le repli pas-à-pas sans outil', () => {
+    const withTools = buildPromptParts({
+      ...base,
+      toolsAvailable: true,
+    }).system;
+    expect(withTools).toContain('CALC —');
+    expect(withTools).toContain('call calculate');
+    expect(withTools).toContain('Name every term');
+    expect(withTools).toContain('reused figure');
+    expect(withTools).toContain('never write a script');
+    const withoutTools = buildPromptParts({
+      ...base,
+      toolsAvailable: false,
+    }).system;
+    expect(withoutTools).toContain('No calculator tool is available');
+    expect(withoutTools).toContain('show the formula');
+    expect(withoutTools).toContain('step by step');
+    expect(withoutTools).toContain('give the formula');
+    expect(withoutTools).not.toContain('call calculate');
+  });
+
+  it('impose un style varié sans rubriques récurrentes ni question finale inutile', () => {
+    const withTools = buildPromptParts(base).system;
+    expect(withTools).toContain('Vary wording between answers');
+    expect(withTools).toContain('no recurring rubric');
+    expect(withTools).toContain(
+      'no recurring section labels or closing punchline',
+    );
+    expect(withTools).toContain('no closing offer or question');
+    const withoutTools = buildPromptParts({
+      ...base,
+      toolsAvailable: false,
+    }).system;
+    expect(withoutTools).toContain('Vary wording between answers');
+    expect(withoutTools).toContain('no recurring rubric');
+    expect(withoutTools).toContain('no closing offer or question');
   });
 
   it('restaure la phrase coupée et cadre cohérence, corrections et style', () => {
@@ -678,9 +717,9 @@ describe('agent-prompt (lot 12 — visuels LEO)', () => {
     );
   });
 
-  it('conserve le plafond sous 6000', () => {
+  it('conserve le plafond sous 6800', () => {
     const { system } = buildPromptParts(base);
-    expect(system.length).toBeLessThan(6000);
+    expect(system.length).toBeLessThan(6800);
     expect(system.length).toBeGreaterThan(4855);
   });
 });

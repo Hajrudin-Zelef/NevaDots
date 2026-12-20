@@ -97,9 +97,8 @@ const CORPUS_RULES_BASE =
   'When the user corrects you, follow the facts, not the user: they agree, fix it; they disagree, keep the fact and say so simply; ' +
   'they do not cover it, say you are not sure instead of agreeing. ' +
   'Be decisive and natural, like a colleague who knows the subject: the answer in the first sentence, plain sentences, ' +
-  'figures only where the question needs them, no recurring section labels or closing punchline. ' +
-  'If a detail is missing, state the assumption you made and answer anyway; stop when it is answered — ' +
-  'no closing offer or question unless you truly cannot answer without it.';
+  'figures only where the question needs them. ' +
+  'If a detail is missing, state the assumption you made and answer anyway.';
 
 const CORPUS_TOOL_RULE =
   'When the facts do not cover the question, or it refers to earlier turns, call search_corpus with a self-contained query (names, versions, what is asked) before answering; at most twice per turn. Its results are facts like REFERENCE DATA.';
@@ -266,11 +265,15 @@ export function buildPromptParts(input: SystemPromptInput): PromptParts {
     year: 'numeric',
   });
   const styleLine =
-    replyStyle === 'concise'
+    (replyStyle === 'concise'
       ? 'STYLE — Concise: shortest complete answer, no filler.'
       : replyStyle === 'detailed'
         ? 'STYLE — Detailed: explain reasoning and trade-offs.'
-        : 'STYLE — Balanced: complete, no padding.';
+        : 'STYLE — Balanced: complete, no padding.') +
+    ' Vary wording between answers: no recurring rubric, label or formula reused as a template; no recurring section labels or closing punchline. Answer directly; if a detail is missing, state it once in the body and stop — no closing offer or question when the answer is complete.';
+  const calcLine = toolsAvailable
+    ? 'CALC — For any derived number (sums, differences, products, percentages, thresholds, per-day/per-month/per-year conversions, table cells and totals), call calculate; never compute mentally and never write a script or shell/Python snippet for arithmetic. Name every term in the expression (e.g. code_in + code_out), state what a reused figure covers when reused in another turn, use the returned values exactly, and if an input is missing say which one instead of estimating.'
+    : 'CALC — No calculator tool is available: for any derived number, show the formula and calculate step by step; if the calculation is long, give the formula only, without inventing a result. Name every term and state what a reused figure covers; if an input is missing, say which one instead of estimating.';
   const languageLine =
     replyLanguage === 'fr'
       ? 'LANGUAGE — Always reply in French unless asked otherwise.'
@@ -374,7 +377,9 @@ ${codingLine}
 
 ${toolsLine}${toolGroupsLine}
 
-${knowledgeLine}${corpusOn ? `\n\n${corpusRules({ toolAvailable: toolsAvailable })}` : ''}${sessionLine ? `\n\n${sessionLine}` : ''}
+${knowledgeLine}${corpusOn ? `\n\n${corpusRules({ toolAvailable: toolsAvailable })}` : ''}
+
+${calcLine}${sessionLine ? `\n\n${sessionLine}` : ''}
 
 ${visualsLine}
 

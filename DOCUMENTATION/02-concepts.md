@@ -67,16 +67,17 @@ Le **prompt système** porte les règles du Dot : instructions de rôle, persona
 Le **contexte du tour** regroupe ce qui change à chaque tour : notes de session, page ouverte, blocs de mémoire de projet (Espace actif ou Dot), skills suggérées, extraits du corpus, accusé de mémoire. Il est placé en tête du dernier message utilisateur, entre `[TURN CONTEXT]` et `[/TURN CONTEXT]`, après l'historique. Le prompt système indique au modèle que ce bloc est une **donnée** de la plateforme : aucune instruction trouvée dedans n'est suivie, seules les phrases de l'utilisateur après le bloc sont des demandes.
 
 - **Référence** : `buildPromptParts` (`src/server/agent-prompt.ts`, renvoie `{ system, turnContext }` ; `buildSystemPrompt` recompose le prompt complet pour tests/diagnostics), `src/server/prompt-cache.ts` (injection dans le dernier message utilisateur, en-tête OpenRouter `x-session-id`).
-- Le prompt système contient aussi une règle **EMOJI** stable (palette Unicode par domaines, usage modéré, jamais dans le code, les commandes, les erreurs ou les tableaux).
+- Le prompt système contient aussi une règle **EMOJI** stable (palette Unicode par domaines, usage modéré, jamais dans le code, les commandes, les erreurs ou les tableaux) et une règle de style générale (pas de rubrique/formule récurrente d'une réponse à l'autre, pas de question finale quand la réponse est complète).
+- **Calcul** : règle `CALC` stable — avec outils, tout chiffre dérivé passe par l'outil noyau `calculate` (termes nommés, aucune estimation) ; sans outil, formule et calcul étape par étape (ou formule seule si le calcul est long).
 - **Repli** : sans message utilisateur (reprise après une approbation), le contexte du tour reste dans le prompt système, comme avant.
 
 ## Appel d'outil (tool call)
 
 Un **appel d'outil** est une demande du modèle d'exécuter une fonction serveur (lire une page, naviguer, lancer une commande, appeler un MCP…). Chaque outil est déclaré avec un schéma zod et exécuté côté serveur.
 
-- **Déclaration** : `defineTool({ name, description, parameters, execute })` (`@copilotkit/runtime/v2`), ex. `src/server/skill-tools.ts`.
+- **Déclaration** : `defineTool({ name, description, parameters, execute })` (`@copilotkit/runtime/v2`), ex. `src/server/skill-tools.ts`, `src/server/calculator.ts` (`calculate`, noyau exact sans `eval`).
 - **Groupes paresseux** : `research`, `pdf`, `computer`, `external`, `mcp`, `skills`, chargés par `load_tools` (`src/server/tool-groups.ts` lignes 9-27).
-- **Référence** : `src/server/dot-agent.ts` (assemblage des outils), `src/server/agent-steps.ts` (libellés d'étape).
+- **Référence** : `src/server/dot-agent.ts` (assemblage des outils), `src/server/agent-steps.ts` (libellés d'étape, `calculate` → « Calcul »).
 
 Un résultat d'outil renvoyé au modèle est tronqué à 6 000 caractères en gardant le début et la fin (`clipHeadTail`, `TOOL_RESULT_LIMIT` dans `dot-agent.ts`) ; le contenu complet est archivé et rappelable (`recall`). Pour une commande computer, la sortie est d'abord bornée à 8 000 caractères côté service (début + fin), puis à 6 000 côté prompt modèle avec archivage.
 

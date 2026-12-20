@@ -19,6 +19,7 @@ const STEP_LABELS: Record<string, string> = {
   request_connection_action: 'Action de connexion',
   load_tools: 'Chargement d’outils',
   search_corpus: 'Recherche dans le corpus',
+  calculate: 'Calcul',
   search_skills: 'Recherche de skills',
   load_skill: 'Chargement d’un skill',
   read_skill_file: 'Lecture d’un fichier de skill',

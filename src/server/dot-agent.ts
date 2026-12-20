@@ -48,6 +48,7 @@ import {
   rememberTurnFacts,
 } from './corpus-memory.js';
 import { rewriteCorpusQuery } from './corpus-rewrite.js';
+import { calculateTool } from './calculator.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
 import { classifyModelError } from './model-errors.js';
@@ -1339,6 +1340,7 @@ export class DotAgent extends AbstractAgent {
         const skillsActive = skillsAllowed();
         const corpusToolBudget = { used: 0, max: MAX_CORPUS_TOOL_CALLS };
         const coreServerTools: ToolDefinition[] = [
+          calculateTool(),
           ...pageTools(pages),
           ...(dot.documentsEnabled && this.config.ragUrl
             ? [

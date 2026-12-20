@@ -41,6 +41,9 @@ it('déduit la famille du nom d’outil', () => {
   expect(iconKindForStep(step({ id: 'a', toolName: 'search_corpus' }))).toBe(
     'search',
   );
+  expect(iconKindForStep(step({ id: 'a', toolName: 'calculate' }))).toBe(
+    'other',
+  );
   expect(iconKindForStep(step({ id: 'a', toolName: 'web_fetch' }))).toBe('web');
   expect(iconKindForStep(step({ id: 'a', toolName: 'read_pdf' }))).toBe('pdf');
   expect(iconKindForStep(step({ id: 'a', toolName: 'generate_image' }))).toBe(
@@ -78,6 +81,7 @@ it('libellés précis des outils externes, skills et fichiers', () => {
     read_skill_file: ['Lecture d’un skill', 'file'],
     session_brain_write: ['Écriture d’une note', 'other'],
     recall_search: ['Recherche dans la mémoire', 'search'],
+    calculate: ['Calcul', 'other'],
     list_space_pages: ['Liste des pages', 'list'],
     read_pdf: ['Lecture PDF', 'pdf'],
     generate_file: ['Génération de fichier', 'file'],

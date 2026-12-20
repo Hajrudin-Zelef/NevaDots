@@ -19,22 +19,25 @@ Le résultat est un ET : `effectiveTools = codingActive && toolsAllowed` (`src/s
 
 Toujours présent quand les outils sont actifs. C'est ce qui fait fonctionner le Dot au quotidien :
 
-| Outil                    | Rôle                                                                                                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_authorized_spaces` | Espaces accessibles au Dot                                                                                                                           |
-| `list_space_pages`       | Pages d'un Espace                                                                                                                                    |
-| `read_space_page`        | Lire une page (à relire avant édition)                                                                                                               |
-| `create_space_page`      | Créer une page                                                                                                                                       |
-| `edit_space_page`        | Modifier une page                                                                                                                                    |
-| `session_brain_note`     | Écrire une note durable de session                                                                                                                   |
-| `session_brain_read`     | Relire les notes de session                                                                                                                          |
-| `session_brain_write`    | Réécrire/compacter les notes                                                                                                                         |
-| `generate_file`          | Produire un fichier téléchargeable                                                                                                                   |
-| `generate_archive`       | Regrouper plusieurs fichiers texte écrits par l'agent en une archive `.tar.gz` téléchargeable (200 fichiers max, chemins relatifs de 255 octets max) |
+| Outil                    | Rôle                                                                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_authorized_spaces` | Espaces accessibles au Dot                                                                                                                                 |
+| `list_space_pages`       | Pages d'un Espace                                                                                                                                          |
+| `read_space_page`        | Lire une page (à relire avant édition)                                                                                                                     |
+| `create_space_page`      | Créer une page                                                                                                                                             |
+| `edit_space_page`        | Modifier une page                                                                                                                                          |
+| `session_brain_note`     | Écrire une note durable de session                                                                                                                         |
+| `session_brain_read`     | Relire les notes de session                                                                                                                                |
+| `session_brain_write`    | Réécrire/compacter les notes                                                                                                                               |
+| `generate_file`          | Produire un fichier téléchargeable                                                                                                                         |
+| `generate_archive`       | Regrouper plusieurs fichiers texte écrits par l'agent en une archive `.tar.gz` téléchargeable (200 fichiers max, chemins relatifs de 255 octets max)       |
+| `calculate`              | Calculer exactement tout chiffre dérivé (sommes, produits, pourcentages, seuils, conversions, cellules de tableau) — jamais de calcul de tête ni de script |
 
-Déclarations : `src/server/page-tools.ts`, `src/server/session-brain-tools.ts`, `src/server/generate-file.ts`.
+Déclarations : `src/server/page-tools.ts`, `src/server/session-brain-tools.ts`, `src/server/generate-file.ts`, `src/server/calculator.ts`.
 
 Le chat affiche la carte du fichier produit d'après le **résultat** de l'outil : le modèle n'a pas à recopier de lien. Pour une archive, il nomme l'archive et donne la commande d'extraction, sans recoller le contenu.
+
+`calculate` accepte jusqu'à 20 lignes arithmétiques (variables nommées, `+ - * / ^`, parenthèses, `%` postfixe, fonctions `round/ceil/floor/abs/min/max/sqrt`) et renvoie chaque valeur exacte avec son affichage. La règle système `CALC` impose son usage avec les outils ; sans outil, le modèle doit écrire la formule et calculer étape par étape (ou ne donner que la formule si le calcul est long).
 
 Trois outils apparaissent **conditionnellement** dans le noyau :
 
@@ -178,6 +181,7 @@ La ligne « Notes are read-only for this model because no tools are available »
 ## À retenir
 
 - Un outil n'existe que dans le schéma : `toolsEnabled` OFF le retire réellement, ce n'est pas un filtre d'exécution.
+- `calculate` (noyau) est obligatoire pour tout chiffre dérivé quand les outils sont actifs ; il refuse le code et le calcul de tête. Sans outils, règle de repli : formule + calcul étape par étape.
 - Les six groupes (research, pdf, computer, external, mcp, skills) se chargent via `load_tools`, valables 24 h par conversation.
 - Appeler un outil non chargé renvoie une erreur explicite avec le groupe à charger — le modèle est corrigé, pas bloqué.
 - Le Computer expose une action par outil (`computer_<action>`), filtrée par permission ; git ne pousse jamais.

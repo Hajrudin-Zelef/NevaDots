@@ -14,6 +14,7 @@ describe('stepLabelForTool (phase 3)', () => {
       'Appel à un service externe',
     );
     expect(stepLabelForTool('search_corpus')).toBe('Recherche dans le corpus');
+    expect(stepLabelForTool('calculate')).toBe('Calcul');
   });
 
   it('préfixe les outils computer_ avec leur action', () => {
