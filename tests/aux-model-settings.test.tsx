@@ -269,6 +269,7 @@ describe('section Appels annexes du Dot', () => {
     const body = text(root);
     expect(body).toContain('Appels annexes');
     expect(body).toContain('questions de suivi');
+    expect(body).toMatch(/mémoire/);
     expect(body).toMatch(/extraits de vos conversations/);
     expect(body).toMatch(/sorties d.outils/);
     const mode = root.root.findByProps({ id: 'aux-mode' });

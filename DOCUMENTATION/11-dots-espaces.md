@@ -112,7 +112,7 @@ Le budget et la stratégie se règlent aussi depuis le menu « + » du composer,
 
 ## Appels annexes
 
-Les résumés des notes de session, de la compaction (native et magic) et les questions de suivi passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
+Les résumés des notes de session, de la compaction (native et magic), les questions de suivi et l'extraction automatique de mémoire passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
 
 - **Réglage du serveur** (défaut, `auxModel = null`) : suit `AGENT_AUX_*` ; sans ces variables, modèle de la conversation, comme avant.
 - **Désactivé pour ce Dot** (`'off'`) : modèle de la conversation, même si l'env définit un modèle annexe.
@@ -120,7 +120,7 @@ Les résumés des notes de session, de la compaction (native et magic) et les qu
 
 Le réglage du serveur affiché dans l'onglet vient de `GET /api/aux-model` (identifiants seulement, aucune clé). Le choix du Dot gagne sur l'env. `PUT /api/dots/:id/aux-model` refuse un fournisseur inconnu ou sans clé, un modèle hors de sa liste, et (403) un fournisseur ou modèle non autorisé pour le compte. Si les limites du compte changent après coup, le tour retombe sur le modèle de la conversation. Comme les autres réglages du Dot, seul son propriétaire le modifie ; `GET /api/aux-model` montre le réglage serveur (ids seulement). Un refus du modèle dédié relance l'appel une fois sur le modèle de la conversation.
 
-Activer un modèle dédié envoie au fournisseur choisi des extraits des conversations, sorties d'outils et questions de suivi comprises : à éviter sur un Dot qui manipule des secrets ou des données clients. L'interrupteur global `FOLLOWUPS_ENABLED` (défaut activé) coupe séparément la génération des questions de suivi, sans toucher aux notes ni à la compaction.
+Activer un modèle dédié envoie au fournisseur choisi des extraits des conversations, sorties d'outils, questions de suivi et faits extraits pour la mémoire compris : à éviter sur un Dot qui manipule des secrets ou des données clients. L'interrupteur global `FOLLOWUPS_ENABLED` (défaut activé) coupe séparément la génération des questions de suivi, et `MEMORY_EXTRACTION_ENABLED` (défaut activé) coupe l'extraction automatique de mémoire, sans toucher aux notes ni à la compaction. Chaque fait mémorisé (saisie manuelle, déclaration « retiens que… » ou extraction de tour) est conservé avec sa provenance (type, date, fil, message) ; un doublon normalisé est mis à jour, jamais dupliqué, et un secret est refusé.
 
 ## Les drapeaux par Dot
 
@@ -197,7 +197,7 @@ Les libellés de cette boîte ont été traduits en français le 2026-12-19 (« 
 - Un Dot = instructions (≤2000 car.) + permissions explicites + modèle + réglage de contexte ; le persona commun n'est pas modifiable.
 - Auto (standard) n'envoie pas « rien » : une heuristique locale choisit `none/low/medium/high/max` selon le texte du tour.
 - Budget (32K/64K/128K/Max) et compaction (native / magic-compact) sont deux réglages distincts, tous deux persistés par Dot ; `OPENAI_CONTEXT_WINDOW` borne la fenêtre de tous les Dots.
-- « Appels annexes » (Automatisation) choisit le modèle des résumés et des questions de suivi : réglage du serveur, désactivé ou modèle dédié ; le Dot passe devant l'env ; `FOLLOWUPS_ENABLED=0` coupe globalement les questions de suivi.
+- « Appels annexes » (Automatisation) choisit le modèle des résumés, des questions de suivi et de l'extraction de mémoire : réglage du serveur, désactivé ou modèle dédié ; le Dot passe devant l'env ; `FOLLOWUPS_ENABLED=0` coupe globalement les questions de suivi et `MEMORY_EXTRACTION_ENABLED=0` l'extraction de mémoire.
 - `toolsEnabled` (le Wrench) est le seul interrupteur qui retire réellement les outils du schéma ; absent = actif.
 - Un Espace donne lecture **et** écriture ; la destination par défaut doit faire partie des Espaces autorisés.
 - Il n'y a pas de suppression de Dot dans l'API : duplication, renommage et désactivation seulement.

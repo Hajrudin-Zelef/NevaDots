@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   captureExplicitMemory,
+  containsSecret,
   normalizeMemoryText,
 } from '../src/server/memory-capture.js';
 
@@ -57,6 +58,23 @@ describe('memory-capture (déclencheurs)', () => {
     expect(
       captureExplicitMemory('Retiens que ma carte est 4242424242424242'),
     ).toBeNull();
+  });
+
+  it('containsSecret couvre les motifs courants et reste fail-closed', () => {
+    for (const secret of [
+      'sk-abcdef123456',
+      'ma clé ghp_abcdefgh12345678',
+      'github_pat_11ABCDEFG0123456789abcdef',
+      'AKIAABCDEFGHIJKLMNOP',
+      'xoxb-1234567890-abcdef',
+      'Bearer abc.def.ghi',
+      'password: hunter2',
+      'mot de passe est hunter2',
+      '-----BEGIN PRIVATE KEY-----',
+      '4242 4242 4242 4242',
+    ])
+      expect(containsSecret(secret), secret).toBe(true);
+    expect(containsSecret('Je préfère les réponses courtes.')).toBe(false);
   });
 });
 

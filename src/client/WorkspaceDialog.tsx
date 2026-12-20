@@ -41,6 +41,7 @@ import { FaqDialog } from './FaqDialog';
 import { ProfileDialog } from './ProfileDialog';
 import { ModelSelectorPanel } from './ModelSelectorPanel';
 import { AuxModelSection } from './AuxModelSection';
+import { MemoryProvenance } from './MemoryProvenance';
 
 import { DeepThinkPanel } from './DeepThinkPanel';
 import { AvatarPanel } from './AvatarPanel';
@@ -925,6 +926,39 @@ export function WorkspaceDialog({
                         </button>
                       </div>
 
+                      {state.memories.length > 0 && (
+                        <ul className="memory-settings-list">
+                          {state.memories.map((item) => (
+                            <li key={item.id}>
+                              <div className="memory-settings-body">
+                                <p>{item.text}</p>
+                                <MemoryProvenance memory={item} />
+                              </div>
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() =>
+                                  onOpenDialog({ type: 'memory', memory: item })
+                                }
+                              >
+                                Modifier
+                              </button>
+                              <button
+                                type="button"
+                                className="text-button danger"
+                                disabled={busy}
+                                onClick={() =>
+                                  void mutate(`/memories/${item.id}`, 'DELETE')
+                                }
+                              >
+                                Supprimer
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
                       <div className="prefs-field">
                         <span className="prefs-field-label">
                           Style de réponse
@@ -1392,9 +1426,11 @@ export function WorkspaceDialog({
           )}
           {dialog.type === 'memory' && (
             <p className="muted">
-              Une mémoire est une préférence explicite, pas un apprentissage
-              automatique. N'y mets pas de secret : une mémoire activée part
-              vers le fournisseur du modèle.
+              Les mémoires sont partagées entre vos Dots autorisés. Un fait
+              explicitement demandé (« retiens que… »), saisi ici ou extrait
+              d'un tour (0–2 maximum, jamais de supposition ni de secret) est
+              conservé avec sa provenance et sa date. L'extraction utilise les
+              appels annexes : n'y mets jamais de secret.
             </p>
           )}
           {error && (

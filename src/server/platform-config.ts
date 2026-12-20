@@ -76,12 +76,21 @@ export interface PlatformConfig extends WebConfig, AuxModelConfig {
   runtimeUrl: string;
   /** Questions de suivi (génération en fin de tour) ; absent = désactivé côté Platform. */
   followUpsEnabled?: boolean;
+  /** Extraction automatique de mémoire en fin de tour ; absent = désactivé côté Platform. */
+  memoryExtractionEnabled?: boolean;
 }
 /** Lit `FOLLOWUPS_ENABLED` : défaut activé ; `0`/`false`/`off` = coupé. */
 export function followUpsEnabledFromEnv(
   env: Record<string, string | undefined>,
 ): boolean {
   const raw = env.FOLLOWUPS_ENABLED?.trim().toLowerCase();
+  return raw !== '0' && raw !== 'false' && raw !== 'off';
+}
+/** Lit `MEMORY_EXTRACTION_ENABLED` : défaut activé ; `0`/`false`/`off` = coupé. */
+export function memoryExtractionEnabledFromEnv(
+  env: Record<string, string | undefined>,
+): boolean {
+  const raw = env.MEMORY_EXTRACTION_ENABLED?.trim().toLowerCase();
   return raw !== '0' && raw !== 'false' && raw !== 'off';
 }
 export function setupStatus(

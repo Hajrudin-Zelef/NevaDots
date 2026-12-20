@@ -78,13 +78,19 @@ Un tour s'arrête naturellement quand le modèle rend une réponse finale. Les v
 | `AGENT_TTFT_TIMEOUT_MS` | désactivé | Si défini et si `AGENT_FALLBACK_MODEL` existe : bascule vers le modèle de repli quand le premier token tarde (`index.ts:160-166`). |
 | `AGENT_FALLBACK_MODEL` | vide | Modèle de repli. Doit exister chez le provider ciblé. |
 | `AGENT_FALLBACK_PROVIDER` | provider courant | Provider du modèle de repli. |
-| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session, résumés de compaction et questions de suivi (`aux-model.ts`). Refusé → une relance sur le modèle du tour. Le réglage « Appels annexes » d'un Dot (Automatisation) passe devant ces trois variables ; voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes). Au démarrage, une ligne `[model] appels annexes : …` confirme le réglage lu. |
+| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session, résumés de compaction, questions de suivi et extraction de mémoire (`aux-model.ts`). Refusé → une relance sur le modèle du tour. Le réglage « Appels annexes » d'un Dot (Automatisation) passe devant ces trois variables ; voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes). Au démarrage, une ligne `[model] appels annexes : …` confirme le réglage lu. |
 | `AGENT_AUX_PROVIDER` | provider du tour | Provider du modèle annexe (id). Inconnu → provider du tour. |
 | `AGENT_AUX_REASONING_EFFORT` | non envoyé | `none`, `minimal`, `low`, `medium` ou `high`, envoyé en `reasoning_effort` sur les appels annexes seulement. Valeur inconnue ignorée (avertissement au démarrage). |
 
 Sans variable à régler : un appel modèle qui reçoit `408`, `429`, `500`, `502`, `503` ou `504`, ou qui échoue sur le réseau, est relancé **jusqu'à 2 fois** (attente `Retry-After` si le provider la donne, sinon 1 s puis 2 s). Si le provider demande d'attendre plus de 30 s (quota épuisé), l'erreur est rendue tout de suite. Pas de relance vers un backend loopback, ni quand le Dot a changé de modèle pendant le tour (la bascule prend le relais). Le journal affiche `[model] HTTP <statut> — relance n/2 dans <délai> ms`.
 
-> **Données envoyées par les appels annexes.** Un modèle annexe reçoit des extraits des conversations, sorties d'outils et questions de suivi comprises. Ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes, surtout pour un Dot qui manipule des secrets ou des données clients.
+> **Données envoyées par les appels annexes.** Un modèle annexe reçoit des extraits des conversations, sorties d'outils, questions de suivi et faits extraits pour la mémoire. Ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes, surtout pour un Dot qui manipule des secrets ou des données clients.
+
+### Mémoire partagée du compte
+
+| Variable | Défaut | Rôle / effet si absente |
+| --- | --- | --- |
+| `MEMORY_EXTRACTION_ENABLED` | `1` (activé) | Extraction asynchrone de 0 à 2 faits durables après un tour éligible (via les appels annexes). `0`, `false` ou `off` coupe l'appel. Chaque fait stocke sa provenance (`threadId`, `messageId`, date, type : saisie manuelle, déclaration utilisateur ou extraction de tour) ; secrets, suppositions et doublons normalisés sont refusés/dédupliqués en SQL. Aucun contenu de mémoire n'est journalisé (`[memory]` ne donne qu'un compteur). La mémoire reste filtrée par compte et active seulement si `memoryAllowed` est vrai (compte et Dot). |
 
 ### Questions de suivi
 

@@ -21,6 +21,7 @@ import { SessionBrainSummarizer } from './session-brain-summarizer.js';
 import { ToolGroupState } from './tool-groups.js';
 import { clearRagPrefetch, clearRagPrefetchForThread } from './rag-prefetch.js';
 import { FollowUpScheduler } from './follow-ups.js';
+import { MemoryExtractor } from './memory-extractor.js';
 import { SkillLibrary } from './skills-library.js';
 import { voiceReceiptMessagePrefix } from '../shared/voice-receipt.js';
 import { scheduledTaskMessagePrefix } from '../shared/scheduled-message.js';
@@ -38,6 +39,7 @@ export class Platform {
   readonly sessionSummarizer: SessionBrainSummarizer;
   readonly toolGroups: ToolGroupState;
   readonly followUps?: FollowUpScheduler;
+  readonly memoryExtractor?: MemoryExtractor;
   constructor(
     readonly store: Store,
     readonly workspace: WorkspaceStore,
@@ -53,6 +55,10 @@ export class Platform {
     this.toolGroups = new ToolGroupState();
     this.followUps =
       config.followUpsEnabled === true ? new FollowUpScheduler() : undefined;
+    this.memoryExtractor =
+      config.memoryExtractionEnabled === true
+        ? new MemoryExtractor()
+        : undefined;
     this.computers = new ComputerService(
       workspace,
       config,
@@ -92,6 +98,7 @@ export class Platform {
                 this.sessionSummarizer,
                 this.toolGroups,
                 this.followUps,
+                this.memoryExtractor,
               ),
             ]),
         ),
@@ -115,6 +122,7 @@ export class Platform {
     this.setupTelemetry.start();
   }
   async stop() {
+    await this.memoryExtractor?.close();
     await this.followUps?.close();
     await this.sessionSummarizer.close();
     await this.sessionBrains.close();

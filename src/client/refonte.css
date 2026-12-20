@@ -6111,3 +6111,57 @@ button.tool-run-line:hover {
     font-size: var(--nd-font-size-sm);
   }
 }
+
+/* Mémoire partagée : provenance et liste de gestion dans les réglages. */
+.memory-provenance {
+  color: var(--nd-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.memory-card .memory-provenance {
+  margin-right: 0;
+  overflow-wrap: anywhere;
+}
+.memory-card .memory-availability {
+  margin-right: auto;
+}
+.memory-settings-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding: 0;
+}
+.memory-settings-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--nd-border);
+  border-radius: var(--nd-radius-xl);
+  background: var(--nd-bg-input);
+}
+.memory-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.memory-settings-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 761px) {
+  .memory-settings-body {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .memory-settings-body .memory-provenance {
+    white-space: nowrap;
+  }
+}

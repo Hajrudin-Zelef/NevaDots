@@ -97,12 +97,13 @@ Une **approbation** est une pause humaine avant un effet de bord : exécuter un 
 
 ## Mémoire
 
-Une **mémoire** est une préférence durable, explicite, partagée par tous les Dots d'un compte.
+Une **mémoire** est un fait durable partagé par tous les Dots autorisés d'un compte (identité, préférences, projets, décisions). Chaque fait porte sa **provenance** : type (`manual` saisie Réglages, `explicit` déclaration « retiens que… », `extracted` extraction de tour), date, `threadId` et `messageId` pour les faits appris.
 
-- **Stockage** : table `memories` (`text`, `source` `manual`/`explicit`, `threadId`, `messageId`, `origin`), `src/server/store.ts` lignes 102-111.
-- **Limites** : 200 entrées, 500 caractères par note (`MEMORY_LIMIT`, `MEMORY_MAX_CHARS`, `src/server/memory-capture.ts`).
+- **Stockage** : table `memories` (`text`, `source`, `origin`, `threadId`, `messageId`, `createdAt`, `fingerprint`), `src/server/store.ts` lignes 102-111. Empreinte normalisée (`normalizeMemoryText`) et déduplication SQL : un fait déjà connu est mis à jour, jamais dupliqué.
+- **Extraction automatique** : `src/server/memory-extractor.ts` (appels annexes, 0–2 faits max après un tour éligible si `memoryAllowed` est vrai et `MEMORY_EXTRACTION_ENABLED` actif) ; les suppositions/questions/salutations sont écartées et les secrets refusés fail-closed (`containsSecret`).
+- **Limites** : 200 entrées, 500 caractères par fait appris (`MEMORY_LIMIT`, `MEMORY_MAX_CHARS`, `src/server/memory-capture.ts`) ; saisie manuelle jusqu'à 2 000 caractères.
 - **Injection** : budget de 2 000 caractères dans le prompt (`MEMORY_BUDGET`, `src/server/agent-prompt.ts` ligne 6).
-- **Référence** : `src/server/memory-capture.ts` (capture explicite), routes `/api/memories`.
+- **Référence** : `src/server/memory-capture.ts`, `src/server/memory-extractor.ts`, routes `/api/memories`, UI `MemoryProvenance.tsx` et Réglages → Mémoire.
 
 ## Cerveau de session
 
@@ -179,7 +180,7 @@ La **compaction** remplace le milieu d'un transcript trop long par un résumé, 
 
 ## Appels annexes
 
-Les **appels annexes** sont les appels modèle qui ne répondent pas directement à l'utilisateur : résumé des notes de session, résumés de compaction (native et magic) et génération des questions de suivi.
+Les **appels annexes** sont les appels modèle qui ne répondent pas directement à l'utilisateur : résumé des notes de session, résumés de compaction (native et magic), génération des questions de suivi et extraction de mémoire.
 
 - **Réglage** : par Dot (onglet Automatisation → « Appels annexes ») : réglage du serveur, désactivé, ou modèle dédié. Le choix du Dot passe devant les variables `AGENT_AUX_MODEL`, `AGENT_AUX_PROVIDER`, `AGENT_AUX_REASONING_EFFORT`. Sans réglage, c'est le modèle de la conversation. Les questions de suivi sont en plus coupées globalement par `FOLLOWUPS_ENABLED=0`.
 - **Stockage** : colonne `dots.auxModel` (`null`, `'off'` ou `{ provider, model, reasoningEffort }`).
@@ -218,5 +219,5 @@ Une **session** est un identifiant aléatoire stocké haché côté serveur, por
 - **Budget de contexte** et **compaction** sont deux réglages distincts par Dot, stockés sur la ligne `dots`.
 - Les **approbations HITL** couvrent les effets de bord MCP (1 h), les écritures sur les comptes externes et l'enregistrement de page.
 - Le **prompt système** est stable ; ce qui change à chaque tour part dans le **contexte du tour**, traité comme une donnée.
-- Les **appels annexes** (notes, compaction, questions de suivi) peuvent utiliser un modèle dédié, réglé par Dot.
+- Les **appels annexes** (notes, compaction, questions de suivi, extraction de mémoire) peuvent utiliser un modèle dédié, réglé par Dot ; `FOLLOWUPS_ENABLED=0` / `MEMORY_EXTRACTION_ENABLED=0` coupent séparément ces deux appels.
 - Un clic sur une **question de suivi** envoie son texte comme un message utilisateur ; le corpus préchargé est réutilisé sans nouvel appel RAG quand la question correspond.

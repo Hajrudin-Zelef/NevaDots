@@ -10,6 +10,7 @@ import { getCookie } from 'hono/cookie';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { Store } from './store.js';
+import { containsSecret } from './memory-capture.js';
 import { Runner } from './runner.js';
 import { configured, type Config } from './research.js';
 import type { Platform } from './platform.js';
@@ -1036,6 +1037,8 @@ export function createApp({
         { error: 'Memory must be between 1 and 2,000 characters.' },
         400,
       );
+    if (containsSecret(parsed.data.text))
+      return c.json({ error: 'Un secret ne peut pas être mémorisé.' }, 400);
     return c.json(c.get('store').saveMemory(parsed.data.text), 201);
   });
   app.put('/api/memories/:id', async (c) => {
@@ -1048,6 +1051,8 @@ export function createApp({
         { error: 'Memory must be between 1 and 2,000 characters.' },
         400,
       );
+    if (containsSecret(parsed.data.text))
+      return c.json({ error: 'Un secret ne peut pas être mémorisé.' }, 400);
     if (
       !c
         .get('store')

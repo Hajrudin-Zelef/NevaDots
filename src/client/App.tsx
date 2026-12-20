@@ -76,6 +76,7 @@ import {
   useTabs,
 } from './useTabs';
 import { WorkspaceDialog, type Dialog } from './WorkspaceDialog';
+import { MemoryProvenance } from './MemoryProvenance';
 import {
   hasUnread,
   loadSeen,
@@ -1798,7 +1799,8 @@ export function App() {
                       <BookOpen size={18} />
                       <p>{memory.text}</p>
                       <div>
-                        <small>
+                        <MemoryProvenance memory={memory} />
+                        <small className="memory-availability">
                           {state.settings.memoryAllowed
                             ? 'Disponible pour les Dots autorisés'
                             : 'Mémoire désactivée'}

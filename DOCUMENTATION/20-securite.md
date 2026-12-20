@@ -73,6 +73,8 @@ Ce qui est chiffré : clés de providers (saisies dans Réglages ou via `.env` p
 
 La génération des questions de suivi est un appel sortant vers la chaîne des **appels annexes** (modèle du tour, `AGENT_AUX_*` ou modèle dédié du Dot) : il envoie le nom du Dot, la dernière question utilisateur, la réponse assistant et les notes de session (bornées), avec la consigne de ne renvoyer qu'un tableau JSON de questions. `FOLLOWUPS_ENABLED=0/false/off` coupe cet appel. Les suggestions stockées sont filtrées (8–160 caractères, 3 maximum, pas d'URL/code/commande/chemin), portées au compte et au fil (route `GET /api/conversations/:id/followups?after=<messageId>` : session obligatoire, 400 si paramètres invalides, 404 si conversation d'un autre compte), et supprimées avec la conversation ou le compte. Un clic sur une suggestion est un envoi utilisateur normal, soumis aux mêmes règles que le chat.
 
+**Flux sortant — mémoire partagée** : si `MEMORY_EXTRACTION_ENABLED` est actif et que `memoryAllowed` est vrai pour le compte et le Dot, un appel annexe envoie au modèle (du tour, `AGENT_AUX_*` ou modèle dédié) le message utilisateur, la réponse assistant et les mémoires existantes (bornées) pour extraire 0–2 faits durables. Les secrets sont refusés fail-closed (y compris saisis dans Réglages), les suppositions écartées, les doublons normalisés fusionnés en SQL, chaque fait porte sa provenance (type, date, fil, message) et n'est jamais journalisé en clair. Les mémoires sont en clair dans SQLite et isolées par compte (`user_id`).
+
 ### Action opérateur
 
 - Générer `SECRETS_KEY` avec un générateur cryptographique (`openssl rand -base64 32`), la stocker dans `.env` avec des permissions `600`, et **la sauvegarder hors du serveur**.

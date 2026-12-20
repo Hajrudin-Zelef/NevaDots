@@ -150,8 +150,8 @@ export interface Memory {
   userId: string;
   text: string;
   createdAt: number;
-  /** `manual` (Réglages) ou `explicit` (demande en chat). */
-  source?: 'manual' | 'explicit';
+  /** `manual` (Réglages), `explicit` (demande en chat) ou `extracted` (extraction de tour). */
+  source?: 'manual' | 'explicit' | 'extracted';
   /** Conversation d'origine d'une mémoire apprise. */
   threadId?: string | null;
   /** Message d'origine d'une mémoire apprise. */

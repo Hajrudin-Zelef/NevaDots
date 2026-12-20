@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { safeJsonParse } from './safe-json.js';
 import { nextCronRun } from './cron.js';
 import {
+  containsSecret,
   MEMORY_LIMIT,
   MEMORY_MAX_CHARS,
   normalizeMemoryText,
@@ -80,6 +81,15 @@ const defaults: Settings = {
  * (en respectant les réglages DE SON propriétaire) puis l'exécution se
  * fait sur le store porté par task.userId.
  */
+function memoryFromRow(row: Record<string, unknown>): Memory {
+  const { user_id, ...rest } = row;
+  delete rest.fingerprint;
+  return {
+    ...(rest as unknown as Memory),
+    userId: typeof user_id === 'string' ? user_id : '',
+  } as Memory;
+}
+
 export class Store {
   private db: DatabaseSync;
   constructor(
@@ -107,7 +117,8 @@ export class Store {
         source TEXT NOT NULL DEFAULT 'manual',
         threadId TEXT,
         messageId TEXT,
-        origin TEXT NOT NULL DEFAULT 'settings'
+        origin TEXT NOT NULL DEFAULT 'settings',
+        fingerprint TEXT
       );
       CREATE TABLE IF NOT EXISTS attachment_users (attachmentId TEXT PRIMARY KEY, userId TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS usage (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, model TEXT NOT NULL, promptTokens INTEGER, completionTokens INTEGER, costUsd REAL);
@@ -155,6 +166,7 @@ export class Store {
       ['threadId', 'TEXT'],
       ['messageId', 'TEXT'],
       ['origin', "TEXT NOT NULL DEFAULT 'settings'"],
+      ['fingerprint', 'TEXT'],
     ] as const) {
       if (
         !this.db
@@ -164,6 +176,18 @@ export class Store {
       )
         this.db.exec(`ALTER TABLE memories ADD COLUMN ${column} ${definition}`);
     }
+    // Empreinte normalisée pour la déduplication SQL (ancienne base : backfill).
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS memories_user_fingerprint ON memories(user_id, fingerprint)',
+    );
+    const missingFingerprints = this.db
+      .prepare('SELECT id, text FROM memories WHERE fingerprint IS NULL')
+      .all() as Array<{ id: string; text?: string }>;
+    const setFingerprint = this.db.prepare(
+      'UPDATE memories SET fingerprint=? WHERE id=?',
+    );
+    for (const row of missingFingerprints)
+      setFingerprint.run(normalizeMemoryText(String(row.text ?? '')), row.id);
     // settings : singleton (id=1) -> une ligne par compte (userId).
     const settingsSql = this.db
       .prepare(
@@ -753,16 +777,21 @@ export class Store {
     return this.db
       .prepare('SELECT * FROM memories WHERE user_id=? ORDER BY createdAt DESC')
       .all(this.userId)
-      .map((row) => {
-        const { user_id, ...rest } = row as Record<string, unknown>;
-        return {
-          ...(rest as unknown as Memory),
-          userId: typeof user_id === 'string' ? user_id : '',
-        };
-      }) as unknown as Memory[];
+      .map((row) => memoryFromRow(row as Record<string, unknown>));
+  }
+  private memoryById(id: string, userId: string): Memory | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM memories WHERE id=? AND user_id=?')
+      .get(id, userId) as Record<string, unknown> | undefined;
+    return row ? memoryFromRow(row) : undefined;
   }
   saveMemory(text: string, id: string = randomUUID()): Memory {
     const userId = this.requireUser();
+    const clean = text.trim();
+    if (!clean) throw new Error('Memory is empty.');
+    if (containsSecret(clean)) throw new Error('Memory contains a secret.');
+    const fingerprint = normalizeMemoryText(clean);
+    if (!fingerprint) throw new Error('Memory is empty.');
     // Un id existant chez un AUTRE compte ne doit jamais être écrasé :
     // l'upsert ci-dessous ne touche que la ligne de ce compte.
     const existing = this.db
@@ -770,41 +799,83 @@ export class Store {
       .get(id) as { user_id?: string } | undefined;
     if (existing && existing.user_id !== userId)
       throw new Error('Memory not found.');
-    this.db
-      .prepare(
-        'INSERT INTO memories(id, text, createdAt, user_id) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text=excluded.text',
-      )
-      .run(id, text, Date.now(), userId);
-    const row = this.db
-      .prepare('SELECT * FROM memories WHERE id=? AND user_id=?')
-      .get(id, userId) as Record<string, unknown> | undefined;
-    const { user_id, ...rest } = row ?? {};
-    return {
-      ...(rest as unknown as Memory),
-      userId: typeof user_id === 'string' ? user_id : userId,
-    } as unknown as Memory;
+    let targetId = id;
+    if (existing) {
+      this.db
+        .prepare(
+          'UPDATE memories SET text=?, fingerprint=? WHERE id=? AND user_id=?',
+        )
+        .run(clean, fingerprint, id, userId);
+    } else {
+      const duplicate = this.db
+        .prepare(
+          'SELECT id FROM memories WHERE user_id=? AND fingerprint=? ORDER BY createdAt DESC LIMIT 1',
+        )
+        .get(userId, fingerprint) as { id?: string } | undefined;
+      if (duplicate?.id) {
+        targetId = duplicate.id;
+        this.db
+          .prepare(
+            "UPDATE memories SET text=?, createdAt=?, source='manual', threadId=NULL, messageId=NULL, origin='settings', fingerprint=? WHERE id=? AND user_id=?",
+          )
+          .run(clean, Date.now(), fingerprint, targetId, userId);
+      } else {
+        this.db
+          .prepare(
+            "INSERT INTO memories(id, text, createdAt, user_id, source, threadId, messageId, origin, fingerprint) VALUES (?, ?, ?, ?, 'manual', NULL, NULL, 'settings', ?)",
+          )
+          .run(id, clean, Date.now(), userId, fingerprint);
+      }
+    }
+    return this.memoryById(targetId, userId)!;
   }
   /**
-   * Mémoire apprise en chat (« retiens que… »). Déterministe : le texte est
-   * déjà extrait et filtré par `captureExplicitMemory`. Renvoie `null` si le
-   * texte est invalide, déjà connu (déduplication normalisée) ou si le compte
-   * a atteint `MEMORY_LIMIT` — on ne supprime jamais une mémoire existante.
+   * Mémoire apprise en chat : déclaration explicite (« retiens que… ») ou
+   * extraction bornée d'un tour. La provenance est obligatoire (threadId +
+   * messageId), les secrets refusés (fail-closed) et la déduplication passe
+   * par l'empreinte normalisée en SQL : un fait déjà connu est mis à jour,
+   * jamais dupliqué. Renvoie `null` si invalide ou si le compte a atteint
+   * `MEMORY_LIMIT` (aucune éviction silencieuse).
    */
   learnMemory(input: {
     text: string;
     threadId?: string | null;
     messageId?: string | null;
+    source?: 'explicit' | 'extracted';
   }): Memory | null {
     const userId = this.requireUser();
     const text = input.text.trim();
     if (!text || text.length > MEMORY_MAX_CHARS) return null;
-    const comparable = normalizeMemoryText(text);
-    if (!comparable) return null;
-    const known = this.db
-      .prepare('SELECT text FROM memories WHERE user_id=?')
-      .all(userId) as Array<{ text: string }>;
-    if (known.some((row) => normalizeMemoryText(row.text) === comparable))
-      return null;
+    const threadId = input.threadId?.trim();
+    const messageId = input.messageId?.trim();
+    if (!threadId || !messageId) return null;
+    if (containsSecret(text)) return null;
+    const fingerprint = normalizeMemoryText(text);
+    if (!fingerprint) return null;
+    const source = input.source === 'extracted' ? 'extracted' : 'explicit';
+    const existing = this.db
+      .prepare(
+        'SELECT id FROM memories WHERE user_id=? AND fingerprint=? ORDER BY createdAt DESC LIMIT 1',
+      )
+      .get(userId, fingerprint) as { id?: string } | undefined;
+    if (existing?.id) {
+      this.db
+        .prepare(
+          'UPDATE memories SET text=?, createdAt=?, source=?, threadId=?, messageId=?, origin=?, fingerprint=? WHERE id=? AND user_id=?',
+        )
+        .run(
+          text,
+          Date.now(),
+          source,
+          threadId,
+          messageId,
+          'chat',
+          fingerprint,
+          existing.id,
+          userId,
+        );
+      return this.memoryById(existing.id, userId) ?? null;
+    }
     const count = (
       this.db
         .prepare('SELECT count(*) AS n FROM memories WHERE user_id=?')
@@ -814,26 +885,20 @@ export class Store {
     const id = randomUUID();
     this.db
       .prepare(
-        'INSERT INTO memories(id, text, createdAt, user_id, source, threadId, messageId, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO memories(id, text, createdAt, user_id, source, threadId, messageId, origin, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         id,
         text,
         Date.now(),
         userId,
-        'explicit',
-        input.threadId ?? null,
-        input.messageId ?? null,
+        source,
+        threadId,
+        messageId,
         'chat',
+        fingerprint,
       );
-    const row = this.db
-      .prepare('SELECT * FROM memories WHERE id=? AND user_id=?')
-      .get(id, userId) as Record<string, unknown> | undefined;
-    const { user_id, ...rest } = row ?? {};
-    return {
-      ...(rest as unknown as Memory),
-      userId: typeof user_id === 'string' ? user_id : userId,
-    } as unknown as Memory;
+    return this.memoryById(id, userId) ?? null;
   }
   deleteMemory(id: string): boolean {
     this.requireUser();

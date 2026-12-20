@@ -92,6 +92,7 @@ import {
   topicHint,
 } from './thread-context.js';
 import type { FollowUpScheduler } from './follow-ups.js';
+import type { MemoryExtractor } from './memory-extractor.js';
 import {
   clipHeadTail,
   prependTurnContext,
@@ -206,6 +207,7 @@ export class DotAgent extends AbstractAgent {
     private sessionSummarizer?: SessionBrainSummarizer,
     private toolGroupState?: ToolGroupState,
     private followUps?: FollowUpScheduler,
+    private memoryExtractor?: MemoryExtractor,
   ) {
     super({ agentId: dotId });
   }
@@ -222,6 +224,7 @@ export class DotAgent extends AbstractAgent {
       this.sessionSummarizer,
       this.toolGroupState,
       this.followUps,
+      this.memoryExtractor,
     );
   }
   abortRun() {
@@ -1843,6 +1846,86 @@ export class DotAgent extends AbstractAgent {
                         .catch(() => {
                           // Le résumé automatique est optionnel.
                         });
+                    }
+                  }
+                  if (
+                    event.type === EventType.RUN_FINISHED &&
+                    !finished &&
+                    this.memoryExtractor &&
+                    initialSettings.memoryAllowed &&
+                    dot.memoryAllowed &&
+                    !this.channel &&
+                    !controller.signal.aborted &&
+                    !timedOut &&
+                    !costExceeded &&
+                    !iterationsExhausted &&
+                    userTurnText.trim() &&
+                    assistantText.trim()
+                  ) {
+                    const userMessageId = lastUserMessageId(input.messages);
+                    if (userMessageId) {
+                      const memoryTarget = { ...effectiveTarget };
+                      const memoryFetch = auxFetchFor(memoryTarget);
+                      try {
+                        this.memoryExtractor.schedule({
+                          key: input.threadId,
+                          existing: this.store
+                            .memories()
+                            .map((memory) => memory.text),
+                          userText: userTurnText,
+                          assistantText,
+                          model: memoryTarget.model,
+                          baseUrl: memoryTarget.baseUrl,
+                          apiKey: memoryTarget.apiKey,
+                          fetchImpl: memoryFetch.fetch,
+                          onUsage: (usage) => {
+                            const served = memoryFetch.servedModel();
+                            try {
+                              this.store.recordUsage({
+                                ts: Date.now(),
+                                dotId: dot.id,
+                                model: served,
+                                promptTokens: usage.promptTokens,
+                                completionTokens: usage.completionTokens,
+                                cachedTokens: usage.cachedTokens ?? 0,
+                                costUsd: estimateCostUsd(
+                                  served,
+                                  usage.promptTokens,
+                                  usage.completionTokens,
+                                  usage.cachedTokens ?? 0,
+                                ),
+                              });
+                            } catch {
+                              // Usage best-effort.
+                            }
+                          },
+                          onResult: (facts) => {
+                            let stored = 0;
+                            for (const fact of facts) {
+                              try {
+                                const saved = this.store.learnMemory({
+                                  text: fact,
+                                  threadId: input.threadId,
+                                  messageId: userMessageId,
+                                  source: 'extracted',
+                                });
+                                if (saved) stored += 1;
+                              } catch {
+                                // Une extraction ne casse jamais le tour.
+                              }
+                            }
+                            try {
+                              console.info(
+                                `[memory] ${dot.name}: ${stored} fait(s) extrait(s)`,
+                              );
+                            } catch {
+                              // Log best-effort.
+                            }
+                          },
+                        });
+                      } catch {
+                        // L'extracteur est optionnel.
+                      }
                     }
                   }
                   if (

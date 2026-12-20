@@ -31,19 +31,20 @@ L'API répond alors sur http://127.0.0.1:4310. Gardez le serveur lancé pour les
 
 Éditez `.env` puis **redémarrez le serveur** après tout changement :
 
-| Variable                         | Rôle                                                                       |
-| -------------------------------- | -------------------------------------------------------------------------- |
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | Credential et identifiant de modèle (provider par défaut)                  |
-| `OPENAI_BASE_URL`                | Endpoint compatible OpenAI (provider direct ou passerelle locale)          |
-| `OPENAI_MODELS`                  | Liste des modèles proposés au sélecteur (virgules)                         |
-| `OWNER_ID`                       | Vestige mono-utilisateur : plus lu par le code, sans effet                 |
-| `DATABASE_PATH`                  | Fichier SQLite (pages, espace, métadonnées, transcrits)                    |
-| `OWNER_TOKEN`                    | Legacy lecture seule (anciens secrets scellés) — plus une auth, optionnel  |
-| `ADMIN_MASTER_PASSWORD`          | **Obligatoire** : bootstrap du premier compte Admin et gestion des comptes |
-| `APP_ORIGIN`                     | Origines navigateur exactes derrière un proxy ou domaine custom            |
-| `SECRETS_KEY`                    | Clé de chiffrement au repos des secrets (voir ci-dessous)                  |
-| `FOLLOWUPS_ENABLED`              | `1` par défaut ; `0`/`false`/`off` coupe les questions de suivi            |
-| `COPILOTKIT_TELEMETRY_DISABLED`  | `true` recommandé : coupe la télémétrie du SDK (voir TELEMETRY.md)         |
+| Variable                         | Rôle                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------- |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Credential et identifiant de modèle (provider par défaut)                    |
+| `OPENAI_BASE_URL`                | Endpoint compatible OpenAI (provider direct ou passerelle locale)            |
+| `OPENAI_MODELS`                  | Liste des modèles proposés au sélecteur (virgules)                           |
+| `OWNER_ID`                       | Vestige mono-utilisateur : plus lu par le code, sans effet                   |
+| `DATABASE_PATH`                  | Fichier SQLite (pages, espace, métadonnées, transcrits)                      |
+| `OWNER_TOKEN`                    | Legacy lecture seule (anciens secrets scellés) — plus une auth, optionnel    |
+| `ADMIN_MASTER_PASSWORD`          | **Obligatoire** : bootstrap du premier compte Admin et gestion des comptes   |
+| `APP_ORIGIN`                     | Origines navigateur exactes derrière un proxy ou domaine custom              |
+| `SECRETS_KEY`                    | Clé de chiffrement au repos des secrets (voir ci-dessous)                    |
+| `FOLLOWUPS_ENABLED`              | `1` par défaut ; `0`/`false`/`off` coupe les questions de suivi              |
+| `MEMORY_EXTRACTION_ENABLED`      | `1` par défaut ; `0`/`false`/`off` coupe l'extraction automatique de mémoire |
+| `COPILOTKIT_TELEMETRY_DISABLED`  | `true` recommandé : coupe la télémétrie du SDK (voir TELEMETRY.md)           |
 
 Robustesse et coûts des tours (optionnels, défauts raisonnables) :
 
@@ -64,7 +65,7 @@ Robustesse et coûts des tours (optionnels, défauts raisonnables) :
 | `OPENAI_CONTEXT_WINDOW`                            | non défini              | Vraie fenêtre du modèle ; borne la compaction de tous les Dots (256K sinon)      |
 | `MAX_COMPLETION_TOKENS`                            | `8192`                  | Plafond de tokens de sortie du modèle                                            |
 
-Le réglage « Appels annexes » d'un Dot (Réglages → Dot → Automatisation) passe devant les variables `AGENT_AUX_*`. Un modèle annexe reçoit des extraits des conversations, sorties d'outils et questions de suivi comprises : ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes. Une réponse vide ou tronquée (`finish_reason=length`) des appels annexes est rejetée (notes, compaction, suggestions) ; l'usage API reste compté. Les questions de suivi ajoutent par défaut un appel modèle après chaque réponse d'au moins 200 caractères ; `FOLLOWUPS_ENABLED=0` le supprime.
+Le réglage « Appels annexes » d'un Dot (Réglages → Dot → Automatisation) passe devant les variables `AGENT_AUX_*`. Un modèle annexe reçoit des extraits des conversations, sorties d'outils, questions de suivi et faits extraits pour la mémoire compris : ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes. Une réponse vide ou tronquée (`finish_reason=length`) des appels annexes est rejetée (notes, compaction, suggestions) ; l'usage API reste compté. Les questions de suivi ajoutent par défaut un appel modèle après chaque réponse d'au moins 200 caractères ; `FOLLOWUPS_ENABLED=0` le supprime. L'extraction de mémoire (`MEMORY_EXTRACTION_ENABLED`, défaut activé) ajoute elle aussi un appel annexe après un tour éligible pour proposer 0–2 faits durables ; elle est ignorée si `memoryAllowed` est faux, filtre secrets/suppositions, déduplique et conserve la provenance. Les mémoires restent en clair dans SQLite, isolées par compte, et ne sont jamais journalisées en clair.
 
 Les clés de modèles peuvent aussi être saisies dans **Réglages → API et Modèles** : elles sont chiffrées au repos (AES-256-GCM, sel par valeur) et jamais renvoyées au navigateur.
 
