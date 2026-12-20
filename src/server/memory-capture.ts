@@ -21,6 +21,51 @@ export const MEMORY_MIN_CHARS = 8;
 const TRIGGER =
   /(?:^|[\s,;:!?])(?:retiens|m[ée]morise|souviens[\s-]toi|rappelle[\s-]toi|note bien|garde en m[ée]moire|remember)(?:\s+(?:que|qu['’]|ça|ca|ceci|ce qui suit|that))?/i;
 
+/**
+ * Demande d'enregistrement pour le projet (« ajoute au projet… », « enregistre
+ * dans la mémoire… »). Fenêtre bornée : pas de retour arrière coûteux.
+ */
+const PROJECT_TRIGGER =
+  /\b(?:ajoute[rz]?|enregistre[rz]?|note[rz]?|garde[rz]?|sauvegarde[rz]?|add|save|store|keep)\b[^.?!\n]{0,60}?\b(?:projet|project|m[ée]moire|memory|espace|space)\b/i;
+
+/**
+ * Préfixe de contexte ajouté par le client quand la conversation est liée à
+ * une page : `From [<titre page>](/#/spaces/<space>/pages/<page>):\n\n`.
+ * Le titre vient de la page (donnée non fiable) : il ne doit jamais servir
+ * de déclencheur de mémorisation.
+ */
+const PAGE_CONTEXT_PREFIX =
+  /^From \[[^\]]*\]\(\/#\/spaces\/[^/)]+\/pages\/[^)]+\):\n\n/;
+
+/**
+ * Début d'un bloc de pièce jointe injecté en fin de message par
+ * `buildMessageWithAttachments` (texte/code, image, PDF ou autre). Le contenu
+ * d'un fichier est une donnée non fiable : seuls les mots réellement rédigés
+ * avant ces blocs peuvent autoriser une écriture mémoire.
+ */
+const INJECTED_ATTACHMENT_BLOCK =
+  /(?:^|\n\n)(?:\[Fichier : |\[Image jointe : |\[PDF joint : |\[Fichier joint : )/;
+
+/** Texte réellement rédigé par l'utilisateur, sans contexte/pièces jointes. */
+function userAuthoredText(raw: string): string {
+  let text = raw.replace(PAGE_CONTEXT_PREFIX, '');
+  const attachment = INJECTED_ATTACHMENT_BLOCK.exec(text);
+  if (attachment) text = text.slice(0, attachment.index);
+  return text.trim();
+}
+
+/**
+ * Vrai si le message de l'utilisateur demande explicitement de retenir ou
+ * d'enregistrer quelque chose. Sert de garde serveur aux outils d'écriture
+ * mémoire : une page ou un fichier piégé ne peut pas déclencher l'écriture.
+ */
+export function asksToRemember(text: string): boolean {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  const authored = userAuthoredText(text);
+  if (!authored) return false;
+  return TRIGGER.test(authored) || PROJECT_TRIGGER.test(authored);
+}
+
 /** Motifs de secrets : on refuse la capture plutôt que de stocker une clé. */
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{6,}/i,

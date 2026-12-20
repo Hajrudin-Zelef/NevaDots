@@ -99,7 +99,7 @@ import {
   prependTurnContext,
   withCacheSession,
 } from './prompt-cache.js';
-import { captureExplicitMemory } from './memory-capture.js';
+import { asksToRemember, captureExplicitMemory } from './memory-capture.js';
 import { suggestSkills } from './skills-routing.js';
 import { injectAttachedImages } from './attached-images.js';
 import { screenshotMiddleware } from './screenshot-middleware.js';
@@ -1331,6 +1331,7 @@ export class DotAgent extends AbstractAgent {
                   threadId: input.threadId,
                   activeSpaceId: () => pages.context()?.spaceId,
                   messageId: () => lastUserMessageId(input.messages),
+                  userAskedToRemember: () => asksToRemember(userTurnText),
                   check,
                 }),
               ]

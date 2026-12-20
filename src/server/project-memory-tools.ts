@@ -12,6 +12,8 @@ export interface ProjectMemoryNoteDeps {
   /** Espace explicitement actif dans la conversation (jamais dot.spaceIds). */
   activeSpaceId: () => string | undefined;
   messageId: () => string | null;
+  /** Le message courant de l'utilisateur demande-t-il l'enregistrement ? */
+  userAskedToRemember?: () => boolean;
   check: () => void;
 }
 
@@ -34,6 +36,12 @@ export function projectMemoryNoteTool(deps: ProjectMemoryNoteDeps) {
       .strict(),
     execute: async ({ scope, text }) => {
       deps.check();
+      // Fail-closed : seul le message de l'utilisateur autorise l'écriture,
+      // jamais un texte lu (page, fichier, résultat d'outil).
+      if (!deps.userAskedToRemember?.())
+        throw new Error(
+          "Enregistrement refusé : le message de l'utilisateur ne demande pas de mémoriser ce fait.",
+        );
       const { workspace, store } = deps;
       const currentDot = workspace.dot(deps.dotId);
       if (!currentDot) throw new Error('Dot introuvable.');
