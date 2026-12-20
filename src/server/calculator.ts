@@ -33,7 +33,10 @@ function ensureFinite(value: number): number {
 function cleanNumber(value: number): number {
   ensureFinite(value);
   if (Object.is(value, -0)) return 0;
-  const rounded = Number(value.toPrecision(12));
+  // 15 chiffres significatifs : efface le bruit flottant (0.1 + 0.2) sans
+  // tronquer un montant au centime au-delà de 10 milliards (12 chiffres le
+  // faisait : 12345678901.23 → 12345678901.2).
+  const rounded = Number(value.toPrecision(15));
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
@@ -287,8 +290,16 @@ function parseLines(input: string): ParsedLine[] {
 export function evaluateCalculator(input: string): CalculatorResult {
   const variables = new Map<string, number>();
   const results: CalculatorResultLine[] = [];
-  for (const line of parseLines(input)) {
-    const value = new Parser(line.expression, variables).parse();
+  for (const [index, line] of parseLines(input).entries()) {
+    let value: number;
+    try {
+      value = new Parser(line.expression, variables).parse();
+    } catch (error) {
+      // Le modèle corrige mieux quand il sait quelle ligne a échoué.
+      if (error instanceof CalculatorError)
+        throw new CalculatorError(`Ligne ${index + 1} : ${error.message}`);
+      throw error;
+    }
     if (line.name) variables.set(line.name, value);
     const cleaned = cleanNumber(value);
     results.push({
