@@ -68,6 +68,28 @@ it('neutralise code, liens, emojis et étend les abréviations', () => {
   expect(blocks.some((b) => b.text.startsWith('Bloc de code'))).toBe(true);
 });
 
+it('ne lit jamais le JSON d’un visuel et annonce un résumé lisible', () => {
+  const valid = prepareSpeechBlocks(
+    'Avant\n\n```leo-visual\n{"type":"visual","component":"cards","title":"Points clés","cards":[{"title":"A"}]}\n```\n\nAprès',
+    PAUSES,
+  );
+  const validText = valid.map((b) => b.text).join(' ');
+  expect(validText).toContain('Avant');
+  expect(validText).toContain('Visuel : Points clés.');
+  expect(validText).toContain('Après');
+  expect(validText).not.toContain('"type"');
+  expect(validText).not.toContain('"component"');
+  expect(validText).not.toContain('"cards"');
+
+  const invalid = prepareSpeechBlocks(
+    '```leo-visual\n{"type":"visual"\n```',
+    PAUSES,
+  );
+  const invalidText = invalid.map((b) => b.text).join(' ');
+  expect(invalidText).toContain('Visuel invalide.');
+  expect(invalidText).not.toContain('"type"');
+});
+
 it('trie les voix FR : Google > Microsoft > génériques', () => {
   const voices = [
     {

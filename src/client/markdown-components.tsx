@@ -2,6 +2,7 @@ import { Children, isValidElement, type ReactNode } from 'react';
 import { openPageLink } from './page-navigation';
 import { safeHref } from './safe-href';
 import { CodeBlock } from './CodeBlock';
+import { VisualRenderer } from './VisualRenderer';
 
 /**
  * Map de composants partagée par tous les rendus ReactMarkdown du client
@@ -46,6 +47,8 @@ export const markdownComponents = {
       const className = child.props.className ?? '';
       const language = /language-([\w+-]+)/.exec(className)?.[1] ?? '';
       const text = String(child.props.children ?? '').replace(/\n$/, '');
+      if (language.toLowerCase() === 'leo-visual')
+        return <VisualRenderer code={text} />;
       if (language || text.includes('\n'))
         return <CodeBlock language={language} code={text} />;
     }

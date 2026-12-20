@@ -6630,3 +6630,25 @@ button.tool-run-line:hover {
     padding: 16px 18px;
   }
 }
+
+/* Placeholder de streaming d'un visuel : jamais de JSON partiel affiché. */
+.visual-stream-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--nd-border);
+  border-radius: var(--nd-radius-lg, 8px);
+  background: var(--nd-bg-input);
+  color: var(--nd-text-secondary);
+  font-size: var(--nd-font-size-sm);
+}
+.visual-stream-placeholder::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--nd-accent);
+  opacity: 0.7;
+}

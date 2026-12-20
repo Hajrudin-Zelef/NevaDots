@@ -46,6 +46,26 @@ it('affiche copier, régénérer (dernière), avis et lecture', () => {
   expect(labels).toContain('Lire à voix haute');
 });
 
+it('copie le texte de la réponse sans régression', async () => {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  vi.stubGlobal('window', { setTimeout: () => 0 });
+  try {
+    const text =
+      'Réponse avec un visuel :\n\n```leo-visual\n{"type":"visual"}\n```';
+    const { renderer } = renderActions({ text });
+    await act(async () => {
+      renderer.root
+        .findAllByType('button')
+        .find((b) => b.props['aria-label'] === 'Copier la réponse')!
+        .props.onClick();
+    });
+    expect(writeText).toHaveBeenCalledWith(text);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('masque régénérer sur les anciennes réponses', () => {
   const { renderer } = renderActions({ isLast: false });
   const labels = renderer.root

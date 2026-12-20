@@ -8,6 +8,8 @@
  *   `playAudioQueue` enchaîne les blobs audio reçus du serveur.
  */
 
+import { parseVisualBlock } from '../shared/visuals';
+
 /** Un morceau à lire, suivi d'une pause calibrée. */
 export interface SpeechBlock {
   text: string;
@@ -79,14 +81,37 @@ export function prepareSpeechBlocks(
   while (i < lines.length) {
     const line = lines[i];
     // Bloc de code : résumé (court = lu, long = annoncé seulement).
-    if (/^```/.test(line.trim())) {
+    const fenceMatch = /^(`{3,}|~{3,})(.*)$/.exec(line.trim());
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const info =
+        (fenceMatch[2] ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
       const body: string[] = [];
       i += 1;
-      while (i < lines.length && !/^```/.test(lines[i].trim())) {
+      while (i < lines.length) {
+        const close = /^(`{3,}|~{3,})\s*$/.exec(lines[i].trim());
+        if (
+          close &&
+          close[1][0] === marker[0] &&
+          close[1].length >= marker.length
+        )
+          break;
         body.push(lines[i]);
         i += 1;
       }
       i += 1; // clôture
+      if (info === 'leo-visual') {
+        const parsed = parseVisualBlock(body.join('\n'));
+        parts.push({
+          text: parsed.ok
+            ? parsed.visual.title
+              ? `Visuel : ${parsed.visual.title}.`
+              : 'Visuel.'
+            : 'Visuel invalide.',
+          paragraph: true,
+        });
+        continue;
+      }
       const code = body.join('\n').trim();
       parts.push({
         text:

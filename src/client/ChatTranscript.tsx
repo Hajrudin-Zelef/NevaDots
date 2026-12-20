@@ -20,7 +20,10 @@ import {
   parseUserMessageWithAttachments,
 } from './attachments';
 import { markdownComponents } from './markdown-components';
-import { splitStableBlocks } from './streaming-markdown';
+import {
+  splitPendingVisualFence,
+  splitStableBlocks,
+} from './streaming-markdown';
 import { MessageActions, type SpeechTtsSettings } from './MessageActions';
 import { StepCard } from './StepCard';
 import { ProducedFiles } from './ProducedFiles';
@@ -135,6 +138,10 @@ export function StreamingMarkdown({
     ? content.slice(0, Math.min(shown, content.length))
     : content;
   const blocks = useMemo(() => splitStableBlocks(visible), [visible]);
+  const tail = useMemo(
+    () => splitPendingVisualFence(blocks.tail),
+    [blocks.tail],
+  );
 
   if (!streaming) return <StaticMarkdown content={content} />;
   return (
@@ -142,13 +149,22 @@ export function StreamingMarkdown({
       {blocks.stable.map((block, index) => (
         <StaticMarkdown key={index} content={block} />
       ))}
-      {blocks.tail && (
+      {tail.before && (
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
           components={markdownComponents}
         >
-          {blocks.tail}
+          {tail.before}
         </ReactMarkdown>
+      )}
+      {tail.pending && (
+        <div
+          className="visual-stream-placeholder"
+          role="status"
+          aria-live="polite"
+        >
+          Préparation du visuel…
+        </div>
       )}
     </div>
   );

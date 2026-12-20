@@ -1,3 +1,5 @@
+import { VISUAL_FENCE_LANGUAGE } from '../shared/visuals';
+
 /**
  * Découpe d'un Markdown en cours d'écriture : blocs terminés (stables, rendus
  * une fois et mémoïsés) + dernier bloc (re-parsé à chaque mise à jour).
@@ -10,7 +12,15 @@ export interface MarkdownBlocks {
   tail: string;
 }
 
+export interface PendingVisualSplit {
+  /** Texte Markdown précédant une éventuelle fence visuelle ouverte. */
+  before: string;
+  /** Vrai si le dernier bloc contient une fence `leo-visual` non fermée. */
+  pending: boolean;
+}
+
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 export function splitStableBlocks(text: string): MarkdownBlocks {
   const lines = text.split('\n');
@@ -33,4 +43,41 @@ export function splitStableBlocks(text: string): MarkdownBlocks {
       current.push(line);
   }
   return { stable, tail: current.join('\n') };
+}
+
+/**
+ * Isole une fence `leo-visual` encore ouverte dans le dernier bloc de
+ * streaming : le texte qui précède reste rendu normalement, tandis que le
+ * JSON partiel est remplacé par un placeholder (jamais parsé ni affiché).
+ * Les fences ordinaires (code non visuel) ne sont pas touchées.
+ */
+export function splitPendingVisualFence(text: string): PendingVisualSplit {
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  let fence: {
+    char: string;
+    length: number;
+    visual: boolean;
+    lineIndex: number;
+  } | null = null;
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = OPEN_FENCE.exec(lines[index]);
+    if (!match) continue;
+    const marker = match[1];
+    if (fence === null) {
+      const language =
+        (match[2] ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+      fence = {
+        char: marker[0],
+        length: marker.length,
+        visual: language === VISUAL_FENCE_LANGUAGE,
+        lineIndex: index,
+      };
+    } else if (marker[0] === fence.char && marker.length >= fence.length) {
+      fence = null;
+    }
+  }
+  if (!fence || !fence.visual) return { before: text, pending: false };
+  const before = lines.slice(0, fence.lineIndex).join('\n').replace(/\s+$/, '');
+  return { before, pending: true };
 }
