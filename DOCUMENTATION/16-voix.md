@@ -108,7 +108,7 @@ POST /api/voice/calls/:id/end         { transcript, anchorMessageId } → reçu
 
 ### Prérequis
 
-`setup().voice` doit être vrai : `VOICE_API_KEY` et `VOICE_MODEL` définis, et aucune configuration manquante par ailleurs (`src/server/platform-config.ts`, l. 102). `VOICE_NAME` fixe le nom de voix demandé au modèle (valeur par défaut dans `.env.example`).
+`setup().voice` doit être vrai : `VOICE_API_KEY` et `VOICE_MODEL` définis, et aucune configuration manquante par ailleurs (`src/server/platform-config.ts`, l. 111). `VOICE_NAME` fixe le nom de voix demandé au modèle (valeur par défaut dans `.env.example`).
 
 ```
 VOICE_API_KEY=<cle>
@@ -121,7 +121,7 @@ Tant que ce n'est pas configuré, le bouton micro du composer est désactivé av
 ### Comportement d'appel
 
 - **Un seul appel à la fois** : démarrer un second appel alors qu'un autre tourne renvoie une erreur explicite.
-- **Expiration** : un appel qui n'est pas activé dans les **30 secondes** est expiré.
+- **Expiration** : un appel qui n'est pas activé dans les **30 secondes** est expiré ; un appel actif est plafonné à **15 minutes** et à **6 tours compute** (`/compute`), au-delà il est terminé côté serveur.
 - **Compte en pause** : refusé, comme un tour normal.
 - **Reconnexion automatique** : après une coupure, jusqu'à **5 tentatives** avec un backoff de 1, 2, 4, 8 puis 16 secondes, avec l'indicateur « Reconnexion… (n/5) ». L'épuisement termine l'appel normalement, et le reçu est tout de même posté.
 - **Transcript conservé** : la reprise reporte le transcript déjà accumulé (`carryTranscript`), donc une coupure ne fait pas perdre l'échange.

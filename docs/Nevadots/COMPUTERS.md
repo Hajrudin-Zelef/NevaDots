@@ -18,12 +18,12 @@ COMPUTER_NAMESPACE=nevadots
 Le token superviseur autorise les requêtes de cycle de vie. Le token computer est une clé maîtresse dont un credential **par Dot** est dérivé (HMAC) — la maîtresse reste dans l'app et le superviseur ; aucun conteneur ne la reçoit.
 
 ```sh
-docker compose -f compose.computers.yml build computer-image computer-supervisor
+docker compose -f compose.computers.yml build computer-image computer-image-dev computer-supervisor
 docker compose -f compose.computers.yml up -d computer-supervisor
 npm run dev
 ```
 
-Le service `computer-image` est une cible de build, pas un conteneur à faire tourner. Le superviseur crée le conteneur d'un Dot au démarrage de son ordinateur. L'overlay `compose.computers-app.yml` relie une app conteneurisée au réseau du superviseur ; seul le superviseur monte le socket Docker.
+Le service `computer-image` (et sa variante `computer-image-dev` utilisée par le superviseur) est une cible de build, pas un conteneur à faire tourner. Le superviseur crée le conteneur d'un Dot au démarrage de son ordinateur. L'overlay `compose.computers-app.yml` relie une app conteneurisée au réseau du superviseur ; seul le superviseur monte le socket Docker.
 
 ## Utiliser l'ordinateur
 
@@ -35,7 +35,7 @@ Le service `computer-image` est une cible de build, pas un conteneur à faire to
 
 ## Bornes
 
-- **CPU 2 cœurs / RAM 4 GiB** par conteneur (plafond, configurable via `COMPUTER_CPUS` / `COMPUTER_MEMORY_BYTES`).
+- **CPU 2 cœurs / RAM 2 GiB** par conteneur par défaut (2 147 483 648 octets, configurable via `COMPUTER_CPUS` / `COMPUTER_MEMORY_BYTES`).
 - **Disque** : pas de quota dur ; les logs sont bornés (30 Mo) et l'usage disque est visible dans l'onglet Fichiers.
 - **Clone git** : hôte public validé, `--depth 1 --single-branch`, transfert borné (500 Mo, kill du groupe au dépassement), `.git/config` neutralisé après usage.
 - **Isolation** : isolation Docker standard (noyau partagé). `COMPUTER_RUNTIME=runsc` sélectionne un runtime gVisor — voir « Durcir avec gVisor (runsc) » ci-dessous. Accès shell = programmes et réseau dans le conteneur ; c'est le niveau de confiance à accepter.
@@ -111,17 +111,17 @@ docker exec "$DOT" git clone --depth 1 https://github.com/octocat/Hello-World.gi
 
 Vérifier aussi dans l'app : écran, terminal et navigateur d'un Dot toujours fonctionnels, puis après `sudo systemctl restart docker` que les règles sont toujours là. Limite : filtrage IPv4 seulement (le bridge par défaut de Docker est sans IPv6 sauf configuration explicite).
 
-Un conteneur lancé hors Compose (`docker run`) atterrit sur `docker0` : le script refuse alors de s'appliquer. Déplacez-le sur un réseau à lui (`docker network create <réseau>`, `docker network connect <réseau> <conteneur>`, `docker network disconnect bridge <conteneur>`). La ligne `Documentation=` de l'unité fournie pointe un chemin propre à la machine de l'auteur : adaptez-la à votre installation.
+Un conteneur lancé hors Compose (`docker run`) atterrit sur `docker0` : le script refuse alors de s'appliquer. Déplacez-le sur un réseau à lui (`docker network create <réseau>`, `docker network connect <réseau> <conteneur>`, `docker network disconnect bridge <conteneur>`). Si vous changez `COMPUTER_NAMESPACE`, adaptez aussi `Environment=COMPUTER_NAMESPACE=...` dans l'unité systemd (la valeur fournie est `opendots`, alors que l'exemple `.env` ci-dessus utilise `nevadots` : gardez le même namespace des deux côtés). La ligne `Documentation=` de l'unité fournie pointe un chemin propre à la machine de l'auteur : adaptez-la à votre installation (ou retirez-la).
 
 ## Risque accepté : socket Docker du superviseur
 
-Le superviseur monte le socket Docker de l'hôte (`compose.computers.yml:47` : `${ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`). C'est volontaire — c'est comme ça qu'il crée les conteneurs des Dots — mais c'est le plus gros risque unitaire du système.
+Le superviseur monte le socket Docker de l'hôte (`compose.computers.yml:52` : `${ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`). C'est volontaire — c'est comme ça qu'il crée les conteneurs des Dots — mais c'est le plus gros risque unitaire du système.
 
 **Blast radius.** Le socket Docker est la télécommande de Docker : qui le contrôle peut créer n'importe quel conteneur, y compris privilégié, et monter n'importe quel dossier de l'hôte. Une compromission du superviseur = root sur la machine hôte. Les conteneurs des Dots, eux, ne montent pas le socket : un Dot qui s'échappe de son conteneur n'obtient pas le socket.
 
-**Ce qui est trusted (et pourquoi le risque est accepté pour l'instant).** Déploiement mono-utilisateur ; le port du superviseur n'écoute qu'en loopback ; les requêtes de cycle de vie exigent le token superviseur ; les conteneurs des Dots sont non privilégiés, bornés (2 CPU / 4 Go), et peuvent tourner sous gVisor (voir ci-dessus). Le vrai correctif — un proxy socket qui ne laisserait passer que les appels de cycle de vie nécessaires et refuserait les montages de chemins hôte — est un chantier à part, différé (un composant de plus à maintenir, du coût opérationnel).
+**Ce qui est trusted (et pourquoi le risque est accepté pour l'instant).** Le port du superviseur n'écoute qu'en loopback ; les requêtes de cycle de vie exigent le token superviseur ; les conteneurs des Dots sont non privilégiés, bornés (2 CPU / 2 GiB par défaut), et peuvent tourner sous gVisor (voir ci-dessus). Les comptes multi-utilisateurs sont implémentés côté application, mais chaque compte reste un utilisateur de la même instance et de la même machine hôte : l'isolation entre comptes n'atténue pas une compromission du superviseur. Le vrai correctif — un proxy socket qui ne laisserait passer que les appels de cycle de vie nécessaires et refuserait les montages de chemins hôte — est un chantier à part, différé (un composant de plus à maintenir, du coût opérationnel).
 
-**Ce qui changerait la décision.** Déploiement multi-utilisateur, superviseur exposé au-delà du loopback, ou compromission avérée du superviseur → le proxy socket devient obligatoire, et le montage direct du socket doit être retiré.
+**Ce qui changerait la décision.** Superviseur exposé au-delà du loopback, ou compromission avérée du superviseur (ou besoin d'isoler des comptes au niveau machine) → le proxy socket devient obligatoire, et le montage direct du socket doit être retiré.
 
 ## Vérifier
 

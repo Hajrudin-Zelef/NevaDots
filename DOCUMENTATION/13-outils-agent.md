@@ -13,7 +13,7 @@ Deux conditions décident de ce qui est envoyé :
 1. **`toolsEnabled` du Dot** — OFF retire tout, sans exception ;
 2. **la capacité du modèle** à appeler des outils, sondée côté provider.
 
-Le résultat est un ET : `effectiveTools = codingActive && toolsAllowed` (`src/server/dot-agent.ts`, l. 1361-1364). Un modèle incapable d'appels d'outils reçoit `toolsAvailable: false` et un prompt qui l'annonce explicitement.
+Le résultat est un ET : `effectiveTools = codingActive && toolsAllowed` (`src/server/dot-agent.ts`, l. 1369-1370). Un modèle incapable d'appels d'outils reçoit `toolsAvailable: false` et un prompt qui l'annonce explicitement.
 
 ## Le noyau stable
 
@@ -39,7 +39,7 @@ Le chat affiche la carte du fichier produit d'après le **résultat** de l'outil
 Trois outils apparaissent **conditionnellement** dans le noyau :
 
 - `recall`, `recall_search` et `read_omitted_content` — seulement si un résultat d'outil a déjà été archivé dans la conversation (`hasArchives`). Ils ne coûtent donc aucun jeton de schéma sur un fil neuf. `read_omitted_content` est l'alias utilisé par la compaction Magic Compact.
-- `review_space_page` et `request_connection_action` — outils de validation humaine, ajoutés seulement quand le client les propose (`src/server/dot-agent.ts`, l. 646-658). Les tours sans navigateur (canal, exécution de fond) ne les reçoivent pas : personne ne pourrait approuver.
+- `review_space_page` et `request_connection_action` — outils de validation humaine, ajoutés seulement quand le client les propose (`src/server/dot-agent.ts`, l. 653-661). Les tours sans navigateur (canal, exécution de fond) ne les reçoivent pas : personne ne pourrait approuver.
 
 ## Les groupes paresseux
 
@@ -64,7 +64,7 @@ Ces outils ne sont **pas** dans le schéma initial. Le modèle doit appeler `loa
 4. Appeler un outil non chargé ne « marche pas par hasard » : l'appel est intercepté et renvoyé avec l'erreur exacte `Tool "<nom>" is not loaded. Call load_tools with {"groups":["<groupe>"]} first.`
 5. Le même message est réécrit dans les erreurs `Unknown tool:` déjà présentes dans le transcript, pour que le modèle comprenne son erreur au lieu de boucler.
 
-Un chargement implicite existe pour les PDF : si le texte du tour contient `[PDF joint`, le groupe `pdf` est chargé d'office (`dot-agent.ts`, l. 1337-1342). C'est le seul cas où le serveur décide à la place du modèle.
+Un chargement implicite existe pour les PDF : si le texte du tour contient `[PDF joint`, le groupe `pdf` est chargé d'office (`dot-agent.ts`, l. 1343-1348). C'est le seul cas où le serveur décide à la place du modèle.
 
 Un groupe peut aussi ne pas exister du tout : le groupe `research` n'est rempli que si la recherche est autorisée **au niveau du Dot et du compte**. Groupes vides retirés, la liste passée à `load_tools` est donc le reflet exact de ce qui est réellement disponible.
 
@@ -82,7 +82,7 @@ Actions principales :
 
 - **Navigateur** — `navigate`, `read`, `snapshot`, `screenshot`, `click`, `type`, `key`, `scroll` ;
 - **Fichiers** — `files_list`, `files_read`, `files_write`, `files_edit`, `files_search`, `files_send`, `preview_file` ;
-- **Shell** — `exec` (commande ≤8000 caractères, timeout ≤600 000 ms). La sortie renvoyée au modèle, à l'interface et à l'API est bornée à 8 000 caractères en gardant le **début et la fin** (30 % / 70 %), car les erreurs de build et de test sont presque toujours à la fin ;
+- **Shell** — `exec` (commande ≤8000 caractères, timeout ≤600 000 ms). Le résultat est d'abord borné à **8 000 caractères côté service** (début 30 % / fin 70 %, `computer-service.ts`), puis l'entrée réellement envoyée au modèle est tronquée à **6 000 caractères** (`clipHeadTail`, `dot-agent.ts`), avec archivage du contenu complet et rappel possible par `recall`. L'interface et l'API gardent la borne 8 000 ;
 - **Git** — `git` avec opérations `status`, `diff`, `log`, `commit`, `add`, `branches`, `checkout`, `init`, `clone`. Jamais `push`/`pull`/`fetch` : aucune credential dans le sandbox.
 
 Les actions `human_*` existent dans le schéma partagé mais sont **exclues** des outils de l'agent : elles servent à la prise de contrôle humaine.
@@ -127,7 +127,7 @@ Le groupe `external` expose `external_service_call`, qui appelle l'API d'un comp
 
 Depuis le 2026-12-19, l'outil distingue **lecture** et **écriture** (`isExternalWrite`, `src/server/external-tools.ts`) :
 
-- une **lecture** s'exécute directement : `GET`, les méthodes Slack de lecture (`conversations.history`, `users.info`, `search.messages`…), les recherches Notion (`/search`, `/databases/<id>/query`), les listes Dropbox, et une requête GraphQL Linear sans `mutation` ;
+- une **lecture** s'exécute directement : `GET`, les méthodes Slack de lecture (`conversations.history`, `users.info`, `search.messages`…), les recherches Notion (`/search`, `/databases/<id>/query`, `/data_sources/<id>/query`), les listes Dropbox, et une requête GraphQL Linear sans `mutation` ;
 - tout le reste est une **écriture** (envoi, création, modification, suppression, paiement) : l'appel exact est validé, **enregistré côté serveur**, et l'outil renvoie `approval_required`. Le modèle appelle alors `request_connection_action` avec l'identifiant et un résumé d'une phrase, puis attend. La carte montre le service, la méthode, le chemin et les arguments ; seule la route d'approbation exécute l'appel, avec les arguments relus en base — jamais ceux renvoyés par le navigateur.
 
 En cas de doute, l'appel est classé écriture : une lecture mal classée coûte un clic, l'inverse agirait sans accord. Une page ou un mail lu par le Dot ne peut donc plus déclencher un envoi ou un paiement à lui seul. Sans interface capable d'afficher la carte (tâche planifiée, voix), une écriture répond `unavailable` et demande de continuer dans l'application web.

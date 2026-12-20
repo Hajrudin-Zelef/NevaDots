@@ -68,7 +68,7 @@ Détails qui comptent :
 
 `OWNER_TOKEN` passe en `${OWNER_TOKEN:-}` : plus exigé, le code ne l'utilise que pour relire d'anciens secrets (`secrets.ts:135-144`).
 
-Ce que `compose.yml` ne transmet pas et qu'il faut fournir pour une exposition réelle : `APP_ORIGIN` (il a une valeur par défaut `http://localhost:4310`), `TRUST_PROXY`, et les chemins `ATTACHMENTS_DIR` / `SESSION_BRAIN_DIR` sous `/data`.
+Ce que `compose.yml` ne transmet pas et qu'il faut fournir pour une exposition réelle : `APP_ORIGIN` (il a une valeur par défaut `http://localhost:4310`), `TRUST_PROXY`, `FOLLOWUPS_ENABLED`, `AGENT_AUX_*`, `RAG_URL`/`RAG_KEY`/`RAG_TIMEOUT_MS`, `OPENAI_CONTEXT_WINDOW`, et les chemins `ATTACHMENTS_DIR` / `SESSION_BRAIN_DIR` sous `/data`. Un `FOLLOWUPS_ENABLED=0` placé dans `.env` n'atteint donc pas le conteneur sans override (`env_file: .env` ou variables ajoutées).
 
 ### Override recommandé
 

@@ -89,7 +89,7 @@ Sur une installation réelle avec SQLite et quelques conversations, le processus
 | Un computer par Dot | 2 GiB par défaut | `.env.example:153` |
 | Modèle local (GGUF q5) | ≈ 0,7 Go par milliard de paramètres + cache KV | estimation |
 
-Le cache du cerveau de session est une **limite**, pas une réservation : `SESSION_BRAIN_RAM_BYTES` plafonne les notes chaudes gardées en mémoire (`session-brain.ts:20,102-105`). Vous pouvez le descendre à 256 Mo sur une petite machine sans perdre de données — les notes froides sont écrites sur disque.
+Le cache du cerveau de session est une **limite**, pas une réservation : `SESSION_BRAIN_RAM_BYTES` plafonne les notes chaudes gardées en mémoire (`session-brain.ts:20,103-105`). Vous pouvez le descendre à 256 Mo sur une petite machine sans perdre de données — les notes froides sont écrites sur disque.
 
 Les computers sont l'élément le plus gourmand : chaque Dot avec ordinateur actif démarre un conteneur plafonné à `COMPUTER_MEMORY_BYTES` (2 GiB par défaut, `.env.example:153`) et `COMPUTER_CPUS` (2 par défaut, `.env.example:155`). Cinq Dots avec ordinateur, c'est 10 GiB de plafond.
 
@@ -135,7 +135,7 @@ Le build lui-même est gourmand en inodes et en espace temporaire (Vite + tsc). 
 | 4000 | LiteLLM (option) | passerelle de modèles | loopback |
 | 8080 / 8015 | llama.cpp / Olala (option) | modèles locaux | loopback |
 
-Sources : `src/server/index.ts:23-24` (4310), `vite.config.ts:44-47` (5173, `host: '127.0.0.1'`), `src/browser/index.ts:148-149` (4311), `compose.computers.yml:29-30` (4312 → 4300), `src/server/computer-service.ts:379` (4100), `computer-service.ts:64` (8099), `.env.example:91,178,182` (4000, 8080, 8015).
+Sources : `src/server/index.ts:26-27` (4310), `vite.config.ts:44-47` (5173, `host: '127.0.0.1'`), `src/browser/index.ts:148-149` (4311), `compose.computers.yml:29-30` (4312 → 4300), `src/server/computer-service.ts:379` (4100), `computer-service.ts:64` (8099), `.env.example:91,178,182` (4000, 8080, 8015).
 
 Trois règles :
 
@@ -195,7 +195,9 @@ Rien de tout cela n'est requis pour un premier démarrage. Chaque absence dégra
 | Chromium Playwright | `WEB_SEARCH_PROVIDER=browser` | Erreur au démarrage du service navigateur |
 | llama.cpp / LiteLLM | modèles locaux | Sélecteur limité aux providers distants |
 
-Les chemins des binaires PDF sont surchargeables : `PDFCRAFT_CLI_PATH` (`pdfcraftCliPath`, `src/server/pdf-tools.ts:33-46`) et `OCRMYPDF_PATH` (`src/server/pdf-write-tools.ts:30`). Sans `PDFCRAFT_CLI_PATH`, le serveur cherche `pdfcraft-cli` dans chaque dossier absolu du `PATH`, puis dans `~/.local/bin` de l'utilisateur du service ; s'il ne le trouve pas, les outils PDF sont simplement masqués (depuis le 2026-12-19, plus aucun chemin propre à une machine). Sous systemd, le `PATH` du service est souvent réduit : installez le binaire dans un dossier standard ou définissez la variable.
+Les chemins des binaires PDF sont surchargeables : `PDFCRAFT_CLI_PATH` (`pdfcraftCliPath`, `src/server/pdf-tools.ts:33-46`) et `OCRMYPDF_PATH` (`src/server/pdf-write-tools.ts:30`). Sans `PDFCRAFT_CLI_PATH`, le serveur cherche `pdfcraft-cli` dans chaque dossier absolu du `PATH`, puis dans `~/.local/bin` de l'utilisateur du service (un dernier recours hérité existe dans le code pour d'anciennes installations, sans effet sur une installation neuve) ; s'il ne le trouve pas, les outils PDF sont simplement masqués. Sous systemd, le `PATH` du service est souvent réduit : installez le binaire dans un dossier standard ou définissez la variable.
+
+À noter pour dimensionner l'hôte : par défaut, `FOLLOWUPS_ENABLED=1` ajoute un appel modèle annexe asynchrone après chaque réponse texte d'au moins 200 caractères (jusqu'à 3 suggestions, timeout 20 s, concurrence 2) ; `FOLLOWUPS_ENABLED=0` le coupe. Le corpus RAG (`RAG_TIMEOUT_MS`, défaut 300 ms, exemple 6000 ms dans `.env.example` pour un service avec traduction) reste fail-open et ne bloque jamais un tour.
 
 L'image Docker officielle n'embarque volontairement pas ces binaires (`Dockerfile:13-16`) : en Docker, les outils PDF sont absents, et c'est assumé.
 

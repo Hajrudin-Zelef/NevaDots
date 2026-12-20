@@ -48,15 +48,19 @@ Fichiers racine notables : `package.json` (scripts et dépendances), `index.html
 | `platform.ts` | Possède le `CopilotRuntime`, le `SqliteAgentRunner`, les services métier |
 | `dot-agent.ts` | La seule classe agent : boucle, outils, prompt, compaction, bascule modèle |
 | `agent-prompt.ts` | Construction du prompt système stable (persona, règles, outils, code) et du contexte du tour |
-| `prompt-cache.ts` | Contexte du tour collé au dernier message utilisateur, `x-session-id` OpenRouter, sorties bornées début + fin, lecture de `usage` |
-| `aux-model.ts` | Modèle des appels annexes (notes de session, résumés de compaction) : env `AGENT_AUX_*` ou réglage du Dot, repli sur le modèle du tour |
+| `prompt-cache.ts` | Contexte du tour collé au dernier message utilisateur, `x-session-id` OpenRouter, copies sans mutation |
+| `aux-model.ts` | Modèle des appels annexes (notes de session, compaction, questions de suivi) : env `AGENT_AUX_*` ou réglage du Dot, repli sur le modèle du tour |
+| `platform-config.ts` | Résolution des variables d'environnement (`PlatformConfig`, `AGENT_AUX_*`, `FOLLOWUPS_ENABLED`, limites, voix, etc.) |
+| `follow-ups.ts` | Questions de suivi : prompt, parsing, filtre de sécurité, génération et `FollowUpScheduler` (concurrence 2, timeout 20 s, seuil 200 car.) |
+| `thread-context.ts` | Ancrage des requêtes RAG sur le fil + notes (`ragQueriesForTurn`) et indice de sujet (`topicHint`) |
+| `rag.ts` / `rag-prefetch.ts` | Client corpus fail-open (`quality`/BM25, cache 30 s, option `quiet`) et cache RAM de préchauffage des questions de suivi (TTL 10 min, 3/fil, 200 globales) |
 | `reasoning-effort.ts` | Choix automatique du niveau de réflexion par tour |
 | `screenshot-middleware.ts` | Captures d'écran dans la boucle du tour (2 gardées en image au plus) |
 | `generate-file.ts` | Outils `generate_file` et `generate_archive` (fichiers produits pour le chat) |
 | `tool-groups.ts` | Groupes d'outils paresseux + outil `load_tools` |
 | `sqlite-runner.ts` | Runner durable (miroir SQLite, `MESSAGES_SNAPSHOT`) |
 | `store.ts` | Tâches, mémoires, usage, feedback, pièces jointes |
-| `workspace.ts` | Espaces, Dots, conversations, activité, skills |
+| `workspace.ts` | Espaces, Dots, conversations, activité, skills, `thread_followups` |
 | `pages.ts` / `page-service.ts` / `page-tools.ts` | Pages, éditeur, outils de page |
 | `computer-*.ts` | Service, routes, outils, store et flux du computer |
 | `connection-*.ts` / `connections.ts` | Connexions MCP et approbations (y compris les écritures des comptes externes) |
@@ -71,7 +75,8 @@ Fichiers racine notables : `package.json` (scripts et dépendances), `index.html
 | `secrets.ts` | Chiffrement au repos `enc2` |
 | `auth-store.ts` | Comptes, sessions, codes de reset, audit |
 | `research.ts` / `parallel.ts` | Recherche web (provider Parallel ou navigateur) |
-| `rag.ts` | Pré-recherche du corpus documentaire |
+| `rag.ts` / `rag-prefetch.ts` | Pré-recherche du corpus documentaire et préchauffage RAM des questions de suivi |
+| `thread-context.ts` | Requêtes RAG ancrées fil + notes et `topicHint` |
 | `ttft.ts` / `model-failover.ts` / `model-errors.ts` | Robustesse des appels modèle (bascule TTFT, relances 429/5xx avec `Retry-After`, coupure des flux muets) |
 | `cron.ts` / `runner.ts` | Tâches planifiées (cron, bail renouvelé, timeout, exécution en parallèle) |
 | `headless.ts` | Tour sans navigateur (tâches, voix) : texte du tour, attente d'une conversation libre |
@@ -83,9 +88,9 @@ Fichiers racine notables : `package.json` (scripts et dépendances), `index.html
 
 Panneaux et vues notables : `ComputerPanel.tsx`, `ActivityPanel.tsx`, `ReasoningPanel.tsx`, `SpaceWorkspace.tsx`, `WorkspaceDialog.tsx` (Réglages), `AccountsPanel.tsx`, `VoicePanel.tsx`, `SkillsAdminPanel.tsx`, `FeedbackPanel.tsx`.
 
-Composants du fil ajoutés le 2026-12-19 : `FoldedOutput.tsx` (sorties d'outils repliées à 20 lignes), `CodeBlock.tsx` (code coloré, copier, télécharger, plein écran), `ProducedFiles.tsx` (cartes des fichiers produits), `RunClock.tsx` (minuteur du tour et notice de pré-remplissage local, isolés du transcript), `BrowserScreen.tsx` (écran du navigateur du Dot), `AuxModelSection.tsx` (réglage « Appels annexes »).
+Composants du fil ajoutés le 2026-12-19 : `FoldedOutput.tsx` (sorties d'outils repliées à 20 lignes), `CodeBlock.tsx` (code coloré, copier, télécharger, plein écran), `ProducedFiles.tsx` (cartes des fichiers produits), `RunClock.tsx` (minuteur du tour et notice de pré-remplissage local, isolés du transcript), `BrowserScreen.tsx` (écran du navigateur du Dot), `AuxModelSection.tsx` (réglage « Appels annexes », avertissement étendu aux questions de suivi). **Questions de suivi (2026-12-20)** : `FollowUps.tsx` (groupe accessible, boutons) et `useFollowUps.ts` (appel immédiat, polling 1,5 s × 14 max, annulation), branchés dans `Chat.tsx`/`ChatTranscript.tsx`.
 
-Modules sans JSX : `api.ts` (fetch + redirection `/login` sur 401), `session-model.ts` / `run-status-model.ts` (état partagé), `useAgentSteps.ts`, `useAttachments.ts`, `useVoice.ts`, `useHeldMascotState.ts`, `useEventCallback.ts`, `speech-engine.ts`, `page-context.ts`, `thinking-words.ts` (mots du spinner), `produced-files.ts` (fichiers lus dans les résultats d'outils), `streaming-markdown.ts` (Markdown progressif), `browser-frames.ts` et `browser-frame.worker.ts` (décodage de l'écran navigateur hors fil principal).
+Modules sans JSX : `api.ts` (fetch + redirection `/login` sur 401), `session-model.ts` / `run-status-model.ts` (état partagé), `useAgentSteps.ts`, `useAttachments.ts`, `useVoice.ts`, `useHeldMascotState.ts`, `useEventCallback.ts`, `useFollowUps.ts`, `speech-engine.ts`, `page-context.ts`, `thinking-words.ts` (mots du spinner), `produced-files.ts` (fichiers lus dans les résultats d'outils), `streaming-markdown.ts` (Markdown progressif), `response-stats.ts` (pied de réponse, dont preuve corpus), `browser-frames.ts` et `browser-frame.worker.ts` (décodage de l'écran navigateur hors fil principal).
 
 CSS : `main.tsx` importe dans un ordre précis — `fonts.css`, `style.css`, `editor.css`, `tokens.css`, `refonte.css`, `refonte-ocean.css`, `motion.css`, `premium.css`, puis `responsive.css` **en dernier**. Toute règle desktop doit donc vivre dans une media query `min-width: 761px` pour ne pas être écrasée par la couche responsive. `responsive.css` ne se modifie pas : une nouvelle règle va en fin de `refonte.css`. Le 2026-12-19, les règles écrasées et les classes inutilisées ont été retirées (CSS compilé d'environ 635 Ko à 536 Ko, `responsive.css` intact) ; avant d'ajouter une classe, vérifier qu'elle n'existe pas déjà sous un autre nom.
 
@@ -125,7 +130,7 @@ Modifier un fichier de `src/shared/` impacte **client et serveur** : il faut vé
 
 **Node.** `engines.node >= 24` : le serveur utilise `node:sqlite` (`DatabaseSync`), indisponible avant.
 
-**Pipeline avant de conclure** (`docs/Nevadots/SETUP.md` lignes 119-127) :
+**Pipeline avant de conclure** (`docs/Nevadots/SETUP.md` § Vérifications) :
 
 ```sh
 npm run check-format
@@ -155,7 +160,7 @@ Les tests portent le nom du module testé (`tests/dot-tools.test.ts`, `tests/con
 
 ## Ce qui est gitignoré
 
-`.env`, `data/` (base, pièces jointes, cerveaux, skills), `dist/`, `node_modules/`, `OffLineFork/` (bureau de planification du fork), `docs/FORKoffLine/` (artefacts historiques), `docs/Opendots/` (doc amont conservée en local). Les avatars `public/dots/**` sont présents localement mais ne doivent pas être publiés.
+`.env`, `data/` (base, pièces jointes, cerveaux, skills), `dist/`, `node_modules/`, `OffLineFork/` (bureau de planification du fork), `docs/FORKoffLine/` (artefacts historiques), `docs/Opendots/` (doc amont conservée localement, non suivie par git). Les avatars `public/dots/leo/**` sont présents localement mais ignorés/non publiés ; les autres dossiers `public/dots/**` suivis dans git restent soumis à la règle de confidentialité du fork.
 
 ## À retenir
 

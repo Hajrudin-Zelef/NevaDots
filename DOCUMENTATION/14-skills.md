@@ -6,7 +6,7 @@ Le principe : le contenu d'un skill est une **donnée de tâche**, jamais une in
 
 ## Où elle vit et comment elle est indexée
 
-`SkillLibrary` est instanciée au démarrage avec `config.skillsDir ?? 'data/skills'` (`src/server/platform.ts`, l. 44), puis indexée immédiatement (`reindex()` dans le constructeur).
+`SkillLibrary` est instanciée au démarrage avec `config.skillsDir ?? 'data/skills'` (`src/server/platform.ts`, l. 46), puis indexée immédiatement (`reindex()` dans le constructeur).
 
 L'indexation est un **scan de fichiers**, pas un fichier d'index à maintenir :
 
@@ -37,10 +37,10 @@ La description courte vient du frontmatter (`description`), à défaut du premie
 Trois verrous, tous en fail-closed.
 
 1. **Flag du Dot** — `skillsEnabled`, **désactivé par défaut** (Réglages → Dot → onglet Automatisation → « Utiliser la bibliothèque de skills »).
-2. **Politique admin** — `{ enabled, allowedUsers }` stockée dans `app_config` sous le pseudo-compte `''` (`skillsPolicy()` dans `src/server/workspace.ts`, l. 406-438). `enabled: false` est un kill switch global ; `allowedUsers` restreint à une liste de comptes ; `null` = tout le monde.
+2. **Politique admin** — `{ enabled, allowedUsers }` stockée dans `app_config` sous le pseudo-compte `''` (`skillsPolicy()` dans `src/server/workspace.ts`, l. 407-431). `enabled: false` est un kill switch global ; `allowedUsers` restreint à une liste de comptes ; `null` = tout le monde.
 3. **Compte connecté** — un workspace non porté par un utilisateur n'a jamais accès aux skills.
 
-`skillsAllowed()` combine les trois. Le contrôle est **réévalué à chaque appel d'outil** (`isEnabled`), et figé au début de chaque run (`skillsActive`) pour pouvoir réellement retirer les outils du schéma quand le flag bascule. Un watcher interrompt le run si le flag ou la politique change en cours de route.
+`skillsAllowed()` combine la politique admin et le compte connecté ; le flag `skillsEnabled` du Dot est combiné séparément dans `DotAgent` (ET logique). Le contrôle est **réévalué à chaque appel d'outil** (`isEnabled`), et figé au début de chaque run (`skillsActive`) pour pouvoir réellement retirer les outils du schéma quand le flag bascule. Un watcher interrompt le run si le flag ou la politique change en cours de route.
 
 Conséquence pratique : couper les skills ne se contente pas de refuser l'appel — les outils disparaissent du schéma au tour suivant.
 
@@ -80,7 +80,7 @@ Charger un skill ne se limite pas à lire du texte : les scripts et ressources d
 1. `load_skill` vérifie que le Dot a un ordinateur **configuré**, **démarré** et avec la permission `files`. Sinon il renvoie le contenu seul, avec une note explicite (`Computer not configured: skill content only.`, `Computer files permission disabled: skill content only.`).
 2. Le serveur émet un **ticket** : usage unique, valable **30 secondes**, lié au Dot et au skill (`mintBundle`).
 3. Le conteneur appelle `GET /api/skills/bundle?ticket=…`. Cette route est exemptée de session : **l'authentification est le ticket**.
-4. Le serveur renvoie une archive `tar.gz` construite à partir d'une liste explicite de fichiers réguliers — ni symlink, ni hardlink, ni fichier spécial. Un bundle vide ou trop gros (>20 000 fichiers) est refusé.
+4. Le serveur renvoie une archive `tar.gz` construite à partir d'une liste explicite de fichiers réguliers — ni symlink, ni hardlink, ni fichier spécial. Un bundle vide ou trop gros (20 000 fichiers ou plus) est refusé.
 5. Le conteneur installe le tout sous `.skills/<id>` dans le workspace du Dot, avec un numéro de `version` pour ne pas réinstaller inutilement.
 
 Le répertoire de travail du Dot est `/workspace` : la procédure peut donc référencer `.skills/<id>/scripts/…` directement.
@@ -105,7 +105,7 @@ Routes (`src/server/skill-routes.ts`) :
 |---|---|---|
 | `GET /api/skills?query=&limit=` | compte | lister ou chercher dans la bibliothèque |
 | `POST /api/skills/reindex` | **admin** | rescanner `data/skills` à chaud |
-| `GET /api/skills/policy` | compte | lire la politique |
+| `GET /api/skills/policy` | **admin** | lire la politique + l'usage (`{ policy, usage }`) |
 | `PUT /api/skills/policy` | **admin** | kill switch + allowlist |
 | `GET /api/skills/usage` | **admin** | usage par compte/Dot/skill (aucun contenu) |
 | `POST /api/skills/:id/ticket` | **admin** | ticket de test (30 s) sans passer par un tour de modèle |

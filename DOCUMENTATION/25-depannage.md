@@ -29,6 +29,8 @@ Conventions : `<service>` = nom de votre unité systemd (ou `app` pour Compose) 
 | Modèle local 503 / 404 / muet | Serveur arrêté, modèle en chargement, alias inconnu | Démarrer le serveur, vérifier l'alias | `curl -s http://127.0.0.1:8080/v1/models` |
 | 401/403 provider | Clé invalide, crédit épuisé, quota | Corriger la clé ou changer de modèle | Réglages → API et Modèles |
 | « Coût inconnu » (`~`) | Modèle absent de la table de prix | Ajouter le tarif dans `pricing.ts` | `src/shared/pricing.ts` |
+| Aucune question de suivi après une réponse | Suivi coupé (`FOLLOWUPS_ENABLED=0`), tour trop court (< 200 car.), annulé/plafonné, réponse sans texte, ou modèle annexe qui tronque sa sortie | Vérifier `[followups]` dans le journal ; activer `FOLLOWUPS_ENABLED=1` ; modèle annexe sans réflexion (`AGENT_AUX_REASONING_EFFORT=none` ou modèle dédié) | `journalctl -u <service> \| grep '\[followups\]'` |
+| Notes de session ou compaction qui ne se mettent pas à jour | Résumé vide ou tronqué (`finish_reason=length`) rejeté ; modèle annexe qui réfléchit trop | Utiliser un modèle annexe sans réflexion ou augmenter sa marge ; vérifier l'usage compté | `journalctl -u <service> \| grep -i 'annexe\|compaction'` |
 | Contexte plein | Fenêtre du modèle atteinte | Compacter, réduire les outils, monter `contextBudget` | — |
 | Page blanche / assets 401 | Sans session, le statique est bloqué | Se connecter ; vérifier le cookie | `curl -I /assets/…` |
 | Voix muette | Pas de clé/modèle voix, HTTP provider, micro refusé | Configurer la voix, HTTPS, autoriser le micro | journal |
@@ -81,7 +83,7 @@ Node < 24 n'est pas supporté (`engines` du `package.json`) : `node:sqlite` y es
 
 ## 2. Le tour n'aboutit jamais
 
-Un tour peut se terminer par un `RUN_ERROR` explicite ; il ne doit plus rester bloqué sur « Travail en cours ». Trois plafonds produisent un message dédié (`dot-agent.ts:284-304`) :
+Un tour peut se terminer par un `RUN_ERROR` explicite ; il ne doit plus rester bloqué sur « Travail en cours ». Quatre plafonds produisent un message dédié (`dot-agent.ts`) :
 
 | Message | Plafond | Réglage |
 | --- | --- | --- |
@@ -125,6 +127,24 @@ sudo systemctl restart <service>
 ```
 
 Ne lancez pas deux tours sur la même conversation depuis deux appareils : c'est le cas d'usage qui produit cette erreur.
+
+### 2.3 Aucune question de suivi après une réponse
+
+Points à vérifier dans l'ordre :
+
+1. **Interrupteur global** : le journal du démarrage affiche `[followups] activé` seulement si `FOLLOWUPS_ENABLED` n'est pas `0`/`false`/`off` (défaut activé). S'il affiche `désactivé`, corriger `.env` et redémarrer ; la route `GET /api/conversations/<id>/followups?after=<messageId>` répond alors `{ suggestions: [], enabled: false }` et l'interface s'arrête sans polling.
+2. **Journal de génération** : après une réponse, `[followups] <Dot>: 3 suggestion(s)` (ou `aucune`) apparaît. Aucune ligne n'est écrite si le tour n'était pas éligible : moins de 200 caractères cumulés question + réponse, tour annulé, en erreur, en timeout, plafond de coût/tours atteint, mode canal/Slack, ou réponse sans texte. En mode web normal, l'interface interroge le serveur toutes les 1,5 s au plus 14 fois (~20 s) ; un modèle lent peut donc laisser un délai avant l'affichage.
+3. **Réponse tronquée** : la génération est fail-open. Si le modèle annexe réfléchit trop et coupe sa sortie (`finish_reason=length`), `generateFollowUps` renvoie `[]` et le journal affiche `aucune`. Réglez l'effort annexe sur `none` (`AGENT_AUX_REASONING_EFFORT=none`) ou choisissez un modèle dédié sans réflexion dans le Dot (Automatisation → Appels annexes), puis retestez.
+4. **Filtrage** : les suggestions trop courtes (< 8 car.), trop longues (> 160), avec URL, code, commande ou chemin sont écartées ; une réponse qui ne produit que des candidats filtrés donne `aucune`.
+5. **Route et compte** : la lecture est limitée au compte propriétaire de la conversation (404 sinon) et utilise `after=<id du dernier message assistant texte>` ; recharger la page affiche les suggestions stockées si elles existent.
+
+```sh
+journalctl -u <service> -n 150 | grep -E '\[followups\]|\[model\] appels annexes'
+```
+
+### 2.4 Notes de session ou résumés de compaction absents
+
+Depuis le 2026-12-19 (`380d14f`), une réponse de résumé **vide ou tronquée** (`finish_reason === 'length'`) est rejetée : aucune note partielle n'est écrite, aucun marqueur de compaction partiel n'est conservé. L'usage API de l'appel reste compté (il a été facturé). Cause fréquente : un modèle annexe avec réflexion consomme ses tokens de sortie (ex. 300 pour les notes) avant le contenu exploitable. Correctifs : `AGENT_AUX_REASONING_EFFORT=none`, modèle dédié sans réflexion via « Appels annexes », ou modèle plus rapide. Sur un Dot avec corpus, les notes servent aussi de repli à la recherche RAG (`ragQueriesForTurn`) : des notes bloquées dégradent la continuité.
 
 ## 3. Modèle local : 503, 404, ou aucune réponse
 
@@ -323,7 +343,7 @@ Symptôme : providers « non configuré », comptes externes en `needsReauth`, t
 - **404 au téléchargement** : la pièce existe sur disque sans ligne `attachment_users` pour votre compte, ou l'inverse. Restaurez base et fichiers **ensemble** ([21](21-sauvegarde.md)).
 - **413** : > 50 Mo par fichier, > 20 fichiers, ou corps > 60 Mo (`attachment-routes.ts:12-14`, `app.ts:275-287`).
 - **Type dégradé** : magic bytes incohérents → catégorie `other` (`magic-bytes.ts`) ; un faux `.pdf` n'est pas traité par les outils PDF.
-- **Outils PDF absents** : `pdfcraft-cli` / `ocrmypdf` non installés, ou `pdfcraft-cli` hors du `PATH` du service et de `~/.local/bin` → les outils ne se branchent pas, sans crash (`which pdfcraft-cli ocrmypdf` ; sous systemd avec `ProtectHome=true`, installez-le dans `/usr/local/bin` ou définissez `PDFCRAFT_CLI_PATH`).
+- **Outils PDF absents** : `pdfcraft-cli` / `ocrmypdf` non installés, ou `pdfcraft-cli` hors du `PATH` du service et de `~/.local/bin` (un dernier recours hérité existe dans le code mais ne concerne pas une installation neuve) → les outils ne se branchent pas, sans crash (`which pdfcraft-cli ocrmypdf` ; sous systemd avec `ProtectHome=true`, installez-le dans `/usr/local/bin` ou définissez `PDFCRAFT_CLI_PATH`).
 - **« Pièce jointe introuvable » sur un PDF existant** : le PDF appartient à un autre compte ; les outils PDF refusent depuis le 2026-12-19 les pièces d'un autre compte.
 
 ## 14. Ordinateurs des Dots : réseau, écran, pare-feu
@@ -343,7 +363,7 @@ journalctl -u <service> -f
 journalctl -u <service> --since '30 min ago' | grep -iE 'error|warn|origin|quarantine|corrompue|model'
 ```
 
-Au démarrage : `NevaDots template listening on …` (le serveur écoute), `[corpus] RAG configuré/désactivé`, `[model] appels annexes : …` (si `AGENT_AUX_*`), `[model] bascule TTFT …`, `SECRETS_KEY is not set: …`, `Attachments: N fichier(s) orphelin(s) …`, et `[CopilotKit Runtime] telemetry enabled` tant que la télémétrie n'est pas coupée. En fonctionnement : `[model] HTTP <statut> — relance n/2 …`, `SqliteAgentRunner: persistance du thread … échouée`. Ne copiez jamais de secret dans un ticket de debug.
+Au démarrage : `NevaDots template listening on …` (le serveur écoute), `[corpus] RAG configuré/désactivé`, `[model] appels annexes : …` (si `AGENT_AUX_*`), `[followups] activé|désactivé`, `[model] bascule TTFT …`, `SECRETS_KEY is not set: …`, `Attachments: N fichier(s) orphelin(s) …`, et `[CopilotKit Runtime] telemetry enabled` tant que la télémétrie n'est pas coupée. En fonctionnement : `[model] HTTP <statut> — relance n/2 …`, `[followups] <Dot>: N suggestion(s)|aucune` (sans texte), `[corpus] …` (dont `prefetch hit`), `SqliteAgentRunner: persistance du thread … échouée`. Ne copiez jamais de secret dans un ticket de debug.
 
 ## À retenir
 
@@ -354,4 +374,5 @@ Au démarrage : `NevaDots template listening on …` (le serveur écoute), `[cor
 - Les messages du modèle sont classés par statut HTTP : 402/403 = crédit, 401 = clé, 404 = modèle, 429 = débit, timeout/réseau = transport.
 - Le local n'est diagnostiqué que sur un loopback littéral ; pas de bascule TTFT pour un backend local.
 - Une tâche planifiée silencieuse : vérifier `paused`, `researchAllowed`, `nextRunAt`, `failCount` (backoff) et le bail de 180 s.
+- Aucune suggestion : vérifier `FOLLOWUPS_ENABLED`, `[followups]` dans le journal, la longueur du tour (≥ 200 car.) et un modèle annexe sans réflexion (sortie tronquée = aucune suggestion).
 - Base et pièces jointes forment un couple ; `SECRETS_KEY` perdue = secrets à ressaisir, sans exception.

@@ -8,7 +8,7 @@ Références : `src/server/index.ts` (chemins, arrêt propre), `src/server/store
 
 | Chemin | Contenu | Critique |
 | --- | --- | --- |
-| `data/opendots.sqlite` (ou `$DATABASE_PATH`) | comptes, sessions, audit, espaces, Dots, conversations (`runner_threads`, `runner_runs`), pages, mémoires, tâches planifiées, consommation, avis, connexions MCP, config par compte (dont credentials chiffrés), ordinateurs (métadonnées) | **oui** |
+| `data/opendots.sqlite` (ou `$DATABASE_PATH`) | comptes, sessions, audit, espaces, Dots, conversations (`runner_threads`, `runner_runs`), suggestions de suivi (`thread_followups`), pages, mémoires, tâches planifiées, consommation, avis, connexions MCP, config par compte (dont credentials chiffrés), ordinateurs (métadonnées) | **oui** |
 | `data/opendots.sqlite-wal` et `-shm` | journal WAL et index partagé | **oui si copie à chaud** |
 | `data/attachments/` (`$ATTACHMENTS_DIR`) | pièces jointes et fichiers générés : `<uuid>/file` + `<uuid>/meta.json` | **oui** |
 | `data/session-brains/` (`$SESSION_BRAIN_DIR`) | notes par conversation (Brotli) | oui, pour ne pas perdre la mémoire de session |
@@ -26,7 +26,7 @@ Depuis le 2026-12-19, la persistance des conversations est **append-only** : un 
 - **Les conteneurs des Dots** : leurs fichiers et profils navigateur vivent dans des volumes Docker nommés, créés par le superviseur OpenBot. Une sauvegarde de `data/` ne les couvre pas. Pour les préserver : `docker volume ls` puis sauvegarde du volume, ou export du workspace depuis l'onglet Fichiers du Dot.
 - **Les binaires PDF** (`pdfcraft-cli`, `ocrmypdf`) : installés sur l'hôte, réinstallables.
 - **Le pare-feu des ordinateurs** (`/usr/local/sbin/opendots-computers-firewall` et l'unité `opendots-computers-firewall.service`) : copies de `deployment/computers/`, réinstallables depuis le dépôt. Si vous avez adapté l'unité (`COMPUTER_DNS_SERVERS`, `COMPUTER_ALLOW_SHARED_BRIDGE`), sauvegardez votre version ou notez vos valeurs.
-- **Le fichier `.env`** : il porte `SECRETS_KEY`, `ADMIN_MASTER_PASSWORD` et vos réglages (télémétrie coupée, `AGENT_AUX_*`…) ; sauvegardez-le à part, chiffré.
+- **Le fichier `.env`** : il porte `SECRETS_KEY`, `ADMIN_MASTER_PASSWORD` et vos réglages (télémétrie coupée, `AGENT_AUX_*`, `FOLLOWUPS_ENABLED`…) ; sauvegardez-le à part, chiffré.
 - **Les dépendances** (`node_modules`) : `npm ci` les reconstruit.
 - **Les builds** (`dist/`) : `npm run build` les reconstruit.
 

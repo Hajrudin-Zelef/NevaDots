@@ -9,6 +9,8 @@ Prérequis : Node.js 24 (obligatoire — `node:sqlite`) et npm.
 ```sh
 npm ci
 cp .env.example .env
+# renseigner au minimum ADMIN_MASTER_PASSWORD (obligatoire au démarrage)
+# et OPENAI_API_KEY / OPENAI_MODEL pour discuter avec un modèle.
 npm run dev
 ```
 
@@ -34,27 +36,35 @@ L'API répond alors sur http://127.0.0.1:4310. Gardez le serveur lancé pour les
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | Credential et identifiant de modèle (provider par défaut)                  |
 | `OPENAI_BASE_URL`                | Endpoint compatible OpenAI (provider direct ou passerelle locale)          |
 | `OPENAI_MODELS`                  | Liste des modèles proposés au sélecteur (virgules)                         |
-| `OWNER_ID`                       | Identité stable de ce déploiement (conversations persistantes)             |
+| `OWNER_ID`                       | Vestige mono-utilisateur : plus lu par le code, sans effet                 |
 | `DATABASE_PATH`                  | Fichier SQLite (pages, espace, métadonnées, transcrits)                    |
 | `OWNER_TOKEN`                    | Legacy lecture seule (anciens secrets scellés) — plus une auth, optionnel  |
 | `ADMIN_MASTER_PASSWORD`          | **Obligatoire** : bootstrap du premier compte Admin et gestion des comptes |
 | `APP_ORIGIN`                     | Origines navigateur exactes derrière un proxy ou domaine custom            |
 | `SECRETS_KEY`                    | Clé de chiffrement au repos des secrets (voir ci-dessous)                  |
-| `DATABASE_PATH`                  | Sauvegardez ce fichier : il contient tout le contenu                       |
+| `FOLLOWUPS_ENABLED`              | `1` par défaut ; `0`/`false`/`off` coupe les questions de suivi            |
 | `COPILOTKIT_TELEMETRY_DISABLED`  | `true` recommandé : coupe la télémétrie du SDK (voir TELEMETRY.md)         |
 
 Robustesse et coûts des tours (optionnels, défauts raisonnables) :
 
-| Variable                       | Défaut           | Rôle                                                                        |
-| ------------------------------ | ---------------- | --------------------------------------------------------------------------- |
-| `AGENT_STREAM_IDLE_TIMEOUT_MS` | `300000`         | Coupe un flux modèle muet après son premier morceau (`0` = désactivé)       |
-| `SCHEDULER_CONCURRENCY`        | `2`              | Tâches planifiées exécutées en parallèle                                    |
-| `AGENT_AUX_MODEL`              | modèle du tour   | Modèle des résumés (notes de session, compaction)                           |
-| `AGENT_AUX_PROVIDER`           | provider du tour | Provider de ce modèle                                                       |
-| `AGENT_AUX_REASONING_EFFORT`   | non envoyé       | `none`/`minimal`/`low`/`medium`/`high` sur ces appels seulement             |
-| `OPENAI_CONTEXT_WINDOW`        | non défini       | Vraie fenêtre du modèle ; borne la compaction de tous les Dots (256K sinon) |
+| Variable                                           | Défaut                  | Rôle                                                                             |
+| -------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------- |
+| `AGENT_MAX_ITERATIONS`                             | `200`                   | Nombre max de tours modèle par message                                           |
+| `AGENT_TURN_TIMEOUT_MS`                            | `3600000`               | Plafond horloge d'un tour (60 min)                                               |
+| `AGENT_MAX_TURN_COST_USD`                          | `1`                     | Plafond de coût estimé d'un tour (10 $ conseillé pour du travail long)           |
+| `AGENT_STREAM_IDLE_TIMEOUT_MS`                     | `300000`                | Coupe un flux modèle muet après son premier morceau (`0` = désactivé)            |
+| `RESEARCH_TIMEOUT_MS`                              | `600000`                | Timeout d'une tâche planifiée (10 min)                                           |
+| `SCHEDULER_CONCURRENCY`                            | `2`                     | Tâches planifiées exécutées en parallèle                                         |
+| `AGENT_TTFT_TIMEOUT_MS`                            | désactivé               | Bascule TTFT si le premier token dépasse ce seuil (avec `AGENT_FALLBACK_MODEL`)  |
+| `AGENT_FALLBACK_MODEL` / `AGENT_FALLBACK_PROVIDER` | vide / provider courant | Modèle et provider de repli TTFT                                                 |
+| `AGENT_AUX_MODEL`                                  | modèle du tour          | Modèle des appels annexes : notes, compaction et questions de suivi              |
+| `AGENT_AUX_PROVIDER`                               | provider du tour        | Provider de ce modèle                                                            |
+| `AGENT_AUX_REASONING_EFFORT`                       | non envoyé              | `none`/`minimal`/`low`/`medium`/`high` sur ces appels seulement                  |
+| `FOLLOWUPS_ENABLED`                                | `1`                     | Questions de suivi après chaque réponse texte éligible ; `0`/`false`/`off` coupe |
+| `OPENAI_CONTEXT_WINDOW`                            | non défini              | Vraie fenêtre du modèle ; borne la compaction de tous les Dots (256K sinon)      |
+| `MAX_COMPLETION_TOKENS`                            | `8192`                  | Plafond de tokens de sortie du modèle                                            |
 
-Le réglage « Appels annexes » d'un Dot (Réglages → Dot → Automatisation) passe devant les variables `AGENT_AUX_*`. Un modèle annexe reçoit des extraits des conversations : ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes.
+Le réglage « Appels annexes » d'un Dot (Réglages → Dot → Automatisation) passe devant les variables `AGENT_AUX_*`. Un modèle annexe reçoit des extraits des conversations, sorties d'outils et questions de suivi comprises : ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes. Une réponse vide ou tronquée (`finish_reason=length`) des appels annexes est rejetée (notes, compaction, suggestions) ; l'usage API reste compté. Les questions de suivi ajoutent par défaut un appel modèle après chaque réponse d'au moins 200 caractères ; `FOLLOWUPS_ENABLED=0` le supprime.
 
 Les clés de modèles peuvent aussi être saisies dans **Réglages → API et Modèles** : elles sont chiffrées au repos (AES-256-GCM, sel par valeur) et jamais renvoyées au navigateur.
 
@@ -84,7 +94,7 @@ Upload immédiat dès la sélection (50 Mo/fichier, aperçu ≤ 5 Mo), brouillon
 
 `read_pdf`, `pdf_edit` et `pdf_ocr` s'appuient sur deux binaires externes installés **sur l'hôte** :
 
-- `pdfcraft-cli` (extraction/édition) — chemin via `PDFCRAFT_CLI_PATH` ; sans elle, recherché dans le `PATH` du service puis dans `~/.local/bin` ;
+- `pdfcraft-cli` (extraction/édition) — chemin via `PDFCRAFT_CLI_PATH` ; sans elle, recherché dans le `PATH` du service puis dans `~/.local/bin` (un dernier recours hérité existe dans le code pour d'anciennes installations, sans effet sur une installation neuve) ;
 - `ocrmypdf` + ghostscript + tesseract (OCR, langues `fra+eng`) — chemin via `OCRMYPDF_PATH`.
 
 S'ils sont absents (par ex. image Docker sans ces binaires), les outils ne se branchent pas : dégradation propre, pas de crash. Les PDF restent lisibles par le modèle via leur texte natif.
@@ -99,10 +109,10 @@ Service de retrieval séparé (`websearch_agent`, `/rag/search`). NevaDots ne fa
 
 - `RAG_URL` : base du service (ex. `http://<hôte-rag>:<port>`). Vide = fonction désactivée.
 - `RAG_KEY` : clé client `ws_…` avec le scope `read` (obligatoire côté service, 401 sinon).
-- `RAG_TIMEOUT_MS` : timeout de la pré-recherche (défaut `300`).
+- `RAG_TIMEOUT_MS` : timeout de la pré-recherche (défaut code `300` ms ; `.env.example` montre `6000` en exemple pour un service avec traduction FR→EN).
 - Activation **par Dot** : `documentsEnabled` (Réglages → Dot → Automatisation), **OFF par défaut**.
 
-Fail-open absolu : service coupé, lent, en erreur ou question non couverte → le Dot répond avec sa connaissance propre. Le corpus est une connaissance supplémentaire, jamais une dépendance ; il n'ampute pas la connaissance native du modèle.
+Fail-open absolu : service coupé, lent, en erreur ou question non couverte → le Dot répond avec sa connaissance propre. Le corpus est une connaissance supplémentaire, jamais une dépendance ; il n'ampute pas la connaissance native du modèle. Seul le signal `quality` (BM25 au-dessus du seuil) déclenche l'injection (`covered: true, quality: false` est du bruit ; sans `quality`, repli sur `covered`). La question courante est cherchée d'abord, puis un repli ancré sur le sujet du fil et les notes de session (1 200 car., 400 réservés aux notes) ; cache court 30 s. Les extraits sont injectés dans le bloc `[TURN CONTEXT]` sous `REFERENCE DATA`, présentés comme la connaissance propre du Dot. Quand des extraits ont été injectés, le pied de réponse affiche un marqueur discret `Corpus · N extraits` (info-bulle : version, BM25). Pour un Dot avec corpus, les questions de suivi sont préchargées en RAM (`rag-prefetch.ts`, TTL 10 min) afin qu'un clic sur une suggestion réutilise les extraits sans nouvel appel `/rag/search`.
 
 ## Ordinateurs persistants par Dot
 
@@ -111,6 +121,17 @@ Un conteneur par Dot avec navigateur, fichiers et shell optionnel : voir [COMPUT
 ## Connexions MCP
 
 Outils distants (email, calendrier, GitHub…) avec approbation humaine : voir [CONNECTIONS.md](CONNECTIONS.md). Les comptes externes (Slack, GitHub, Stripe…) suivent la même règle pour toute écriture.
+
+## Comptes externes : OAuth managé
+
+En plus du mode manuel (token collé), les connecteurs Google (Gmail/Drive), Microsoft (OneDrive/Outlook) et Dropbox peuvent utiliser le bouton **Connecter** avec OAuth managé : le serveur échange le code, stocke les jetons chiffrés (`SECRETS_KEY`) et renouvelle automatiquement l'accès (`refresh_token`, statut `needsReauth` si révoqué).
+
+- Déclarez une application OAuth chez chaque fournisseur et l'URL de callback `https://<votre-domaine>/api/external-accounts/callback`.
+- Variables : `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`/`MICROSOFT_CLIENT_SECRET`, `DROPBOX_CLIENT_ID`/`DROPBOX_CLIENT_SECRET`.
+- Derrière un reverse proxy, définissez `OAUTH_PUBLIC_ORIGIN=https://<votre-domaine>` (sinon `redirect_uri_mismatch`).
+- Sans ces clés, les connecteurs restent en mode manuel.
+
+Les écritures sur un compte externe restent soumises à l'approbation du propriétaire, que l'accès soit manuel ou OAuth (voir [CONNECTIONS.md](CONNECTIONS.md)).
 
 ## Voix
 
@@ -130,7 +151,7 @@ L'API est exposée en loopback ; le service navigateur est optionnel (`--profile
 
 ## Sauvegarde
 
-Sauvegardez le fichier SQLite (`DATABASE_PATH`) **et** le dossier de pièces jointes (`ATTACHMENTS_DIR`, défaut `data/attachments`) : le premier contient pages, espace, liens et transcrits ; le second les fichiers joints et générés.
+Sauvegardez le fichier SQLite (`DATABASE_PATH`) **et** les dossiers de pièces jointes (`ATTACHMENTS_DIR`, défaut `data/attachments`) et de notes de session (`SESSION_BRAIN_DIR`, défaut `data/session-brains`), ainsi que `.env` (chiffré) : le premier contient pages, espace, liens, transcrits et suggestions de suivi ; le deuxième les fichiers joints et générés ; le troisième les notes durables par conversation.
 
 ## Vérifications
 

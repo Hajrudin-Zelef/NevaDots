@@ -1,6 +1,6 @@
 # FAQ
 
-Trente et une questions fréquentes, réponses courtes et factuelles. Quand une réponse dépend de votre configuration, c'est dit. Quand le dépôt ne permet pas de répondre, c'est dit aussi. Les renvois pointent vers le document détaillé ou le fichier source.
+Trente-deux questions fréquentes, réponses courtes et factuelles. Quand une réponse dépend de votre configuration, c'est dit. Quand le dépôt ne permet pas de répondre, c'est dit aussi. Les renvois pointent vers le document détaillé ou le fichier source.
 
 ## Matériel et performance
 
@@ -18,7 +18,7 @@ Non vérifié : le dépôt ne contient aucune mesure de latence par provider. Ce
 
 ### 4. Combien ça coûte ?
 
-Le logiciel est gratuit (MIT). Le coût vient des modèles : un modèle local coûte 0, un modèle cloud coûte ce que facture son provider. NevaDots estime le coût par tour à partir d'une table de prix locale (`src/shared/pricing.ts`) et applique un plafond de **1 $ par tour** par défaut (`AGENT_MAX_TURN_COST_USD`) et une limite mensuelle optionnelle par compte. Les modèles absents de la table affichent `~` : coût réel inconnu, et ils échappent au plafond. Pour réduire la facture des longues conversations : la part relue en cache est plus élevée depuis le 2026-12-19 (préfixe stable), et les résumés (notes, compaction) peuvent passer par un modèle léger, réglable par Dot (« Appels annexes », voir [19](19-couts-observabilite.md)).
+Le logiciel est gratuit (MIT). Le coût vient des modèles : un modèle local coûte 0, un modèle cloud coûte ce que facture son provider. NevaDots estime le coût par tour à partir d'une table de prix locale (`src/shared/pricing.ts`) et applique un plafond de **1 $ par tour** par défaut (`AGENT_MAX_TURN_COST_USD`) et une limite mensuelle optionnelle par compte. Les modèles absents de la table affichent `~` : coût réel inconnu, et ils échappent au plafond. Pour réduire la facture des longues conversations : la part relue en cache est plus élevée depuis le 2026-12-19 (préfixe stable), et les résumés (notes, compaction) ainsi que les questions de suivi peuvent passer par un modèle léger, réglable par Dot (« Appels annexes », voir [19](19-couts-observabilite.md), ou `AGENT_AUX_*`). Les questions de suivi ajoutent un appel annexe par tour éligible (~2–3 k tokens d'entrée, ≤ 600 de sortie) ; `FOLLOWUPS_ENABLED=0` le coupe.
 
 ### 5. Un VPS à 2 Go suffit-il ?
 
@@ -31,6 +31,8 @@ Pour le chat avec des modèles cloud : probablement, mais non mesuré ici. Le pr
 Les conversations, pages et mémoires restent dans votre fichier SQLite. Ce qui sort, selon votre configuration :
 
 - **le prompt** part chez le provider du modèle choisi (c'est le principe d'un LLM distant) ;
+- **les appels annexes** (résumé des notes, compaction, questions de suivi) envoient des extraits de conversation au modèle annexe configuré (`AGENT_AUX_*` ou réglage « Appels annexes » du Dot) — modèle de la conversation par défaut ;
+- **les questions de suivi** envoient la dernière question, la réponse assistant et les notes de session au modèle annexe, sauf si `FOLLOWUPS_ENABLED=0` ;
 - **les requêtes de recherche web** partent chez Parallel si `WEB_SEARCH_PROVIDER=parallel` (défaut) ;
 - **les questions RAG** partent vers le service configuré dans `RAG_URL` ;
 - **la télémétrie du SDK** (étapes de configuration, création de runtime) part vers le transport amont, sauf si vous la coupez (`COPILOTKIT_TELEMETRY_DISABLED=true`).
@@ -113,11 +115,15 @@ Pas sans votre accord. Il peut **lire** un compte connecté (Slack, GitHub, Stri
 
 ### 23. Les skills, c'est quoi ?
 
-Une bibliothèque locale de procédures (`data/skills`, index YAML) que le Dot peut rechercher et charger à la demande. Ce sont des **instructions**, pas du code exécuté : le contenu est traité comme une donnée non fiable. Un bundle peut être matérialisé dans l'ordinateur du Dot pour y déposer scripts et assets.
+Une bibliothèque locale de procédures (`data/skills`) que le Dot peut rechercher et charger à la demande : le serveur scanne les `SKILL.md` au démarrage pour reconstruire l'index en mémoire (pas de fichier d'index YAML à maintenir). Ce sont des **instructions**, pas du code exécuté : le contenu est traité comme une donnée non fiable. Un bundle peut être matérialisé dans l'ordinateur du Dot pour y déposer scripts et assets.
 
 ### 24. Le corpus RAG, comment ça marche ?
 
-NevaDots fait une pré-recherche optionnelle vers un service de retrieval (`RAG_URL`) et injecte les extraits dans le contexte du tour (en tête du dernier message, traité comme une donnée). C'est activable **par Dot** (`documentsEnabled`, OFF par défaut). Fail-open : service coupé ou question non couverte → le Dot répond avec sa connaissance propre.
+NevaDots fait une pré-recherche optionnelle vers un service de retrieval (`RAG_URL`) et injecte les extraits dans le contexte du tour (en tête du dernier message, traité comme une donnée). C'est activable **par Dot** (`documentsEnabled`, OFF par défaut). Seul `quality` (seuil BM25) déclenche l'injection : `covered: true` avec `quality: false` est du bruit ; sans `quality`, le code retombe sur `covered`. La question courante est cherchée d'abord ; si elle n'a pas de qualité, un repli ancré sur le sujet du fil et les notes de session est tenté (1 200 car., 400 réservés aux notes). Fail-open : service coupé ou question non couverte → le Dot répond avec sa connaissance propre. Quand des extraits sont injectés, le pied de réponse affiche un marqueur discret `Corpus · N extraits` (info-bulle version + BM25). Les questions de suivi d'un Dot avec corpus sont préchargées en RAM (`rag-prefetch.ts`) pour éviter un nouvel appel `/rag/search` au clic.
+
+### 24 bis. D'où viennent les questions de suivi et comment les couper ?
+
+Après une réponse texte, jusqu'à 3 questions cliquables sont générées en arrière-plan par la chaîne des appels annexes (`src/server/follow-ups.ts`, seuil de 200 caractères cumulés), stockées par compte et par fil (`thread_followups`), puis affichées sous la dernière réponse. Un clic envoie le texte exact comme un message utilisateur. `FOLLOWUPS_ENABLED=0` (ou `false`/`off`) coupe la génération et l'affichage ; le réglage « Appels annexes » du Dot choisit le modèle qui les produit. Les suggestions sont filtrées (pas d'URL, code, commande ni chemin) et jamais journalisées en clair (`[followups]` ne montre qu'un compteur).
 
 ### 25. La voix fonctionne sans clé ?
 
@@ -139,7 +145,7 @@ Le module Slack amont (`@copilotkit/channels`) est **dormant** dans ce fork : le
 
 ### 29. Où sont les logs, et que puis-je y trouver ?
 
-Avec systemd : `journalctl -u <service>`. Les logs contiennent l'état de démarrage, les origines rejetées, les quarantaines SQLite, les plafonds de tour atteints, les relances d'appels modèle (`[model] HTTP … — relance`) et, tant qu'elle n'est pas coupée, la ligne `telemetry enabled` du SDK CopilotKit. Ils ne contiennent **pas** les tokens, mais peuvent contenir des URLs, des noms de comptes et des messages d'erreur provider. Ne les collez pas dans un ticket sans les relire.
+Avec systemd : `journalctl -u <service>`. Les logs contiennent l'état de démarrage (dont `[followups] activé|désactivé`, `[model] appels annexes`, `[corpus]`), les origines rejetées, les quarantaines SQLite, les plafonds de tour atteints, les relances d'appels modèle (`[model] HTTP … — relance`), les compteurs `[followups] <Dot>: N suggestion(s)|aucune` et, tant qu'elle n'est pas coupée, la ligne `telemetry enabled` du SDK CopilotKit. Ils ne contiennent **pas** les tokens, mais peuvent contenir des URLs, des noms de comptes et des messages d'erreur provider. Ne les collez pas dans un ticket sans les relire.
 
 ### 30. Puis-je faire tourner plusieurs instances sur la même base ?
 

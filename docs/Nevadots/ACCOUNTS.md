@@ -4,15 +4,15 @@ Chaque personne a **son propre compte** : son monde (espaces, Dots, conversation
 
 ## Rôles
 
-| Rôle            | Droits                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------- |
-| **Admin**       | Tout : gérer les comptes (Paramètres → Comptes), tous les providers/modèles, pas de limite. |
-| **Utilisateur** | Son monde uniquement, avec les providers/modèles et les limites que l'Admin lui a assignés. |
+| Rôle            | Droits                                                                                                                                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Admin**       | Gérer les comptes (Paramètres → Comptes), tous les providers/modèles (listes forcées à NULL). Les limites mensuelles et le nombre max de Dots restent configurables et s'appliquent s'ils sont renseignés. |
+| **Utilisateur** | Son monde uniquement, avec les providers/modèles et les limites que l'Admin lui a assignés.                                                                                                                |
 
 ## Premier compte (bootstrap)
 
 1. Le serveur exige `ADMIN_MASTER_PASSWORD` (variable d'environnement, fail-closed au boot : sans elle, le serveur refuse de démarrer).
-2. Ouvrir `https://nevadots.neva-ci.pro/bootstrap`, entrer le **mot de passe maître**, un nom d'utilisateur et un mot de passe (12 caractères minimum).
+2. Ouvrir `https://<votre-domaine>/bootstrap`, entrer le **mot de passe maître**, un nom d'utilisateur et un mot de passe (12 caractères minimum).
 3. Le premier compte est Admin. Au bootstrap, **toutes les données existantes** (monde, conversations, pièces jointes, ordinateurs, consommation) sont rattachées à ce compte, et la plus ancienne conversation devient la « Discussion principale ».
 
 Il n'y a **pas** de page de connexion par jeton, ni de break-glass : si la base comptes est cassée, voir « Récupération directe dans SQLite » ci-dessous.
@@ -22,24 +22,21 @@ Il n'y a **pas** de page de connexion par jeton, ni de break-glass : si la base 
 Paramètres → **Comptes** (onglet visible pour les Admins uniquement) :
 
 - **Créer** : nom, mot de passe (12+), rôle, profil de tâches (Code / Recherche / Rédaction / Polyvalent / Personnalisé — des raccourcis qui pré-cochent providers et modèles, seule la liste finale est enregistrée), providers (cases), modèles (cases, filtrés par providers), **limite mensuelle ($)** et **nombre max de Dots**. Pour un Utilisateur, au moins un provider et un modèle sont obligatoires. Un Admin n'a jamais de restriction (listes forcées à NULL).
-- **Modifier** : rôle, providers/modèles, limites.
+- **Modifier** : rôle, providers/modèles, limites. Rétrograder le **dernier Admin** est refusé.
 - **Changer le mot de passe** d'un autre compte → toutes ses sessions sont révoquées.
-- **Supprimer** : confirmation + mot de passe maître. **Toutes les données du compte sont effacées** (Dots, conversations, mémoire, fichiers, ordinateurs, consommation) — **irréversible**. Le journal d'audit est conservé (trace de sécurité). Impossible de supprimer son propre compte, ni le dernier Admin.
+- **Supprimer** : confirmation + mot de passe maître. **Toutes les données du compte sont effacées** (Dots, conversations, mémoire, fichiers, ordinateurs, consommation, suggestions de suivi) — **irréversible**. Limite connue : les lignes de la table `feedback` (user_id/username) ne sont pas supprimées par `deleteUserData` à ce jour. Le journal d'audit est conservé (trace de sécurité). Impossible de supprimer son propre compte, ni le dernier Admin.
 - **Journal d'audit** : les 100 derniers événements (connexion, création, suppression, échecs…) sans données sensibles.
 
 ## Sessions
 
-- Cookie `nevadots-session` : `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` en HTTPS. Le cookie ne contient qu'un id aléatoire ; la session vit côté serveur (id stocké haché en SHA-256).
+- Cookie `nevadots-session` : `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` en HTTPS (Lax permet le retour OAuth). Le cookie ne contient qu'un id aléatoire ; la session vit côté serveur (id stocké haché en SHA-256).
 - **24 h d'inactivité** ou **7 jours maximum** — après, reconnexion.
 - **Déconnexion** : la session est révoquée côté serveur (le cookie ne marche plus).
 - **Rate-limit** : 5 tentatives / minute / IP sur login, reset, bootstrap et suppression de compte. Pas de verrouillage de compte. XFF pris en compte uniquement si `TRUST_PROXY=true`, sinon adresse socket.
 
 ## Mot de passe oublié (hors ligne, zéro mail)
 
-1. L'utilisateur demande à un Admin un **code de réinitialisation**.
-2. L'Admin génère le code (256 bits, stocké haché, expire en 1 h) et le transmet **hors ligne** (de vive voix, messagerie…).
-3. L'utilisateur ouvre `/reset`, entre le code + son nouveau mot de passe (12+).
-4. Le code est détruit, **toutes les sessions de l'utilisateur sont révoquées**, il se reconnecte avec le nouveau mot de passe.
+État actuel du code : `AuthStore.createPasswordReset` (code 256 bits stocké haché, expiration 1 h) existe et la page/route `/reset` sait consommer un code valide (destruction du code + révocation des sessions), mais **aucune route ni interface ne génère ce code** aujourd'hui (seuls les tests appellent `createPasswordReset`). En pratique, la réinitialisation opérationnelle est la procédure directe ci-dessous (`recovery.mjs reset`), ou l'Admin définit un nouveau mot de passe via l'API de compte. Si vous intégrez un générateur plus tard, le flux prévu reste : code transmis hors ligne, `/reset`, code détruit, toutes les sessions révoquées.
 
 ## Limites (enforcement)
 

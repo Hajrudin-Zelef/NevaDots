@@ -56,8 +56,8 @@ chmod 600 .env
 
 | Variable | Pourquoi elle est obligatoire | Preuve |
 | --- | --- | --- |
-| `ADMIN_MASTER_PASSWORD` | Le serveur **refuse de démarrer** sans elle | `src/server/auth-store.ts:84-90`, appelé par `index.ts:33` |
-| `SECRETS_KEY` | Sans elle, **stocker** une clé de provider est refusé | `src/server/secrets.ts:125-133`, `index.ts:62-72` |
+| `ADMIN_MASTER_PASSWORD` | Le serveur **refuse de démarrer** sans elle | `src/server/auth-store.ts:84-90`, appelé par `index.ts:36` |
+| `SECRETS_KEY` | Sans elle, **stocker** une clé de provider est refusé | `src/server/secrets.ts:125-133`, `index.ts:65-75` |
 
 Sans `ADMIN_MASTER_PASSWORD`, le démarrage lève :
 
@@ -152,12 +152,13 @@ Sortie attendue :
 ```
 NevaDots template listening on http://127.0.0.1:4310
 [corpus] RAG désactivé (RAG_URL vide)
+[followups] activé
 [model] bascule TTFT désactivée
 ```
 
-Les deux dernières lignes confirment que les fonctions optionnelles sont bien éteintes, pas cassées (`index.ts:143-161`). Un avertissement `SECRETS_KEY is not set` signifie que l'étape 3 est incomplète. Si vous avez défini `AGENT_AUX_MODEL` ou `AGENT_AUX_REASONING_EFFORT`, une ligne `[model] appels annexes : …` indique le modèle retenu pour les résumés (`index.ts:150-154`). La présence de `[CopilotKit Runtime] telemetry enabled` signifie que `COPILOTKIT_TELEMETRY_DISABLED=true` n'est pas lu.
+Les lignes `[corpus]`, `[followups]` et `[model] bascule TTFT` confirment que les fonctions optionnelles sont bien éteintes ou activées comme prévu, pas cassées (`index.ts`). `[followups] activé` est le défaut (`FOLLOWUPS_ENABLED=0` affiche `désactivé`). Un avertissement `SECRETS_KEY is not set` signifie que l'étape 3 est incomplète. Si vous avez défini `AGENT_AUX_MODEL` ou `AGENT_AUX_REASONING_EFFORT`, une ligne `[model] appels annexes : …` indique le modèle retenu pour les notes, la compaction et les questions de suivi. La présence de `[CopilotKit Runtime] telemetry enabled` signifie que `COPILOTKIT_TELEMETRY_DISABLED=true` n'est pas lu.
 
-Laissez le processus tourner : les tâches planifiées (`Runner`) démarrent avec le serveur (`index.ts:272`). Un `Ctrl-C` déclenche l'arrêt propre (SIGINT → `createShutdown`, `index.ts:327`).
+Laissez le processus tourner : les tâches planifiées (`Runner`) démarrent avec le serveur (`index.ts:277`). Un `Ctrl-C` déclenche l'arrêt propre (SIGINT → `createShutdown`, `index.ts:331-332`).
 
 ## 6. Créer le premier compte
 
@@ -209,9 +210,9 @@ OPENAI_MODELS=<modèle-1>,<modèle-2>
 
 `OPENAI_*` alimente le provider par défaut, compatible OpenAI (`providers.ts:42-52`). `OPENAI_MODELS` remplit le sélecteur du Dot (`.env.example:70-71`).
 
-Alternative sans redémarrage : **Réglages → API et Modèles**, où les clés sont chiffrées en base via `SECRETS_KEY` (`docs/Nevadots/SETUP.md:44`). C'est la voie recommandée en production : les clés ne traînent pas dans un fichier.
+Alternative sans redémarrage : **Réglages → API et Modèles**, où les clés sont chiffrées en base via `SECRETS_KEY` (`docs/Nevadots/SETUP.md:59`). C'est la voie recommandée en production : les clés ne traînent pas dans un fichier.
 
-Puis : ouvrez un Dot, choisissez le modèle dans le sélecteur, envoyez un message. La réponse arrive en streaming SSE sur `/api/copilotkit` (`index.ts:141`).
+Puis : ouvrez un Dot, choisissez le modèle dans le sélecteur, envoyez un message. La réponse arrive en streaming SSE sur `/api/copilotkit` (`index.ts:145`).
 
 ### Modèle local
 

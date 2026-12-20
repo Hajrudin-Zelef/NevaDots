@@ -21,6 +21,8 @@ Réponse attendue :
 ```json
 {
   "covered": true,
+  "quality": true,
+  "bm25Top": 14.2,
   "corpusVersion": "2026-11-01",
   "hits": [
     {
@@ -35,7 +37,9 @@ Réponse attendue :
 
 Champs exploités (`src/server/rag.ts`) :
 
+- `quality` — **signal d'injection** : booléen, vrai seulement si le service juge le classement BM25 au-dessus de son seuil. Seul `quality: true` déclenche l'injection ; `covered: true` avec `quality: false` est du bruit BM25 mesuré et n'est pas injecté. Absent (service plus ancien) → repli de compatibilité sur `covered: true`.
 - `covered` — booléen. `false` signifie « question hors corpus » : rien n'est injecté, et le résultat est mis en cache comme non couvert.
+- `bm25Top` — score BM25 du meilleur extrait quand le service le fournit ; journalisé et repris dans l'info-bulle du pied de réponse.
 - `corpusVersion` — version/date d'indexation, transmise au modèle comme date de connaissance. `unknown` si absente.
 - `hits` — tableau, tronqué à **3 entrées**. Un extrait sans `snippet` non vide est écarté. `title` est coupé à 200 caractères, `path` à 400, `dates` à 40.
 
@@ -57,6 +61,8 @@ RAG_KEY=<cle-client-lecture>
 RAG_TIMEOUT_MS=300
 ```
 
+Le défaut du code est `300` ms. `.env.example` montre `6000` en commentaire comme valeur d'exemple pour un service avec traduction FR→EN (voir aussi la note sur `.env.example` plus bas) ; ajustez selon votre service.
+
 Au démarrage, une ligne de journal indique si le corpus est configuré, le timeout, et si une clé est présente — **jamais la clé elle-même** (`src/server/index.ts`, l. 143-146). La clé n'apparaît dans aucun log, y compris en cas d'erreur.
 
 Un `RAG_URL` vide n'est pas une erreur : la pré-recherche est simplement ignorée, avec un message `[corpus] non configuré`.
@@ -71,20 +77,33 @@ Le flag seul ne suffit pas : sans `RAG_URL`, le serveur journalise `documentsEna
 
 ### Deux requêtes au maximum
 
-La pré-recherche se fait une fois par tour, avant le premier appel au modèle (`src/server/dot-agent.ts`, l. 1382-1448).
+La pré-recherche se fait une fois par tour, avant le premier appel au modèle (`src/server/dot-agent.ts`, `src/server/thread-context.ts`).
 
 1. **Question courante d'abord** — le texte du tour en cours.
-2. **Repli** — si la question courante n'est pas couverte, et que le contexte assemblé (ancre + trois derniers messages) diffère, une seconde requête part avec ce contexte. Utile quand le sujet dérive et que le classement BM25 du service s'accroche à l'ancien thème.
+2. **Repli ancré fil + notes de session** — construit par `ragQueriesForTurn` : ancre du premier message utilisateur substantiel + les trois derniers messages utilisateur (sans l'assistant), complétés par les puces utiles les plus récentes des notes de session. Budget total **1 200 caractères**, dont **400 réservés aux notes**. Le repli part si la question courante n'a pas `quality` et qu'il diffère d'elle. Même si `covered: true` mais `quality: false`, le repli est donc tenté.
 
-Au premier message, les deux requêtes sont identiques : une seule part.
+Au premier message sans notes, les deux requêtes sont identiques : une seule part.
 
 Un tour sans texte (message vide, pièce jointe seule) ne déclenche aucune pré-recherche.
 
 ### Cache et budget temps
 
 - **Cache** : 30 secondes, 100 entrées, clé = question normalisée (minuscules, 200 premiers caractères). Évite de marteler le service quand on reformule la même question.
-- **Timeout** : 300 ms par défaut. C'est court volontairement : la pré-recherche ne doit pas retarder visiblement le premier token.
+- **Timeout** : 300 ms par défaut. C'est court volontairement : la pré-recherche ne doit pas retarder visiblement le premier token. Peut être augmenté si le service fait une traduction FR→EN (ex. `RAG_TIMEOUT_MS=6000` dans `.env.example`).
 - **Annulation** : si le tour est déjà annulé, aucune requête ne part ; si l'utilisateur arrête pendant la recherche, l'appel est abandonné.
+- **Injection conditionnelle** : seul `quality: true` injecte des extraits ; `quality: false` laisse le Dot répondre avec sa connaissance propre.
+
+### Préchauffage des questions de suivi (2026-12-20)
+
+Quand un Dot a `documentsEnabled` et que des questions de suivi sont générées après un tour, le serveur précharge le corpus pour ces questions pendant que l'utilisateur lit la réponse (`src/server/rag-prefetch.ts`, appelé depuis `DotAgent.onResult` si `RAG_URL` est défini) :
+
+- pour chaque question : `searchRag(\`${question} ${topic}\`, config, undefined, { quiet: true })`, avec `topicHint(input.messages, sessionNotes)` (≤ 300 caractères) ;
+- **cache RAM** (perdu au redémarrage) : clé = fil + question normalisée, **TTL 10 min**, **3 entrées par fil**, **200 globales** (éviction de la plus ancienne), **concurrence globale 2** ;
+- une nouvelle série remplace la précédente (numéro de génération par fil) : une réponse d'ancienne série n'écrase jamais la nouvelle ; deux préchauffages simultanés de la même question ne font qu'un `fetch` ;
+- `takePrefetchedRag(threadId, question)` est appelé en tête du bloc RAG du tour suivant, avec le texte utilisateur : si un résultat `quality` est présent, il est consommé (une seule fois), journalisé `[corpus] prefetch hit`, et aucun appel `/rag/search` n'est fait pour la question ; sinon la recherche normale `primary`/`fallback` reprend la main ;
+- **silence des logs** : `searchRag` accepte `{ quiet: true }` pour ne jamais écrire le texte des requêtes préchauffées ; `rag-prefetch` ne journalise que `[corpus] prefetch` avec des compteurs ;
+- **nettoyage** : `Platform.deleteConversation`, `deleteAllConversations` et `deleteUserData` vident le cache correspondant ;
+- **limites** : gain plafonné par `RAG_TIMEOUT_MS` ; inopérant dans une conversation de page quand `contextualMessage` enrichit le message (le texte ne correspond plus à la suggestion) ; cache perdu au redémarrage.
 
 ### L'injection dans le prompt
 
@@ -108,15 +127,16 @@ C'est le point de conception central : **fail-open absolu**.
 |---|---|
 | `RAG_URL` vide | Aucune requête, aucun extrait, Dot normal |
 | Service coupé / connexion refusée | `EMPTY_RAG`, avertissement `[corpus] erreur réseau`, Dot normal |
-| Timeout 300 ms dépassé | `EMPTY_RAG`, avertissement `[corpus] timeout`, Dot normal |
+| Timeout dépassé | `EMPTY_RAG`, avertissement `[corpus] timeout`, Dot normal |
 | HTTP 4xx/5xx | `EMPTY_RAG`, avertissement avec le code et la durée |
 | JSON invalide | `EMPTY_RAG`, avertissement |
 | `covered: false` | Aucun extrait, mis en cache 30 s (le service ne sera pas re-interrogé pour la même question) |
+| `covered: true, quality: false` | Couvert mais bruit BM25 : aucun extrait injecté, journalisé ; repli ancré fil+notes tenté |
 | `covered: true` mais extraits inexploitables | Traité comme non couvert |
 
 Aucun de ces cas ne produit d'erreur visible pour l'utilisateur, et aucun ne bloque le tour. Chaque échec est **journalisé** (préfixe `[corpus]`) : rien n'échoue en silence, mais rien ne casse non plus.
 
-Le Dot ne sait pas qu'il a interrogé un corpus, et l'utilisateur ne voit pas d'indicateur « recherche documentaire ». C'est un comportement silencieux par construction.
+Le Dot ne doit jamais citer la source dans sa réponse : le bloc lui demande de présenter les faits comme sa propre connaissance. En revanche, l'utilisateur voit un **marqueur discret** dans le pied de la réponse quand des extraits ont été injectés : `Corpus · N extrait(s)`, avec une info-bulle `N extraits injectés dans le prompt · <version du corpus> · BM25 <valeur>` (`src/client/response-stats.ts`, `MessageActions.tsx`). Ce marqueur provient de `ReasoningRunStats.corpus` (stats en mémoire serveur, perdues au redémarrage) : il prouve l'injection dans le prompt, pas l'usage sémantique qu'en a fait le modèle. Absent quand rien n'a été injecté.
 
 ## Ce que le corpus n'est pas
 
@@ -130,11 +150,17 @@ Le journal système suffit dans presque tous les cas :
 
 ```
 [corpus] RAG configuré: <url> (timeout 300 ms, clé présente)
-[corpus] <Dot>: 2 extrait(s) injecté(s) (version 2026-11-01)
+[corpus] <Dot>: 2 extrait(s) injecté(s) (version 2026-11-01, bm25=14.2)
 [corpus] non couvert en 42 ms (version 2026-11-01) — "…"
+[corpus] couvert: 2 extrait(s) en 120 ms (version 2026-11-01, bm25=14.2) — "…"
+[corpus] couvert mais bruit BM25 (quality=false, bm25=5.2) en 80 ms (version 2026-11-01) — "…"
 [corpus] timeout après 300 ms (312 ms écoulés) — "…"
 [corpus] <Dot>: documentsEnabled mais RAG_URL absent — aucun corpus
+[corpus] prefetch hit — <Dot>: 2 extrait(s) (version 2026-11-01, bm25=14.2)
+[corpus] prefetch: 3 question(s) planifiée(s)
 ```
+
+Les logs de préchauffage ne contiennent jamais le texte des questions (option `quiet` de `searchRag` + compteurs seulement).
 
 Les questions à se poser dans l'ordre :
 
@@ -148,7 +174,9 @@ Les questions à se poser dans l'ordre :
 
 - Le RAG est **externe** : NevaDots n'implémente que `POST /rag/search` et l'injection des extraits.
 - Deux conditions pour que ça marche : `documentsEnabled` sur le Dot **et** `RAG_URL` défini.
-- Fail-open de bout en bout : timeout 300 ms, cache 30 s, jamais d'erreur visible, chaque échec journalisé `[corpus]`.
+- Fail-open de bout en bout : timeout 300 ms (ou votre `RAG_TIMEOUT_MS`), cache 30 s, jamais d'erreur visible, chaque échec journalisé `[corpus]`.
 - Trois extraits maximum, 3600 caractères au total, injectés dans le contexte du tour (en tête du dernier message, pas dans le prompt système) comme « connaissance propre » du Dot.
-- Le modèle ne doit jamais citer la source : la réponse doit lire comme un savoir, pas comme une synthèse documentaire.
+- Seul `quality` (BM25) injecte ; `covered: true, quality: false` est du bruit ; le repli est ancré sur le fil + les notes de session.
+- Un marqueur discret `Corpus · N extraits` (info-bulle version + BM25) apparaît dans le pied de réponse quand des extraits ont été injectés ; le modèle ne doit jamais citer la source dans sa réponse.
+- Les questions de suivi d'un Dot avec corpus sont préchargées en RAM (`rag-prefetch.ts`, TTL 10 min) ; un clic sur une suggestion préchauffée évite un nouvel appel `/rag/search`.
 - Une question non couverte n'est pas une panne : c'est le fonctionnement normal.

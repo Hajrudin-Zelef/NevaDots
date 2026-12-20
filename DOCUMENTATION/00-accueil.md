@@ -69,7 +69,7 @@ Cette documentation décrit **NevaDots tel qu'il fonctionne réellement**, pas l
 
 - **Aucun secret.** Les valeurs sensibles sont toujours notées `<...>`. Les chemins cités sont ceux du dépôt, pas ceux d'une machine particulière.
 - **Vérifié, pas supposé.** Les affirmations renvoient au fichier source. Les mesures sont annoncées comme telles, avec le matériel utilisé.
-- **Version.** Cette documentation décrit le dépôt tel qu'il est au moment de sa rédaction ; dernière mise à jour complète le 2026-12-19, sur le commit `b7d60cf` de la branche `Dots-V4` (résilience des appels modèle, persistance append-only, sécurité, pare-feu des ordinateurs, interface du chat, économie de tokens, appels annexes). Les mentions « depuis le 2026-12-19 » signalent ces changements. Avant une mise à jour, relevez votre commit (`git log -1 --oneline`) : en cas de doute, le code fait foi.
+- **Version.** Cette documentation décrit le dépôt tel qu'il est au moment de sa rédaction ; dernière mise à jour complète le 2026-12-20, sur le commit `59c90af` de la branche `Dots-V4` (questions de suivi, préchauffage RAG, ancrage fil+notes, règles d'émojis, rejet des résumés tronqués, appels annexes étendus, documentation re-vérifiée contre le code). Les mentions datées signalent les changements correspondants. Avant une mise à jour, relevez votre commit (`git log -1 --oneline`) : en cas de doute, le code fait foi.
 
 ## Licence
 

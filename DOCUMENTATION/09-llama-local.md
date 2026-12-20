@@ -66,7 +66,7 @@ Sans `--jinja`, le serveur ne peut pas appliquer le template de chat du GGUF ni 
 
 ## Pourquoi un contexte ≥ 16384
 
-Le prompt système de NevaDots n'est pas une phrase : il contient persona, flow, autonomie, règles de sécurité et de code, préférences du compte et **schémas d'outils** ; notes de session, page ouverte, skills suggérées et corpus arrivent en plus dans le contexte du tour, en tête du dernier message. Le relevé d'exploitation donne environ **8 400 tokens** pour le seul prompt système + outils d'un tour, avant même l'historique de conversation.
+Le prompt système de NevaDots n'est pas une phrase : il contient persona, flow, autonomie, règles de sécurité et de code, préférences du compte, consigne d'émojis et **schémas d'outils** ; notes de session, page ouverte, skills suggérées et corpus arrivent en plus dans le contexte du tour, en tête du dernier message. Le relevé d'exploitation donne environ **8 400 tokens** pour le seul prompt système + outils d'un tour (mesure antérieure à l'ajout de la règle `EMOJI` du 2026-12-20, non re-mesurée depuis), avant même l'historique de conversation.
 
 Avec `--ctx-size 8192`, llama.cpp refuse la requête (`400`), LiteLLM remonte une erreur de fenêtre de contexte, et le tour n'aboutit jamais. Le symptôme côté chat est un tour qui « ne répond pas », pas un message clair.
 
@@ -160,7 +160,9 @@ curl -s http://127.0.0.1:8080/v1/chat/completions \
   }'
 ```
 
-Le préfixe doit être **exactement** celui que NevaDots enverra : même persona, même date du jour, mêmes groupes d'outils. Les notes de session, la page et le corpus n'en font plus partie depuis le 2026-12-19 (ils sont dans le contexte du tour, après l'historique) : le préfixe d'un Dot ne change donc qu'avec la date, les réglages du Dot, les préférences du compte ou les outils. Une date différente ou un outil en plus invalide la réutilisation et le warmup ne sert à rien.
+Le préfixe doit être **exactement** celui que NevaDots enverra : même persona, même date du jour, mêmes groupes d'outils, même consigne d'émojis. Les notes de session, la page et le corpus n'en font plus partie depuis le 2026-12-19 (ils sont dans le contexte du tour, après l'historique) : le préfixe d'un Dot ne change donc qu'avec la date, les réglages du Dot, les préférences du compte ou les outils. Une date différente ou un outil en plus invalide la réutilisation et le warmup ne sert à rien.
+
+**Questions de suivi sur un modèle local** : activées par défaut (`FOLLOWUPS_ENABLED=1`), elles ajoutent après chaque réponse texte d'au moins 200 caractères un appel annexe vers le modèle du tour (ou le modèle dédié réglé) pour proposer jusqu'à 3 questions. Sur un serveur local mono-slot, cet appel peut retarder un tour lancé juste après ; coupez-le avec `FOLLOWUPS_ENABLED=0` ou choisissez un modèle annexe dédié, et un modèle qui réfléchit trop peut tronquer la sortie (aucune suggestion dans ce cas).
 
 Le script de branchement peut appeler ce warmup en **best-effort** après `/health` : un échec ne doit pas empêcher le service de démarrer.
 

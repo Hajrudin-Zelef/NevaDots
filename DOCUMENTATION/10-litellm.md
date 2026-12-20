@@ -199,6 +199,7 @@ Toujours tester avec **le même `model_name`** que celui configuré dans NevaDot
 
 - **Point unique de panne** : si LiteLLM tombe, tous les modèles qu'il sert tombent. Le direct `llamacpp` existe justement pour s'en passer.
 - **Latence ajoutée** : faible à cache chaud (relevé : un appel identique passe en ~2,4 s des deux côtés), mais réelle sur les petits prompts.
+- **Questions de suivi** : avec le réglage par défaut (pas de modèle annexe distinct), la génération des questions de suivi ajoute un appel chat-completions via la passerelle après chaque tour éligible ; `FOLLOWUPS_ENABLED=0` le coupe, ou choisissez un modèle annexe dédié plus léger dans le Dot.
 - **Prix** : la passerelle ne transmet pas toujours l'usage exact de l'amont. NevaDots estime à partir de `MODEL_PRICES_USD_PER_M` ; un modèle non tarifé reste « inconnu », jamais « gratuit ».
 - **Version** : les endpoints `/model/info` et les champs de capacité varient selon les versions. Ce qui est fail-open aujourd'hui peut devenir un champ ignoré demain — vérifier après mise à jour.
 

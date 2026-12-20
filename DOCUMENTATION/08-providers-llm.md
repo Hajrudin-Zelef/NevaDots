@@ -127,7 +127,7 @@ Aucune autre sonde n'existe : pour les autres providers, les outils sont suppos�
 - `pending` pour tout provider autre qu'OpenRouter (aucune source fiable, rien d'inventé) ;
 - `unknown` en cas d'échec réseau ou de modèle inconnu (fail-open : tout est affiché).
 
-Un niveau absent du natif est grisé dans l'UI, jamais envoyé. Le mode « auto » est une heuristique déterministe, sans appel modèle (`src/server/reasoning-effort.ts`) : salutation → `none`, code, tâche lourde ou demande explicite de réflexion → `high`, mot-clé de diagnostic courant (erreur, bug, SQL…) → `high` dès 300 caractères et `medium` en dessous, question courte → `low`, sinon `medium`. La valeur part telle quelle en `reasoning_effort` ; la passerelle la transmet ou l'ignore selon le modèle.
+Un niveau absent du natif est grisé dans l'UI, jamais envoyé. Le mode « auto » est une heuristique déterministe, sans appel modèle (`src/server/reasoning-effort.ts`) : salutation/trivial → `none`, question courte (< 120 car., ou < 300 finissant par `?`) → `low`, code, tâche lourde, message > 1 500 caractères ou demande explicite de réflexion → `high`, mot-clé de diagnostic courant (erreur, bug, SQL…) → `high` dès 300 caractères et `medium` en dessous, > 4 000 caractères avec code/architecture/audit/migration/refactor → `max`, sinon `medium`. La valeur part telle quelle en `reasoning_effort` ; la passerelle la transmet ou l'ignore selon le modèle.
 
 ---
 
@@ -162,13 +162,13 @@ Détails d'implémentation :
 
 Les fournisseurs (DeepSeek, OpenRouter, llama.cpp…) ne réutilisent leur cache que si le **début** de la requête est identique octet pour octet. Depuis le 2026-12-19 (`src/server/prompt-cache.ts`) :
 
-- le prompt système ne contient que des règles stables (Dot, réglages, jour) ; ce qui change à chaque tour part dans un bloc `[TURN CONTEXT]` en tête du dernier message utilisateur, après l'historique ;
+- le prompt système ne contient que des règles stables (Dot, réglages, jour, consigne **EMOJI** Unicode) ; ce qui change à chaque tour part dans un bloc `[TURN CONTEXT]` en tête du dernier message utilisateur, après l'historique ;
 - vers OpenRouter, l'en-tête `x-session-id` (identifiant de la conversation) garde la conversation sur le même fournisseur, donc sur un cache chaud. C'est un en-tête et non un champ du corps, pour qu'une bascule vers un autre provider ne reçoive pas de champ inconnu ;
 - les résumés de compaction sont réutilisés à l'identique tant que le début de la conversation ne change pas.
 
 Les tokens relus depuis le cache apparaissent dans l'usage (`cachedTokens`, voir [19 — Coûts et observabilité](19-couts-observabilite.md)).
 
-Les **appels annexes** (résumé des notes de session, résumés de compaction) peuvent passer par un modèle plus léger : variables `AGENT_AUX_MODEL`, `AGENT_AUX_PROVIDER`, `AGENT_AUX_REASONING_EFFORT` ([07 — Configuration](07-configuration.md#budgets-dexécution-de-lagent)), ou réglage par Dot ([11 — Dots et Espaces](11-dots-espaces.md#appels-annexes)). Le modèle annexe doit exister chez son provider ; s'il est refusé, l'appel est relancé une fois sur le modèle de la conversation, sans effort ajouté.
+Les **appels annexes** (résumé des notes de session, résumés de compaction, génération des questions de suivi) peuvent passer par un modèle plus léger : variables `AGENT_AUX_MODEL`, `AGENT_AUX_PROVIDER`, `AGENT_AUX_REASONING_EFFORT` ([07 — Configuration](07-configuration.md#budgets-dexécution-de-lagent)), ou réglage par Dot ([11 — Dots et Espaces](11-dots-espaces.md#appels-annexes)). Le modèle annexe doit exister chez son provider ; s'il est refusé, l'appel est relancé une fois sur le modèle de la conversation, sans effort ajouté. Les questions de suivi sont globalement coupées par `FOLLOWUPS_ENABLED=0` et une réponse vide/tronquée (`finish_reason=length`) est rejetée sans suggestion ni résumé partiel.
 
 ---
 

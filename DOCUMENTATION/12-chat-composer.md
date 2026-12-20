@@ -18,7 +18,7 @@ De gauche à droite, dans `Composer.tsx` :
 | **Wrench** | Active/désactive les outils de coding |
 | **Envoyer / Stop** | Barre tactile séparée à droite ; Stop remplace Envoyer pendant un tour |
 
-Sous le champ, une note n'apparaît plus que si le Dot est en pause (`<nom du Dot> est en pause`) : le modèle est déjà visible dans le sélecteur (`src/client/Chat.tsx`, l. 1943-1944). À l'accueil, le compteur de tokens n'est plus affiché avant le premier message, puisqu'il ne pouvait montrer que des zéros.
+Sous le champ, une note n'apparaît plus que si le Dot est en pause (`<nom du Dot> est en pause`) : le modèle est déjà visible dans le sélecteur (`src/client/Chat.tsx`, l. 1957-1958). À l'accueil, le compteur de tokens n'est plus affiché avant le premier message, puisqu'il ne pouvait montrer que des zéros.
 
 Le champ texte est limité à 4000 caractères (`maxLength={4000}`).
 
@@ -40,9 +40,9 @@ Les deux groupes Contexte et Compaction écrivent réellement sur le Dot (`PUT /
 C'est le bouton le plus structurant du composer.
 
 - **ON** : le modèle reçoit les outils (noyau + groupes paresseux chargeables via `load_tools`), et le prompt contient la section `TOOLS`.
-- **OFF** : aucun outil n'est exposé. Le prompt contient `TOOLS — No tools are available for this model.` et la section `TOOL GROUPS` disparaît (`src/server/agent-prompt.ts`, l. 187-198).
+- **OFF** : aucun outil n'est exposé. Le prompt contient `TOOLS — No tools are available for this model.` et la section `TOOL GROUPS` disparaît (`src/server/agent-prompt.ts`, l. 188-197).
 
-Le mécanisme est un ET logique : `toolsEnabled` du Dot **et** capacité du modèle à appeler des outils (`src/server/dot-agent.ts`, l. 1363). Un modèle sans support d'outils se comporte donc comme Wrench OFF même si l'interrupteur est allumé.
+Le mécanisme est un ET logique : `toolsEnabled` du Dot **et** capacité du modèle à appeler des outils (`src/server/dot-agent.ts`, l. 1369). Un modèle sans support d'outils se comporte donc comme Wrench OFF même si l'interrupteur est allumé.
 
 Pourquoi c'est utile : un tour de chat général n'a ni schémas d'outils à charger, ni instructions de groupes, ni tentation d'appeler un outil inutile. Le prompt est plus court, le premier token arrive plus tôt, et la réponse reste conversationnelle.
 
@@ -65,7 +65,7 @@ Le fil a été retravaillé le 2026-12-19 (lots 1 à 3) pour rester lisible sur 
 
 - **Mots de réflexion** : pendant un tour, le spinner affiche un petit mot qui change toutes les 2,4 s (« Je recoupe… », « Je lance le terminal… »), tiré parmi 50, selon l'outil en cours (réflexion, recherche, shell, code, fichiers, navigateur), jamais deux fois de suite le même (`src/client/thinking-words.ts`).
 - **Markdown progressif** : la réponse s'affiche mise en forme pendant qu'elle s'écrit. Les blocs terminés sont rendus une fois ; seul le dernier est relu à chaque mise à jour, et un bloc de code ouvert s'affiche déjà dans sa carte (`src/client/streaming-markdown.ts`).
-- **Sorties d'outils repliées** : une sortie ou un code écrit par l'agent montre 20 lignes, avec « Afficher plus (N lignes) » / « Afficher moins ». Pour une commande shell, ce sont les **dernières** lignes qui restent visibles (là où sont les erreurs) (`src/client/FoldedOutput.tsx`). Côté serveur, une sortie de commande est bornée à 8 000 caractères en gardant le début **et** la fin.
+- **Sorties d'outils repliées** : une sortie ou un code écrit par l'agent montre 20 lignes, avec « Afficher plus (N lignes) » / « Afficher moins ». Pour une commande shell, ce sont les **dernières** lignes qui restent visibles (là où sont les erreurs) (`src/client/FoldedOutput.tsx`). Côté serveur, une sortie de commande est bornée à 8 000 caractères côté service (début + fin), puis l'entrée modèle est bornée à 6 000 caractères avec archivage/`recall` (`clipHeadTail`, `dot-agent.ts`).
 - **Blocs de code** : coloration, boutons Copier, Télécharger (le nom suit le langage ou le chemin du fichier) et plein écran ; copier et télécharger prennent toujours le code complet, même replié (`src/client/CodeBlock.tsx`).
 - **Cartes de fichiers produits** : un fichier créé par l'agent (`generate_file`, `generate_archive`, envoi depuis l'ordinateur, PDF édité ou OCRisé) apparaît sous la réponse avec Aperçu et Télécharger. La carte est lue dans le **résultat** de l'outil, pas dans le texte du modèle : elle ne dépend plus d'un lien recopié à l'identique (`src/client/produced-files.ts`, `ProducedFiles.tsx`).
 - **Stabilité** : le transcript est mémoïsé et le minuteur du tour est isolé (`RunClock.tsx`) : le compteur de secondes ne redessine plus tout le fil.
@@ -75,6 +75,18 @@ Le fil a été retravaillé le 2026-12-19 (lots 1 à 3) pour rester lisible sur 
 Pour le code, le prompt du Dot impose par défaut un mode **itération** : vous exécutez sur votre machine, le Dot demande les fichiers ou sorties dont il a besoin (avec la commande `grep -n` / `sed -n` exacte), propose un correctif à la fois prêt à coller (`cat << 'EOF'` pour un fichier entier, `python3 - << 'EOF'` pour une modification ciblée), puis la commande qui prouve que c'est appliqué. Il attend votre retour avant la suite.
 
 Pour recevoir le travail **prêt à l'emploi**, demandez-le (« prêt à l'emploi », « envoie le fichier ») : avec outils, le Dot fait la modification lui-même et envoie le fichier (`generate_file`, ou `computer_files_send` depuis l'ordinateur) ; à partir de deux fichiers, une seule archive `.tar.gz` via `generate_archive` (200 fichiers max, chemins relatifs, extraction `tar xzf <nom>.tar.gz`). Sans outils, chaque fichier complet arrive dans son propre bloc de code (`src/server/agent-prompt.ts`, ligne `CODING`).
+
+## Questions de suivi
+
+Après chaque réponse texte, hors tour en cours, jusqu'à trois questions de suivi cliquables sont proposées sous les actions de la dernière réponse, dans un groupe accessible « Questions de suivi ». Elles sont générées en arrière-plan après la fin du tour par le modèle des appels annexes (`src/server/follow-ups.ts`, `src/server/dot-agent.ts`) et stockées par compte et par fil dans `thread_followups`, avec la route `GET /api/conversations/:id/followups?after=<id>` qui renvoie `{ suggestions, enabled }`.
+
+- **Chargement / rechargement** : l'interface fait un seul appel immédiat pour le dernier message assistant à contenu texte ; les suggestions enregistrées réapparaissent donc après rechargement de la page.
+- **Après un tour** : elle interroge le serveur toutes les 1,5 s, au plus 14 fois (~20 s), et s'arrête dès que des suggestions arrivent ou que le serveur répond `enabled: false`.
+- **Suivi coupé** (`FOLLOWUPS_ENABLED=0`, défaut activé) : le serveur répond `{ suggestions: [], enabled: false }` ; l'interface n'affiche rien et ne relance aucun polling.
+- **Taxi de sécurité** : le polling et les suggestions sont annulés dès qu'un tour repart, que le fil change ou au démontage ; les erreurs réseau sont ignorées (best-effort, aucun message d'erreur).
+- **Clic** : envoie le texte exact de la question par le chemin normal (`runPrompt`) et masque immédiatement les suggestions.
+- **Ce qui ne déclenche rien** : un tour de moins de 200 caractères cumulés (question + réponse), annulé, en échec, en mode canal/Slack, sans réponse texte, ou marqué par un plafond (temps/coût/tours). La génération est fail-open (réseau, HTTP, JSON invalide ou sortie tronquée → aucune suggestion). Les suggestions sont filtrées côté serveur (`isSafeFollowUp` : ni URL, ni code, ni commande, ni chemin ; 8 à 160 caractères, 3 maximum). Le journal `[followups]` ne contient que le compteur, jamais le texte.
+- **Confidentialité** : activer un modèle dédié pour les appels annexes envoie au fournisseur choisi des extraits des conversations, sorties d'outils et questions de suivi comprises ; voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes).
 
 ## Pièces jointes
 
@@ -105,9 +117,9 @@ Les fichiers texte et code sont lus et injectés comme texte. Les images partent
 
 ## Citer un passage
 
-Sélectionner du texte dans une réponse propose une carte de citation au-dessus du champ (`quoteCard`, `src/client/Chat.tsx`, l. 1091-1107). La carte accepte un commentaire libre (« Ajouter un commentaire… ») et peut être retirée.
+Sélectionner du texte dans une réponse propose une carte de citation au-dessus du champ (`quoteCard`, `src/client/Chat.tsx`, l. 1092-1115). La carte accepte un commentaire libre (« Ajouter un commentaire… ») et peut être retirée.
 
-À l'envoi, la citation est ajoutée au texte sous la forme `[Citation : …]` (l. 1018-1019). La carte est consommée au moment de l'envoi ; si le tour échoue, elle est restaurée avec le brouillon.
+À l'envoi, la citation est ajoutée au texte sous la forme `[Citation : …]` (l. 1018-1020). La carte est consommée au moment de l'envoi ; si le tour échoue, elle est restaurée avec le brouillon.
 
 ## File d'attente de messages
 
@@ -180,4 +192,5 @@ Un seul libellé d'état à la fois, dérivé des messages et non d'un compteur 
 - La notice « pré-remplissage local » n'apparaît qu'après 8 s sur un provider local, jamais sur un backend distant.
 - Un seul contrôle de réflexion (Auto, Aucune, Basse… Max) ; la note sous le champ ne sert plus qu'à la pause.
 - Sorties repliées à 20 lignes (fin visible pour le shell), code téléchargeable, cartes de fichiers produits, Markdown rendu pendant l'écriture.
+- Questions de suivi : 3 boutons sous la dernière réponse, persistés par fil et par compte ; clic = envoi du texte exact ; `FOLLOWUPS_ENABLED=0` coupe la génération.
 - Code : itération par défaut, livraison prête à l'emploi sur demande (archive `.tar.gz` dès deux fichiers).

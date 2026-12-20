@@ -154,12 +154,13 @@ Le lot « tokens » du 2026-12-19 réduit l'entrée sans rien jeter que le modè
 | --- | --- | --- |
 | Contexte du tour après l'historique | l'historique reste en cache d'un tour à l'autre | `prompt-cache.ts` |
 | Captures d'écran | 2 gardées en image dans la boucle d'un tour ; les plus anciennes deviennent une ligne de texte | `screenshot-middleware.ts` (`MAX_SCREENSHOTS_IN_CONTEXT`) |
-| Sorties de commande | bornées à 8 000 caractères en gardant le **début et la fin** (30 % / 70 %), là où sont les erreurs de build et de test | `computer-service.ts`, `clipHeadTail` |
-| Compaction | tout le milieu est lu par morceaux de 64 000 caractères ; un résumé fait n'est jamais refait | `context-compaction.ts`, `magic-compaction.ts` |
-| Appels annexes | notes de session et résumés peuvent passer par un modèle léger, sans réflexion | `aux-model.ts`, `AGENT_AUX_*` ou réglage du Dot |
+| Sorties de commande | bornées à 8 000 caractères côté service (30 % / 70 %) puis à 6 000 côté entrée modèle avec archivage/`recall`, en gardant début et fin | `computer-service.ts`, `clipHeadTail`, `dot-agent.ts` |
+| Compaction | tout le milieu est lu par morceaux de 64 000 caractères ; un résumé fait n'est jamais refait ; une réponse vide/tronquée est rejetée | `context-compaction.ts`, `magic-compaction.ts` |
+| Appels annexes | notes de session, résumés et questions de suivi peuvent passer par un modèle léger, sans réflexion ; les questions de suivi sont coupées par `FOLLOWUPS_ENABLED=0` | `aux-model.ts`, `follow-ups.ts`, `AGENT_AUX_*` ou réglage du Dot |
 | Réflexion auto | une question courte avec un mot comme « erreur » ou « bug » passe en `medium` au lieu de `high` | `reasoning-effort.ts` |
+| Préchargement RAG | après un tour avec corpus, les questions de suivi candidates sont préchargées en RAM (TTL 10 min) pour éviter un nouvel appel `/rag/search` au clic ; le gain réel dépend du taux de clic et du temps de préparation | `rag-prefetch.ts` |
 
-Les appels de résumé sont comptés dans l'usage : vous voyez ce qu'ils coûtent dans le panneau de consommation.
+Les appels de résumé et de questions de suivi sont comptés dans l'usage : vous voyez ce qu'ils coûtent dans le panneau de consommation. Le préchauffage RAG ne consomme pas de modèle (uniquement le service corpus), mais peut ajouter des requêtes ; il reste fail-open et silencieux dans les logs.
 
 ### Les groupes d'outils paresseux
 

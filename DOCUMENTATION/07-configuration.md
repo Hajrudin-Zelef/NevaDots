@@ -45,9 +45,9 @@ Le chargement du fichier est optionnel (`--env-file-if-exists`) : sans `.env`, l
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `SECRETS_KEY` | vide | **Seule** clé de scellement des secrets au repos (AES-256-GCM, scrypt, sel par valeur). Absente ⇒ stocker une clé de provider, un token MCP ou un credential est **refusé** (jamais de repli en clair) et un avertissement s'affiche au boot (`index.ts:62-72`, `secrets.ts:43-50,125-133`). |
+| `SECRETS_KEY` | vide | **Seule** clé de scellement des secrets au repos (AES-256-GCM, scrypt, sel par valeur). Absente ⇒ stocker une clé de provider, un token MCP ou un credential est **refusé** (jamais de repli en clair) et un avertissement s'affiche au boot (`index.ts:65-75`, `secrets.ts:43-50,125-133`). |
 | `OWNER_TOKEN` | vide | **Plus une authentification.** Sert uniquement de secours en lecture pour déchiffrer des secrets scellés avant `SECRETS_KEY` (`secrets.ts:135-144`). Sur une installation neuve : inutile. |
-| `ADMIN_MASTER_PASSWORD` | — | **Obligatoire.** Sans elle, le serveur refuse de démarrer. Sert au bootstrap du premier compte Admin et à la création/suppression de comptes (`auth-store.ts:84-90`, `index.ts:33`). |
+| `ADMIN_MASTER_PASSWORD` | — | **Obligatoire.** Sans elle, le serveur refuse de démarrer. Sert au bootstrap du premier compte Admin et à la création/suppression de comptes (`auth-store.ts:84-90`, `index.ts:36`). |
 
 ### `SECRETS_KEY` vs `OWNER_TOKEN` vs `ADMIN_MASTER_PASSWORD`
 
@@ -69,22 +69,28 @@ Un tour s'arrête naturellement quand le modèle rend une réponse finale. Les v
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `AGENT_MAX_ITERATIONS` | `200` | Nombre max d'allers-retours modèle/outil par message (`dot-agent.ts:126`). |
-| `AGENT_TURN_TIMEOUT_MS` | `3600000` (60 min) | Plafond horloge d'un tour (`dot-agent.ts:116`). |
-| `AGENT_MAX_TURN_COST_USD` | `1` | Plafond de coût estimé d'un tour (`dot-agent.ts:128`). Atteint après ~50-80 tours d'outils sur un contexte 32-64K ; montez-le pour du travail agentique long. |
+| `AGENT_MAX_ITERATIONS` | `200` | Nombre max d'allers-retours modèle/outil par message (`dot-agent.ts:132`). |
+| `AGENT_TURN_TIMEOUT_MS` | `3600000` (60 min) | Plafond horloge d'un tour (`dot-agent.ts:122`). |
+| `AGENT_MAX_TURN_COST_USD` | `1` | Plafond de coût estimé d'un tour (`dot-agent.ts:134`). Atteint après ~50-80 tours d'outils sur un contexte 32-64K ; montez-le pour du travail agentique long. |
 | `RESEARCH_TIMEOUT_MS` | `600000` (10 min) | Plafond d'un run de tâche planifiée (`runner.ts:6`). |
 | `AGENT_STREAM_IDLE_TIMEOUT_MS` | `300000` (5 min) | Coupe un flux modèle resté muet aussi longtemps **après** son premier morceau ; le tour s'arrête avec « Le modèle n'envoie plus rien depuis … s : flux coupé. Dis « continue » pour reprendre. » `0` désactive. Le premier morceau n'est pas concerné (c'est le rôle du TTFT et de la limite de tour) (`ttft.ts`, `withIdleTimeout`). |
-| `SCHEDULER_CONCURRENCY` | `2` | Tâches planifiées exécutées en parallèle (`index.ts:191`, `runner.ts`). Une tâche longue ne bloque plus les autres. |
-| `AGENT_TTFT_TIMEOUT_MS` | désactivé | Si défini et si `AGENT_FALLBACK_MODEL` existe : bascule vers le modèle de repli quand le premier token tarde (`index.ts:155-161`). |
+| `SCHEDULER_CONCURRENCY` | `2` | Tâches planifiées exécutées en parallèle (`index.ts:196`, `runner.ts`). Une tâche longue ne bloque plus les autres. |
+| `AGENT_TTFT_TIMEOUT_MS` | désactivé | Si défini et si `AGENT_FALLBACK_MODEL` existe : bascule vers le modèle de repli quand le premier token tarde (`index.ts:160-166`). |
 | `AGENT_FALLBACK_MODEL` | vide | Modèle de repli. Doit exister chez le provider ciblé. |
 | `AGENT_FALLBACK_PROVIDER` | provider courant | Provider du modèle de repli. |
-| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session et résumés de compaction (`aux-model.ts`). Refusé → une relance sur le modèle du tour. Le réglage « Appels annexes » d'un Dot (Automatisation) passe devant ces trois variables ; voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes). Au démarrage, une ligne `[model] appels annexes : …` confirme le réglage lu. |
+| `AGENT_AUX_MODEL` | modèle du tour | Modèle des appels annexes : résumé des notes de session, résumés de compaction et questions de suivi (`aux-model.ts`). Refusé → une relance sur le modèle du tour. Le réglage « Appels annexes » d'un Dot (Automatisation) passe devant ces trois variables ; voir [11 — Dots et Espaces](11-dots-espaces.md#appels-annexes). Au démarrage, une ligne `[model] appels annexes : …` confirme le réglage lu. |
 | `AGENT_AUX_PROVIDER` | provider du tour | Provider du modèle annexe (id). Inconnu → provider du tour. |
 | `AGENT_AUX_REASONING_EFFORT` | non envoyé | `none`, `minimal`, `low`, `medium` ou `high`, envoyé en `reasoning_effort` sur les appels annexes seulement. Valeur inconnue ignorée (avertissement au démarrage). |
 
 Sans variable à régler : un appel modèle qui reçoit `408`, `429`, `500`, `502`, `503` ou `504`, ou qui échoue sur le réseau, est relancé **jusqu'à 2 fois** (attente `Retry-After` si le provider la donne, sinon 1 s puis 2 s). Si le provider demande d'attendre plus de 30 s (quota épuisé), l'erreur est rendue tout de suite. Pas de relance vers un backend loopback, ni quand le Dot a changé de modèle pendant le tour (la bascule prend le relais). Le journal affiche `[model] HTTP <statut> — relance n/2 dans <délai> ms`.
 
-> **Données envoyées par les appels annexes.** Un modèle annexe reçoit des extraits des conversations, sorties d'outils comprises. Ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes, surtout pour un Dot qui manipule des secrets ou des données clients.
+> **Données envoyées par les appels annexes.** Un modèle annexe reçoit des extraits des conversations, sorties d'outils et questions de suivi comprises. Ne le pointez pas vers un fournisseur que vous n'utiliseriez pas pour les conversations elles-mêmes, surtout pour un Dot qui manipule des secrets ou des données clients.
+
+### Questions de suivi
+
+| Variable | Défaut | Rôle / effet si absente |
+| --- | --- | --- |
+| `FOLLOWUPS_ENABLED` | `1` (activé) | Génération asynchrone de jusqu'à 3 questions de suivi après chaque réponse texte. `0`, `false` ou `off` coupe la génération (aucun appel modèle supplémentaire) et `GET /api/conversations/:id/followups` répond `{ suggestions: [], enabled: false }`. Au démarrage : `[followups] activé` ou `[followups] désactivé`. Les suggestions passent par la chaîne des appels annexes ; un tour de moins de 200 caractères (question + réponse) n'en déclenche pas. Voir [12 — Chat et composer](12-chat-composer.md#questions-de-suivi) et [19 — Coûts et observabilité](19-couts-observabilite.md). |
 
 ---
 
@@ -107,7 +113,7 @@ Complément :
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `TRANSLATE_MODEL` | `nvidia/nemotron-3-super-120b-a12b:free` | Modèle du bouton « Traduire » (`workspace-routes.ts:246-250`). |
+| `TRANSLATE_MODEL` | `nvidia/nemotron-3-super-120b-a12b:free` | Modèle du bouton « Traduire » (`workspace-routes.ts:249-250`). |
 | `MAX_COMPLETION_TOKENS` | `8192` | Plafond de tokens de sortie (`platform-config.ts:18`). |
 | `OPENAI_CONTEXT_WINDOW` | non défini | Vraie fenêtre du modèle. Borne la fenêtre de compaction de tous les Dots, plus petite comme plus grande que 256K ; sans elle, 256K (`compactionWindow`, `context-compaction.ts`). |
 
@@ -121,7 +127,7 @@ Détails par provider : [08 — Providers LLM](08-providers-llm.md), [09 — LLM
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `WEB_SEARCH_PROVIDER` | `parallel` | `parallel`, `browser` ou `disabled`. Toute autre valeur fait **échouer le démarrage** (`parallel.ts:12-19`). |
+| `WEB_SEARCH_PROVIDER` | `parallel` | `parallel`, `browser` ou `disabled`. Toute autre valeur fait **échouer le démarrage** (`parallel.ts:14-23`). |
 | `PARALLEL_API_KEY` | vide | Clé optionnelle pour des quotas plus élevés ; l'usage anonyme reste possible. |
 
 `parallel` envoie requêtes et URLs sélectionnées à un service tiers. `browser` reste local mais exige le microservice navigateur. `disabled` coupe les outils de recherche.
@@ -130,7 +136,7 @@ Détails par provider : [08 — Providers LLM](08-providers-llm.md), [09 — LLM
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `BROWSER_URL` | `http://127.0.0.1:4311` | Adresse du service, côté app (`index.ts:112`). |
+| `BROWSER_URL` | `http://127.0.0.1:4311` | Adresse du service, côté app (`index.ts:115`). |
 | `BROWSER_SECRET` | vide | Secret partagé app ↔ navigateur, **≥ 24 caractères**. Absent côté service : il refuse de démarrer (`src/browser/index.ts:11-13`). |
 | `BROWSER_HOST` | `127.0.0.1` | Interface d'écoute du service (`browser/index.ts:148`). |
 | `BROWSER_PORT` | `4311` | Port du service (`browser/index.ts:149`). |
@@ -154,7 +160,7 @@ Détails par provider : [08 — Providers LLM](08-providers-llm.md), [09 — LLM
 | `ENGINE_SOCKET` | `/var/run/docker.sock` | Socket Docker monté dans le superviseur (`compose.computers.yml:52`). |
 | `COMPUTER_BROWSER_IDLE_MS` | `0` | `0` garde Chromium résident ; une valeur libère la mémoire après inactivité (`compose.computers.yml:39-41`). |
 | `COMPUTER_NETWORK` | `''` (vide) | Réseau Docker des ordinateurs, dans `compose.computers.yml`. **À garder vide** quand l'app tourne sur l'hôte (systemd) : avec un réseau dédié, le superviseur ne publie plus les ports des ordinateurs sur `127.0.0.1` et l'app perd écran, terminal et navigateur. Les ordinateurs restent alors sur `docker0`, filtré par le pare-feu ci-dessous. |
-| `COMPUTER_HOST_URL` | `http://172.17.0.1:<PORT>` | Adresse par laquelle les conteneurs joignent l'app (`index.ts:109`). À ajuster si votre bridge Docker n'est pas le réseau par défaut. |
+| `COMPUTER_HOST_URL` | `http://172.17.0.1:<PORT>` | Adresse par laquelle les conteneurs joignent l'app (`index.ts:112`). À ajuster si votre bridge Docker n'est pas le réseau par défaut. |
 
 ### Pare-feu des ordinateurs (script hôte)
 
@@ -173,11 +179,11 @@ Procédure complète : [20 — Sécurité](20-securite.md#6-bornes-dexécution-s
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `RAG_URL` | vide | Base du service de retrieval. Vide ⇒ fonction désactivée, journalisée au boot (`index.ts:143-149`). |
+| `RAG_URL` | vide | Base du service de retrieval. Vide ⇒ fonction désactivée, journalisée au boot (`index.ts:147-152`). |
 | `RAG_KEY` | vide | Clé client avec le scope `read` ; sans elle le service répond `401`. |
-| `RAG_TIMEOUT_MS` | `300` | Timeout de la pré-recherche (`rag.ts:118`). Fail-open : coupé, lent ou en erreur ⇒ le Dot répond sans corpus. |
+| `RAG_TIMEOUT_MS` | `300` | Timeout de la pré-recherche (`rag.ts:118`). Fail-open : coupé, lent ou en erreur ⇒ le Dot répond sans corpus. `.env.example` montre `6000` en exemple pour un service avec traduction FR→EN ; le défaut du code reste `300` si la variable est absente. |
 
-L'activation est **par Dot** (`documentsEnabled`, OFF par défaut). Voir [15 — Corpus RAG](15-rag-corpus.md).
+L'activation est **par Dot** (`documentsEnabled`, OFF par défaut). Seul le signal `quality` (BM25 au-dessus du seuil) déclenche l'injection ; un `covered: true, quality: false` est du bruit. Le repli est ancré sur le sujet du fil + les notes de session (1 200 car., 400 pour les notes) ; les questions de suivi peuvent être préchargées en RAM (`rag-prefetch.ts`, `quiet: true`). Voir [15 — Corpus RAG](15-rag-corpus.md).
 
 ## Voix
 
@@ -185,7 +191,7 @@ L'activation est **par Dot** (`documentsEnabled`, OFF par défaut). Voir [15 —
 | --- | --- | --- |
 | `VOICE_API_KEY` | vide | Clé de l'adaptateur temps réel. Vide ⇒ pas d'appel vocal. |
 | `VOICE_MODEL` | vide | Modèle vocal. |
-| `VOICE_NAME` | `marin` | Voix par défaut (`index.ts:133`). |
+| `VOICE_NAME` | `marin` | Voix par défaut (`index.ts:137`). |
 
 La lecture vocale des réponses (TTS navigateur) fonctionne sans ces variables ; seul l'**appel** temps réel les exige. Voir [16 — Voix](16-voix.md).
 
@@ -202,7 +208,7 @@ Le callback à déclarer chez chaque provider est `https://<votre-domaine>/api/e
 
 ## Slack
 
-`SLACK_CHANNEL_NAME`, `SLACK_TEAM_ID`, `SLACK_USER_IDS`, `SLACK_DOT_ID` sont présentes dans `.env.example` pour référence. Le module Slack amont (`@copilotkit/channels`) est **dormant** dans ce fork : ces variables ne câblent rien (`docs/Nevadots/SETUP.md:103-105`).
+`SLACK_CHANNEL_NAME`, `SLACK_TEAM_ID`, `SLACK_USER_IDS`, `SLACK_DOT_ID` sont présentes dans `.env.example` pour référence. Le module Slack amont (`@copilotkit/channels`) est **dormant** dans ce fork : ces variables ne câblent rien (`docs/Nevadots/SETUP.md` § Slack).
 
 ## Télémétrie
 
@@ -215,11 +221,11 @@ Le callback à déclarer chez chaque provider est `https://<votre-domaine>/api/e
 
 Recommandation pour un hébergement privé : couper (`COPILOTKIT_TELEMETRY_DISABLED=true` dans `.env`, puis redémarrer). Pour vérifier qu'elle est lue avec le même chargement que le service : `node --env-file-if-exists=.env -e 'console.log(process.env.COPILOTKIT_TELEMETRY_DISABLED)'` doit afficher `true`, et le journal du démarrage ne doit plus contenir `telemetry enabled`. Voir [20 — Sécurité](20-securite.md).
 
-## Variables lues par le code, absentes de `.env.example`
+## Variables complémentaires (commentées en fin de `.env.example`)
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `SKILLS_DIR` | `data/skills` | Bibliothèque de skills (`index.ts:108`, `skills-library.ts:266`). |
+| `SKILLS_DIR` | `data/skills` | Bibliothèque de skills (`index.ts:111`, `skills-library.ts:266`). |
 | `PDFCRAFT_CLI_PATH` | recherche `pdfcraft-cli` dans le `PATH`, puis `~/.local/bin` | Binaire d'édition PDF (`pdf-tools.ts`). Introuvable : les outils PDF sont masqués. |
 | `OCRMYPDF_PATH` | `/usr/bin/ocrmypdf` | Binaire d'OCR (`pdf-write-tools.ts:30`). |
 

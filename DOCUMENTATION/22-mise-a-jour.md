@@ -59,7 +59,7 @@ npm test
 npm run build
 ```
 
-Pourquoi cet ordre : `check-format` et `lint` échouent vite sur une erreur de style, `typecheck` attrape les contrats cassés, `npm test` couvre ~60 suites Vitest, `build` est le dernier verrou (il inclut un `tsc` séparé pour le serveur, avec un `rootDir` différent — une erreur qui passe en `tsc --noEmit` peut échouer ici).
+Pourquoi cet ordre : `check-format` et `lint` échouent vite sur une erreur de style, `typecheck` attrape les contrats cassés, `npm test` couvre l'ensemble des suites Vitest (179 fichiers de test au 2026-12-20), `build` est le dernier verrou (il inclut un `tsc` séparé pour le serveur, avec un `rootDir` différent — une erreur qui passe en `tsc --noEmit` peut échouer ici).
 
 Un raccourci `npm run build:fast` existe (sans l'optimisation des avatars) : utile en dev, pas pour une mise en production.
 
@@ -101,8 +101,9 @@ Puis, dans l'app :
 4. **Une pièce jointe** se télécharge (vérifie `data/attachments` et `attachment_users`) ;
 5. **Une tâche planifiée** affiche un `nextRunAt` (vérifie les colonnes `cron`/`timezone`) ;
 6. **Un compte externe** n'est pas marqué « Reconnecter » (vérifie les tokens chiffrés) ;
-7. **Le journal de démarrage** ne contient pas `telemetry enabled` si vous avez coupé la télémétrie, et affiche `[model] appels annexes : …` si vous avez réglé `AGENT_AUX_*` ;
-8. **Un Dot avec ordinateur** affiche encore écran, terminal et navigateur (vérifie `COMPUTER_NETWORK` vide et le pare-feu en déploiement hôte).
+7. **Le journal de démarrage** ne contient pas `telemetry enabled` si vous avez coupé la télémétrie, affiche `[followups] activé|désactivé` et `[model] appels annexes : …` si vous avez réglé `AGENT_AUX_*` ;
+8. **Un Dot avec ordinateur** affiche encore écran, terminal et navigateur (vérifie `COMPUTER_NETWORK` vide et le pare-feu en déploiement hôte) ;
+9. **Questions de suivi** : après une réponse texte assez longue, le journal affiche `[followups] <Dot>: N suggestion(s)` ou `aucune` quand `FOLLOWUPS_ENABLED` est actif ; `FOLLOWUPS_ENABLED=0` doit afficher `[followups] désactivé` et la route `GET /api/conversations/<id>/followups` renvoyer `enabled:false`.
 
 Si un de ces points échoue, traitez-le comme un échec de mise à jour, pas comme un bug isolé.
 
@@ -125,9 +126,10 @@ Les patterns employés :
 - **Reconstructions transactionnelles** quand la clé primaire change : `settings` singleton → une ligne par compte (`store.ts:168-180`), `app_config` `(key)` → `(user_id, key)` (`workspace.ts:117-131`), `dot_spaces` créée depuis `dots` (`workspace.ts:132-144`). Chacune est en `BEGIN … COMMIT` et **copie** les données avant de renommer — jamais de `DROP` sec.
 - **Réécritures de données** : `UPDATE dots SET contextBudget=32768 WHERE contextBudget IN (8192,16384)` (`workspace.ts:114-116`) — les anciens paliers ne sont plus proposés.
 
-Migrations ajoutées le 2026-12-19 :
+Migrations ajoutées le 2026-12-19 et le 2026-12-20 :
 
-- `dots.auxModel` (`TEXT`, `workspace.ts:94`) : réglage « Appels annexes » du Dot. Ajout de colonne seulement : un rollback de code reste possible, la colonne est ignorée par l'ancien code.
+- `dots.auxModel` (`TEXT`, `workspace.ts:95`) : réglage « Appels annexes » du Dot. Ajout de colonne seulement : un rollback de code reste possible, la colonne est ignorée par l'ancien code.
+- `thread_followups` (`workspace.ts:80`) : table des suggestions de suivi, clé primaire composite `(threadId, user_id)`, créée avec `CREATE TABLE IF NOT EXISTS` (aucune reprise de données ; un code antérieur ignore simplement cette table).
 - Aucun changement de schéma pour le runner : seule la façon d'écrire change (append-only). Un rollback vers un code antérieur au 2026-12-19 refait l'ancienne réécriture complète depuis la mémoire au premier run d'une conversation, et peut alors perdre les runs anciens d'une longue conversation. Sauvegardez la base avant un tel rollback.
 
 ### Ce qui se passe si une migration échoue

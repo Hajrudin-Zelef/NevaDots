@@ -16,7 +16,7 @@ Tout ce qui suit est vérifié dans `src/server/auth-store.ts`, `src/server/app.
 
 ## Bootstrap du premier Admin
 
-1. Le serveur exige `ADMIN_MASTER_PASSWORD` **au démarrage** : `resolveAdminMasterPassword()` jette si la variable est absente (`auth-store.ts:84-91`, appelée dans `index.ts:33`). Sans elle, le process refuse de démarrer — c'est volontaire.
+1. Le serveur exige `ADMIN_MASTER_PASSWORD` **au démarrage** : `resolveAdminMasterPassword()` jette si la variable est absente (`auth-store.ts:84-91`, appelée dans `index.ts:36`). Sans elle, le process refuse de démarrer — c'est volontaire.
 2. `GET /bootstrap` n'est accessible que si `auth.countUsers() === 0`, sinon redirection vers `/login` (`app.ts:844-849`).
 3. `POST /api/auth/bootstrap` compare le mot de passe maître en temps constant (`timingSafeEqual`, `app.ts:590-603`). Un mauvais mot de passe donne 401 **quel que soit** l'état du bootstrap : pas d'énumération.
 4. Si un compte existe déjà, la route répond 409 (`app.ts:604-607`).
@@ -42,11 +42,9 @@ Il n'y a **pas** de verrouillage de compte après N échecs : seul le rate-limit
 - Le cookie ne contient qu'un identifiant aléatoire de 32 octets ; la session vit côté serveur et l'id est stocké **haché en SHA-256** (`auth-store.ts:129-131`, `445-469`). Une fuite de la base ne donne pas de session utilisable.
 - Durées : **24 h d'inactivité** (`SESSION_IDLE_MS`) et **7 jours maximum** (`SESSION_MAX_MS`) (`auth-store.ts:15-17`). Une session expirée est supprimée à la lecture.
 - Révocation : `POST /api/auth/logout`, changement de mot de passe par un Admin, reset de mot de passe → toutes les sessions du compte sont supprimées (`app.ts:474-481`, `733-755`, `auth-store.ts:494-496`).
-- Purge horaire des sessions et codes expirés (`setInterval` 1 h, `index.ts:205-214`).
+- Purge horaire des sessions et codes expirés (`setInterval` 1 h, `index.ts:212-219`).
 
 **Pourquoi Lax et non Strict** : au retour d'une danse OAuth (navigation top-level depuis le fournisseur d'identité vers NevaDots), un cookie `Strict` n'est pas envoyé et l'utilisateur revient « déconnecté » (`app.ts:41-47`). Le CSRF reste couvert par les gardes `Origin` + `Sec-Fetch-Site`.
-
-> Écart de documentation à connaître : `docs/Nevadots/ACCOUNTS.md` annonce `SameSite=Strict`. Le code dit `Lax`. C'est le code qui fait foi.
 
 ## Rôles et portée des données
 
@@ -136,7 +134,7 @@ Conséquence : un mail ou une page lus par le Dot ne peuvent plus, à eux seuls,
 
 ## Où vivent les tokens
 
-- Table `app_config`, clé `external:<id>`, **une ligne par compte** (`configGet`/`configSet` filtrent sur `user_id`, `workspace.ts:369-381`).
+- Table `app_config`, clé `external:<id>`, **une ligne par compte** (`configGet`/`configSet` filtrent sur `user_id`, `workspace.ts:371-384`).
 - Valeur = JSON `{ fieldsCipher, login, customName?, refreshCipher?, expiresAt?, authMode?, needsReauth? }` (`StoredAccount`, `external-accounts.ts:546-556`).
 - `fieldsCipher` contient le JSON des champs (dont `token`), `refreshCipher` le refresh token. Les deux passent par `encryptSecret` : AES-256-GCM, sel aléatoire par valeur, clé dérivée par scrypt depuis **`SECRETS_KEY`** (`src/server/secrets.ts:8-68`). Format `enc2:<salt>:<iv>:<tag>:<cipher>`.
 - Sans `SECRETS_KEY`, sceller **jette** : le compte ne peut pas être enregistré (jamais de repli en clair).

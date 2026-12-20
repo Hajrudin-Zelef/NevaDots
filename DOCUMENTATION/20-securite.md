@@ -67,7 +67,11 @@ Les avatars (`/dots/*`) sont protégés : refus des embeds cross-site, `Cross-Or
 
 Ce qui est chiffré : clés de providers (saisies dans Réglages ou via `.env` puis persistées), tokens MCP, credentials de comptes externes, refresh tokens OAuth.
 
-**Ce qui n'est PAS chiffré** : les conversations, messages, pages, mémoires, réglages, consommation. Ils sont en clair dans le fichier SQLite. Protégez le fichier (permissions, disque chiffré, sauvegardes chiffrées — voir [21 — Sauvegarde](21-sauvegarde.md)).
+**Ce qui n'est PAS chiffré** : les conversations, messages, pages, mémoires, réglages, consommation et suggestions de suivi (`thread_followups`). Ils sont en clair dans le fichier SQLite. Protégez le fichier (permissions, disque chiffré, sauvegardes chiffrées — voir [21 — Sauvegarde](21-sauvegarde.md)).
+
+### Flux sortants liés aux questions de suivi
+
+La génération des questions de suivi est un appel sortant vers la chaîne des **appels annexes** (modèle du tour, `AGENT_AUX_*` ou modèle dédié du Dot) : il envoie le nom du Dot, la dernière question utilisateur, la réponse assistant et les notes de session (bornées), avec la consigne de ne renvoyer qu'un tableau JSON de questions. `FOLLOWUPS_ENABLED=0/false/off` coupe cet appel. Les suggestions stockées sont filtrées (8–160 caractères, 3 maximum, pas d'URL/code/commande/chemin), portées au compte et au fil (route `GET /api/conversations/:id/followups?after=<messageId>` : session obligatoire, 400 si paramètres invalides, 404 si conversation d'un autre compte), et supprimées avec la conversation ou le compte. Un clic sur une suggestion est un envoi utilisateur normal, soumis aux mêmes règles que le chat.
 
 ### Action opérateur
 
@@ -104,7 +108,7 @@ Résidus assumés : la vérification DNS et le fetch sont deux moments distincts
 | CPU / RAM ordinateur       | 2 cœurs, 2 GiB par défaut (`COMPUTER_CPUS`, `COMPUTER_MEMORY_BYTES`)              | `compose.computers.yml:48-49`                        |
 | Sortie live terminal       | 200 000 octets, tail 9 000                                                        | `computer-service.ts:132-133`                        |
 
-Attention : `docs/Nevadots/COMPUTERS.md` annonce « RAM 4 GiB ». Le défaut du template est **2 GiB** ; 4 GiB est une surcharge d'exploitation. Vérifiez votre `COMPUTER_MEMORY_BYTES`.
+Défaut du template : **2 GiB** (`COMPUTER_MEMORY_BYTES`, 2 147 483 648 octets) ; 4 GiB est une surcharge d'exploitation possible.
 
 **Action opérateur** : activer `COMPUTER_RUNTIME=runsc` (gVisor) si vous acceptez la complexité ; le superviseur garde le socket Docker, ce qui reste le plus gros risque unitaire (documenté dans `COMPUTERS.md`). Ne pas exposer le port du superviseur au-delà du loopback.
 
@@ -195,7 +199,7 @@ En Docker, `compose.yml` transmet `COPILOTKIT_TELEMETRY_DISABLED` et `DO_NOT_TRA
 ### Pièges de configuration constatés dans le dépôt
 
 - `compose.yml` (déploiement Docker amont) exige `ADMIN_MASTER_PASSWORD` dès `docker compose up` (fail-fast) ; `SECRETS_KEY` est transmis mais optionnel au démarrage (sans lui, aucun secret ne peut être stocké). `OWNER_TOKEN` n'y est plus requis (legacy lecture seule, 2026-12-19).
-- `docs/Nevadots/ACCOUNTS.md` annonce `SameSite=Strict` : le code utilise `Lax` (nécessaire au retour OAuth).
+- `compose.yml` ne transmet pas `FOLLOWUPS_ENABLED`, `AGENT_AUX_*`, `RAG_*` ni `OPENAI_CONTEXT_WINDOW` : ajoutez-les via un override ou `env_file: .env` si vous les réglez.
 
 ## À retenir
 

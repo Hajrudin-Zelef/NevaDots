@@ -6,7 +6,7 @@ Tout passe par `/api/...` avec le jeton du compte (`src/server/workspace-routes.
 
 ## Anatomie d'un Dot
 
-Le type est dans `src/shared/types.ts` (`interface Dot`, l. 183-248) et le schéma d'écriture dans `src/server/workspace-routes.ts` (`dotSchema`, l. 20-33).
+Le type est dans `src/shared/types.ts` (`interface Dot`, l. 183-248) et le schéma d'écriture dans `src/server/workspace-routes.ts` (`dotSchema`, l. 20-34).
 
 | Champ | Rôle | Contrainte vérifiée |
 |---|---|---|
@@ -48,7 +48,7 @@ Le schéma est `.strict()` : un champ inconnu fait échouer la requête. Si vous
 POST /api/dots/:id/duplicate → 201
 ```
 
-`duplicateDot` (`src/server/workspace.ts`, l. 751-778) copie instructions, permissions, espaces, modèle, avatar, `skillsEnabled`, `documentsEnabled`, puis rejoue `contextBudget`, `compactionStrategy`, `auxModel` et `toolsEnabled: false` si le Dot d'origine l'avait désactivé. Le nom devient `<nom> (copie)` tronqué à 40 caractères. C'est la façon la plus sûre de décliner un spécialiste sans repartir de zéro.
+`duplicateDot` (`src/server/workspace.ts`, l. 752-779) copie instructions, permissions, espaces, modèle, avatar, `skillsEnabled`, `documentsEnabled`, puis rejoue `contextBudget`, `compactionStrategy`, `auxModel` et `toolsEnabled: false` si le Dot d'origine l'avait désactivé. Le nom devient `<nom> (copie)` tronqué à 40 caractères. C'est la façon la plus sûre de décliner un spécialiste sans repartir de zéro.
 
 ### Réglages unitaires
 
@@ -75,7 +75,7 @@ Le catalogue affiché vient de `GET /api/models`, qui expose providers configur�
 
 ## Niveau de raisonnement
 
-Six valeurs, et un seul champ transmis au modèle : `reasoning_effort` (`src/server/dot-agent.ts`, l. 1621).
+Six valeurs, et un seul champ transmis au modèle : `reasoning_effort` (`src/server/dot-agent.ts`, l. 1635-1638).
 
 | Libellé (liste du composer / infobulle) | Valeur | Effet |
 |---|---|---|
@@ -96,7 +96,7 @@ Les niveaux **natifs** du modèle sont affichés séparément : `GET /api/reason
 
 Deux réglages distincts, souvent confondus.
 
-**Budget** (`contextBudget`) : `32768`, `65536`, `131072` ou `null`. `null` signifie « Max » — comportement agentique, fenêtre de 256K, ou la valeur de `OPENAI_CONTEXT_WINDOW` si elle est définie (elle borne aussi les budgets explicites, `compactionWindow`). L'interface affiche 32K / 64K / 128K / Max (`src/client/ComposerMenu.tsx`, l. 100-115) ; la valeur stockée pour « 128K » est `131072`. Les anciennes valeurs `8192`/`16384` sont migrées vers `32768` au démarrage (`src/server/workspace.ts`, l. 115).
+**Budget** (`contextBudget`) : `32768`, `65536`, `131072` ou `null`. `null` signifie « Max » — comportement agentique, fenêtre de 256K, ou la valeur de `OPENAI_CONTEXT_WINDOW` si elle est définie (elle borne aussi les budgets explicites, `compactionWindow`). L'interface affiche 32K / 64K / 128K / Max (`src/client/ComposerMenu.tsx`, l. 101-124) ; la valeur stockée pour « 128K » est `131072`. Les anciennes valeurs `8192`/`16384` sont migrées vers `32768` au démarrage (`src/server/workspace.ts`, l. 115-117).
 
 **Compaction** (`compactionStrategy`) : `native` par défaut, ou `magic-compact`. Les deux partagent les mêmes budgets calculés dans `src/server/context-compaction.ts` :
 
@@ -106,13 +106,13 @@ Deux réglages distincts, souvent confondus.
 
 D'où les indications du menu (« compaction ~13K » pour 32K) : c'est le seuil, pas le budget total. L'estimation est volontairement prudente — elle sert à compacter plus tôt, pas à garantir que l'appel tient exactement dans la fenêtre.
 
-Depuis le 2026-12-19, la compaction est **sans perte de lecture** et **réutilisée** : tout le milieu est résumé par morceaux de 64 000 caractères (rien n'est sauté), un résumé déjà fait pour le même début de conversation est rendu à l'identique sans nouvel appel, puis seulement prolongé ; en `magic-compact`, chaque tour assistant n'est résumé qu'une fois. Les résumés passent par le modèle des appels annexes (section suivante) et leur coût est compté dans l'usage.
+Depuis le 2026-12-19, la compaction est **sans perte de lecture** et **réutilisée** : tout le milieu est résumé par morceaux de 64 000 caractères (rien n'est sauté), un résumé déjà fait pour le même début de conversation est rendu à l'identique sans nouvel appel, puis seulement prolongé ; en `magic-compact`, chaque tour assistant n'est résumé qu'une fois. Les résumés vides ou tronqués (`finish_reason=length`) sont rejetés sans être appliqués ni mémorisés (l'usage API reste compté) ; un modèle annexe sans réflexion évite ce cas. Les résumés passent par le modèle des appels annexes (section suivante) et leur coût est compté dans l'usage.
 
 Le budget et la stratégie se règlent aussi depuis le menu « + » du composer, sous « Contexte » et « Compaction » : le réglage est bien persistant par Dot, pas une préférence de session.
 
 ## Appels annexes
 
-Les résumés des notes de session et de la compaction (native et magic) passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
+Les résumés des notes de session, de la compaction (native et magic) et les questions de suivi passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
 
 - **Réglage du serveur** (défaut, `auxModel = null`) : suit `AGENT_AUX_*` ; sans ces variables, modèle de la conversation, comme avant.
 - **Désactivé pour ce Dot** (`'off'`) : modèle de la conversation, même si l'env définit un modèle annexe.
@@ -120,7 +120,7 @@ Les résumés des notes de session et de la compaction (native et magic) passent
 
 Le réglage du serveur affiché dans l'onglet vient de `GET /api/aux-model` (identifiants seulement, aucune clé). Le choix du Dot gagne sur l'env. `PUT /api/dots/:id/aux-model` refuse un fournisseur inconnu ou sans clé, un modèle hors de sa liste, et (403) un fournisseur ou modèle non autorisé pour le compte. Si les limites du compte changent après coup, le tour retombe sur le modèle de la conversation. Comme les autres réglages du Dot, seul son propriétaire le modifie ; `GET /api/aux-model` montre le réglage serveur (ids seulement). Un refus du modèle dédié relance l'appel une fois sur le modèle de la conversation.
 
-Activer un modèle dédié envoie au fournisseur choisi des extraits des conversations, sorties d'outils comprises : à éviter sur un Dot qui manipule des secrets ou des données clients.
+Activer un modèle dédié envoie au fournisseur choisi des extraits des conversations, sorties d'outils et questions de suivi comprises : à éviter sur un Dot qui manipule des secrets ou des données clients. L'interrupteur global `FOLLOWUPS_ENABLED` (défaut activé) coupe séparément la génération des questions de suivi, sans toucher aux notes ni à la compaction.
 
 ## Les drapeaux par Dot
 
@@ -139,7 +139,7 @@ C'est la séparation chat général / coding, tenue par la clé `Wrench` du comp
 - **ON** : outils exposés au modèle, groupes paresseux chargeables, prompt avec la section `TOOLS`.
 - **OFF** : aucun outil dans le schéma, `toolsAvailable: false` dans le prompt, pas de `load_tools`, pas de groupes. Le prompt est plus léger et le modèle répond uniquement depuis le contexte.
 
-Les Dots historiques sans champ `toolsEnabled` sont considérés comme ON (`dot.toolsEnabled !== false` dans `src/server/dot-agent.ts`, l. 1363). C'est un choix fail-open assumé pour ne pas casser les Dots existants.
+Les Dots historiques sans champ `toolsEnabled` sont considérés comme ON (`dot.toolsEnabled !== false` dans `src/server/dot-agent.ts`, l. 1369). C'est un choix fail-open assumé pour ne pas casser les Dots existants.
 
 ## Avatars
 
@@ -197,7 +197,7 @@ Les libellés de cette boîte ont été traduits en français le 2026-12-19 (« 
 - Un Dot = instructions (≤2000 car.) + permissions explicites + modèle + réglage de contexte ; le persona commun n'est pas modifiable.
 - Auto (standard) n'envoie pas « rien » : une heuristique locale choisit `none/low/medium/high/max` selon le texte du tour.
 - Budget (32K/64K/128K/Max) et compaction (native / magic-compact) sont deux réglages distincts, tous deux persistés par Dot ; `OPENAI_CONTEXT_WINDOW` borne la fenêtre de tous les Dots.
-- « Appels annexes » (Automatisation) choisit le modèle des résumés : réglage du serveur, désactivé ou modèle dédié ; le Dot passe devant l'env.
+- « Appels annexes » (Automatisation) choisit le modèle des résumés et des questions de suivi : réglage du serveur, désactivé ou modèle dédié ; le Dot passe devant l'env ; `FOLLOWUPS_ENABLED=0` coupe globalement les questions de suivi.
 - `toolsEnabled` (le Wrench) est le seul interrupteur qui retire réellement les outils du schéma ; absent = actif.
 - Un Espace donne lecture **et** écriture ; la destination par défaut doit faire partie des Espaces autorisés.
 - Il n'y a pas de suppression de Dot dans l'API : duplication, renommage et désactivation seulement.

@@ -8,7 +8,7 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Agent** — Ici, `DotAgent` (`src/server/dot-agent.ts`) : la seule classe agent du fork, instanciée par Dot. Elle traduit un `RunAgentInput` en appels modèle et événements AG-UI.
 
-**Appels annexes** — Appels modèle qui ne répondent pas directement à l'utilisateur : résumé des notes de session et résumés de compaction. Modèle réglable par Dot (Automatisation → « Appels annexes », colonne `dots.auxModel`) ou par `AGENT_AUX_MODEL` / `AGENT_AUX_PROVIDER` / `AGENT_AUX_REASONING_EFFORT` ; repli sur le modèle de la conversation.
+**Appels annexes** — Appels modèle qui ne répondent pas directement à l'utilisateur : résumé des notes de session, résumés de compaction (native et magic) et génération des questions de suivi. Modèle réglable par Dot (Automatisation → « Appels annexes », colonne `dots.auxModel`) ou par `AGENT_AUX_MODEL` / `AGENT_AUX_PROVIDER` / `AGENT_AUX_REASONING_EFFORT` ; repli sur le modèle de la conversation. Les questions de suivi peuvent en plus être coupées globalement par `FOLLOWUPS_ENABLED=0`.
 
 **Append-only (runner)** — Mode de persistance des conversations depuis le 2026-12-19 : seuls les runs absents de `runner_runs` sont insérés, rien n'est réécrit depuis la mémoire.
 
@@ -34,7 +34,7 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Cerveau Operator** — Mémoire de développement en trois partitions Markdown, réservée aux sessions de travail. Jamais injectée dans les Dots publics.
 
-**Compaction** — Remplacement du milieu d'un transcript trop long par un résumé, en gardant le début et la fin. Déclenchement à 50 % de la fenêtre utilisable. Tout le milieu est lu, et un résumé déjà fait est réutilisé à l'identique.
+**Compaction** — Remplacement du milieu d'un transcript trop long par un résumé, en gardant le début et la fin. Déclenchement à 50 % de la fenêtre utilisable. Tout le milieu est lu, et un résumé déjà fait est réutilisé à l'identique. Un résumé vide ou tronqué (`finish_reason=length`) est rejeté sans être mémorisé ni appliqué (l'usage API reste compté).
 
 **Computer** — Ordinateur isolé par Dot (navigateur, fichiers, shell optionnel) dans un conteneur OpenBot piloté par un superviseur externe.
 
@@ -44,7 +44,7 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Cookie de session** — `nevadots-session` : identifiant aléatoire, `HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS. La session vit côté serveur et reste révocable.
 
-**Corpus (RAG)** — Base documentaire interrogeable par pré-recherche (`/rag/search`) et injectée en `REFERENCE DATA` dans le prompt. Optionnel, fail-open.
+**Corpus (RAG)** — Base documentaire interrogeable par pré-recherche (`/rag/search`) et injectée dans le contexte du tour (`[TURN CONTEXT]`, en-tête `REFERENCE DATA`). Seul `quality` (seuil BM25) déclenche l'injection ; `covered` seul ne suffit plus. Repli ancré sur le sujet du fil + les notes de session (1 200 car.). Optionnel, fail-open ; marqueur `Corpus · N extraits` dans le pied de réponse. Les questions de suivi peuvent être préchargées en RAM (`rag-prefetch.ts`).
 
 **Coût estimé** — Coût d'un tour ou d'une journée calculé à partir d'une table USD par million de tokens (`src/shared/pricing.ts`). Les modèles non tarifés rendent le total partiel.
 
@@ -104,19 +104,21 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 
 **Provider** — Endpoint compatible OpenAI (`/chat/completions`) : OpenCode, passerelle LiteLLM locale, OpenRouter, DeepSeek, etc. Clés chiffrées `enc2`.
 
+**Questions de suivi** — Jusqu'à 3 suggestions courtes générées en arrière-plan après un tour via les appels annexes, stockées par compte et par fil dans `thread_followups`, servies par `GET /api/conversations/:id/followups?after=<id>` et affichées sous la dernière réponse. Un clic envoie le texte exact comme message utilisateur. Coupées globalement par `FOLLOWUPS_ENABLED=0`, filtrées (pas d'URL/code/commande/chemin) et jamais journalisées en clair (compteur seulement).
+
 **Quota mensuel** — Plafond de coût par compte (`monthlyLimitUsd`). Atteint, les nouveaux tours sont refusés ; les lectures restent permises.
 
 **Rate-limit** — Limite par IP : 1 000 requêtes/min sur `/api/*` (`RATE_LIMIT_PER_MIN`), 5/min sur login, reset, bootstrap et suppression de compte.
 
-**Reasoning effort** — Niveau de réflexion demandé au modèle (`none`, `low`, `medium`, `high`). Réglable par Dot (`dots.reasoningEffort`).
+**Reasoning effort** — Niveau de réflexion demandé au modèle (`none`, `low`, `medium`, `high`, `max`, ou `auto`/`null` = heuristique locale). Réglable par Dot (`dots.reasoningEffort`).
 
 **Refresh (compte externe)** — Renouvellement automatique d'un jeton OAuth avec le `refresh_token` stocké chiffré (`src/server/external-accounts.ts`). Absent, seul un jeton manuel est possible.
 
 **Relance (appel modèle)** — Rejeu automatique de la même requête après un `408`, `429`, `500`, `502`, `503`, `504` ou une panne réseau : 2 fois au plus, en respectant `Retry-After`, jamais vers un backend loopback.
 
-**Résumé de session** — Résumé automatique des notes d'une conversation, produit par `SessionBrainSummarizer` (modèle des appels annexes) et réinjecté de façon bornée.
+**Résumé de session** — Extraction automatique de 0 à 3 nouvelles puces durables d'une conversation (sujet courant compris) par `SessionBrainSummarizer`, ajoutées aux notes existantes sans les écraser. Une réponse vide ou tronquée (`finish_reason=length`) est ignorée ; l'usage de l'appel reste compté.
 
-**Run (tour)** — Une exécution de l'agent, avec un `runId`, bornée à 200 itérations, 60 minutes et 1 $ estimé ; un flux muet plus de 5 min après son début est coupé.
+**Run (tour)** — Une exécution de l'agent, avec un `runId`, bornée à 200 itérations, 60 minutes et 1 $ estimé ; un flux muet plus de 5 min **après son premier morceau** est coupé.
 
 **Secret scellé (`enc2`)** — Format de chiffrement au repos : `enc2:<sel>:<iv>:<tag>:<chiffré>`, AES-256-GCM, clé dérivée de `SECRETS_KEY` par scrypt.
 
@@ -163,4 +165,5 @@ Glossaire alphabétique des termes employés dans le dépôt et dans cette docum
 - **Budget de contexte** et **compaction** règlent la taille du prompt ; **tool groups** règlent la taille du catalogue d'outils.
 - **Fail-closed** s'applique aux secrets et à l'auth ; **fail-open** s'applique aux services optionnels (RAG, recherche).
 - **`MESSAGES_SNAPSHOT`** est la clé de la reconnexion sans doublon.
-- **Prompt système** stable + **contexte du tour** après l'historique = cache fournisseur préservé ; **appels annexes** = résumés sur un modèle réglable.
+- **Prompt système** stable + **contexte du tour** après l'historique = cache fournisseur préservé ; **appels annexes** = notes, compaction et questions de suivi sur un modèle réglable.
+- Les **questions de suivi** sont stockées par fil/compte, affichées sous la dernière réponse et coupées par `FOLLOWUPS_ENABLED=0` ; le corpus peut être préchargé pour elles.

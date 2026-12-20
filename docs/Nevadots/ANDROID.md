@@ -1,8 +1,9 @@
 # Application Android (TWA)
 
 L'app Android est une **TWA** (Trusted Web Activity) : une coquille Android
-autour de `https://nevadots.neva-ci.pro`, sans barre d'URL. Elle ne contient
-pas le serveur — elle a besoin du site en ligne.
+autour de votre déploiement (`https://<votre-domaine>`), sans barre d'URL. Elle
+ne contient pas le serveur — elle a besoin du site en ligne. Le domaine configuré
+dans le projet (manifest, `assetlinks.json`, workflow) doit être remplacé par le vôtre.
 
 - Package : `pro.neva_ci.nevadots`
 - Nom : NevaDots
@@ -17,18 +18,18 @@ pas le serveur — elle a besoin du site en ligne.
 
 `Settings → Secrets and variables → Actions`, trois secrets :
 
-| Secret                      | Valeur                                             |
-| --------------------------- | -------------------------------------------------- |
-| `ANDROID_KEYSTORE_BASE64`   | `base64 -w0 OffLineFork/android/nevadots.keystore` |
-| `ANDROID_KEYSTORE_PASSWORD` | voir `OffLineFork/android/KEYSTORE_PASSWORD.txt`   |
-| `ANDROID_KEY_PASSWORD`      | le même mot de passe (clé et keystore identiques)  |
+| Secret                      | Valeur                                            |
+| --------------------------- | ------------------------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | `base64 -w0 <chemin-keystore>`                    |
+| `ANDROID_KEYSTORE_PASSWORD` | votre mot de passe de keystore                    |
+| `ANDROID_KEY_PASSWORD`      | le même mot de passe (clé et keystore identiques) |
 
 **Sauvegarde le keystore et son mot de passe hors du dépôt.** Sans eux, plus
 aucune mise à jour possible sur le Play Store (l'empreinte change).
 
 ## 2. Vérification du domaine (obligatoire)
 
-Chrome vérifie `https://nevadots.neva-ci.pro/.well-known/assetlinks.json`
+Chrome vérifie `https://<votre-domaine>/.well-known/assetlinks.json`
 **sans session**. Deux conditions :
 
 1. Le serveur le sert publiquement — c'est le cas (porte statique, fichier
@@ -48,7 +49,7 @@ Chrome vérifie `https://nevadots.neva-ci.pro/.well-known/assetlinks.json`
 
    puis `sudo nginx -t && sudo systemctl reload nginx`.
 
-Contrôle : `curl -s https://nevadots.neva-ci.pro/.well-known/assetlinks.json`
+Contrôle : `curl -s https://<votre-domaine>/.well-known/assetlinks.json`
 doit renvoyer le JSON (pas de redirection, pas de 403).
 
 ## 3. Construire l'APK
@@ -82,6 +83,6 @@ persiste.
 
 ## Mise à jour des icônes
 
-Les sources sont générées depuis `OffLineFork` (script local) :
+Les sources sont générées depuis un dossier local de travail non versionné (script local) :
 `app-icon-512.png` (84 % de la surface), `app-icon-maskable-512.png` (68 %,
 zone de sécurité), `app-icon-192.png`. Fond `#000016`.

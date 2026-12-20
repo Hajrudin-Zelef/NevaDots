@@ -16,7 +16,7 @@ Built with [CopilotKit](https://github.com/CopilotKit/CopilotKit) and [AG-UI](ht
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 ![Alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
-Host NevaDots on your own infrastructure. Conversations are persisted locally in SQLite by a durable SSE agent runner — no hosted Intelligence, no third-party service. Clone this fork and customize it however you want.
+Host NevaDots on your own infrastructure. Conversations are persisted locally in SQLite by a durable SSE agent runner — no hosted Intelligence. External model, search and speech providers are optional and configured by you.
 
 </div>
 
@@ -86,7 +86,7 @@ Ask a Dot to show a draft before saving it. A CopilotKit human-in-the-loop card 
 
 ### Connections
 
-Give a Dot tools from any MCP server, such as email, calendar, GitHub, or your own services. Read-only tools run on their own. Any other tool pauses for an **Approve & run** card in chat, and only your approval runs it. You can turn each tool on or off per Dot. See [Connections](docs/Nevadots/CONNECTIONS.md).
+Give a Dot tools from any MCP server, such as email, calendar, GitHub, or your own services. New tools start with **Ask first** enabled (`readOnlyHint` is informational only); an approval card pauses the call until you approve it, and only your approval runs it. You can toggle each tool and its approval requirement per Dot. See [Connections](docs/Nevadots/CONNECTIONS.md).
 
 ### Text and calls
 
@@ -147,42 +147,49 @@ git clone https://github.com/Hajrudin-Zelef/NevaDots.git
 cd NevaDots
 npm ci
 cp .env.example .env
+# Set ADMIN_MASTER_PASSWORD (required at boot) and a provider key/model
+# (or add keys later in Settings → API & Models).
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173**. You can create Spaces, write pages, and configure Dots before connecting services. To start chatting, add a provider key (`OPENAI_API_KEY` / `OPENAI_MODEL`, or configure keys in Settings → API & Models) and set `ADMIN_MASTER_PASSWORD` and `SECRETS_KEY` in `.env`.
+Open **http://127.0.0.1:5173**. You can create Spaces, write pages, and configure Dots before connecting services. To start chatting, add a provider key (`OPENAI_API_KEY` / `OPENAI_MODEL`, or configure keys in Settings → API & Models) and set `ADMIN_MASTER_PASSWORD` and `SECRETS_KEY` in `.env`; the server refuses to start without `ADMIN_MASTER_PASSWORD`.
 
 Conversations are persisted locally in SQLite — no Intelligence project. Authentication is an account plus a server session (set `ADMIN_MASTER_PASSWORD` in `.env` to bootstrap the first Admin account; the server refuses to start without it). `OWNER_TOKEN` is **no longer an authentication token**: it is only an optional legacy read fallback for secrets sealed before `SECRETS_KEY` (unnecessary on a fresh install). `SECRETS_KEY` is the only key that seals stored secrets (provider keys, MCP tokens, connector credentials); without it, storing a secret is refused.
 
 Do not run `copilotkit onboard` in this folder. NevaDots already contains its CopilotKit integration, and onboarding adds a second, generic one.
 
-See [Setup](docs/Nevadots/SETUP.md) for configuration, calls, the browser service, and Docker.
+See [Setup](docs/Nevadots/SETUP.md) for configuration, calls, the browser service, and Docker. The full French reference lives in [DOCUMENTATION/](DOCUMENTATION/00-accueil.md).
 
 ## Data and privacy
 
 Conversation messages, tool calls, and run events are persisted locally in SQLite. Nothing is sent to a hosted Intelligence service — this fork does not use one.
 
-The configured model provider receives conversation context, including authorized page content and tool results. Public-web research sends queries and selected URLs to Parallel by default; set `WEB_SEARCH_PROVIDER=disabled` to disable those tools. Speech integrations send data to their configured providers when used.
+The configured model provider receives conversation context, including authorized page content and tool results. Auxiliary calls (session notes, compaction summaries, follow-up questions) go to the configured auxiliary model — the turn model by default — and can be disabled for follow-ups with `FOLLOWUPS_ENABLED=0`. Public-web research sends queries and selected URLs to Parallel by default; set `WEB_SEARCH_PROVIDER=disabled` to disable those tools. Speech integrations send data to their configured providers when used.
 
 CopilotKit SDK telemetry collects usage metadata separately from conversation persistence. NevaDots also records bounded browser setup stages and first successful assistant activation with a random installation ID; the same opt-out flags disable this tracking and purge pending setup events. See [browser setup telemetry](docs/Nevadots/SETUP-TELEMETRY.md). See [usage tracking](docs/Nevadots/TELEMETRY.md). Set `COPILOTKIT_TELEMETRY_DISABLED=true` or `DO_NOT_TRACK=1` to opt out; see [CopilotKit telemetry](https://docs.copilotkit.ai/telemetry). Review [CopilotKit's privacy policy](https://www.copilotkit.ai/privacy-policy) and the policies and retention settings of each service you configure.
 
 ## Features
 
-| Area                       | Included                                                                                                          |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Spaces and Specialist Dots | Saved names, role instructions, and per-Dot research and memory permissions                                       |
-| Pages                      | Searchable library, visual editor, slash commands, autosave, and revision checks                                  |
-| Conversations              | React SDK chat, durable SSE agent runner, local SQLite persistence, page-specific conversations, and source links |
-| Slack                      | Dormant — upstream module not wired                                                                               |
-| Calls                      | WebRTC speech, delegated compute, bounded sessions, hangup, and timeline receipts                                 |
-| Background work            | Scheduled server-side turns in their original conversation, with pause and retry controls                         |
-| Browser                    | Separate read-only public-page service with page capture and navigation limits                                    |
-| Dot computers              | Per-Dot browser profiles, files, shell, takeover, permissions, and action records through OpenBot                 |
-| Connections                | Per-Dot MCP servers, per-tool access, and owner approval for non-read-only actions                                |
-| Appearance                 | System, light, and dark themes; dark colors are derived at build time from the light styles                       |
-| Memory                     | User-managed preferences that permitted Dots can use                                                              |
-| Automatic Learning         | Not used — this fork runs without hosted Intelligence                                                             |
-| Deployment                 | Local Node setup and separate application/browser containers                                                      |
+| Area                       | Included                                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spaces and Specialist Dots | Saved names, role instructions, and per-Dot research and memory permissions                                                                    |
+| Pages                      | Searchable library, visual editor, slash commands, autosave, and revision checks                                                               |
+| Conversations              | React SDK chat, durable SSE agent runner, local SQLite persistence, page-specific conversations, and source links                              |
+| Follow-up questions        | Up to 3 clickable suggestions after each answer, stored per account/thread, auxiliary-model generated, `FOLLOWUPS_ENABLED=0` to disable        |
+| Corpus (RAG)               | Optional external `/rag/search` retrieval, injected into turn context on `quality` (BM25), dialogue-anchored fallback, prefetch for follow-ups |
+| Skills                     | Local `data/skills` library, search/load/read tools, per-Dot and admin policy governance                                                       |
+| Accounts                   | Multi-user accounts with Admin/User roles, server sessions, per-account isolation, providers/models allowlists, monthly limits                 |
+| Slack                      | Dormant — upstream module not wired                                                                                                            |
+| Calls                      | WebRTC speech, delegated compute, bounded sessions, hangup, and timeline receipts                                                              |
+| Background work            | Scheduled server-side turns in their original conversation, with pause and retry controls                                                      |
+| Browser                    | Separate read-only public-page service with page capture and navigation limits                                                                 |
+| Dot computers              | Per-Dot browser profiles, files, shell, takeover, permissions, and action records through OpenBot                                              |
+| Connections                | Per-Dot MCP servers, per-tool access, owner approval by default for new tools; external accounts with direct reads and approved writes/OAuth   |
+| Auxiliary calls            | Session notes, compaction summaries and follow-up questions can use a lighter model per Dot or via `AGENT_AUX_*`                               |
+| Appearance                 | System, light, and dark themes; dark colors are derived at build time from the light styles                                                    |
+| Memory                     | User-managed preferences that permitted Dots can use                                                                                           |
+| Automatic Learning         | Not used — this fork runs without hosted Intelligence                                                                                          |
+| Deployment                 | Local Node setup and separate application/browser containers                                                                                   |
 
 Scheduled tasks run in their original conversation. If a worker stops or its lease expires during a run, NevaDots marks that run **Interrupted** and waits for an explicit retry. Review its pages and computer actions, then use **Retry after review** when appropriate. Completed effects may already be present even when a run has no final result.
 
@@ -190,11 +197,11 @@ Local checks cover setup, persistence, permissions, SDK failure handling, and br
 
 Automatic Learning is not used by this fork (no hosted Intelligence).
 
-This is a single-owner fork. Shared editing, invitations, and interactive page embeds are not included. Schedules are recurring instructions, not a complete goal or event-trigger system. Specialist Dots have separate roles and conversations; multi-Dot group conversations and automatic delegation are further work.
+NevaDots ships multi-user accounts with server sessions: an Admin manages accounts, per-account providers/models allowlists and optional monthly limits; each account's data is isolated (404 on another account's resource). Shared editing, invitations, and interactive page embeds are not included. Schedules are recurring instructions, not a complete goal or event-trigger system. Specialist Dots have separate roles and conversations; multi-Dot group conversations and automatic delegation are further work.
 
 ### Extending NevaDots
 
-- Add identity, Space membership, and shared page editing for multi-user deployments.
+- Add Space membership and shared page editing for finer collaboration.
 - Add richer page content.
 - Add event triggers and a persistent responsibility lifecycle.
 - Extend tools and approval flows for your own workflows.
