@@ -90,26 +90,37 @@ export async function searchRag(
   query: string,
   config: Pick<PlatformConfig, 'ragUrl' | 'ragKey' | 'ragTimeoutMs'>,
   signal?: AbortSignal,
+  options: { quiet?: boolean } = {},
 ): Promise<RagResult> {
+  // Préchargement silencieux : jamais le texte des questions préchauffées
+  // dans les logs. Par défaut, comportement et logs inchangés.
+  const log =
+    options.quiet === true
+      ? {
+          debug: (_message: string) => {},
+          info: (_message: string) => {},
+          warn: (_message: string) => {},
+        }
+      : console;
   const baseUrl = config.ragUrl?.trim();
   const trimmed = query.trim();
   if (!baseUrl) {
-    console.debug(`${TAG} non configuré (RAG_URL vide) — question ignorée`);
+    log.debug(`${TAG} non configuré (RAG_URL vide) — question ignorée`);
     return EMPTY_RAG;
   }
   if (!trimmed) {
-    console.debug(`${TAG} question vide — ignorée`);
+    log.debug(`${TAG} question vide — ignorée`);
     return EMPTY_RAG;
   }
   if (signal?.aborted) {
-    console.debug(`${TAG} tour déjà annulé avant la pré-recherche`);
+    log.debug(`${TAG} tour déjà annulé avant la pré-recherche`);
     return EMPTY_RAG;
   }
 
   const key = cacheKey(trimmed);
   const cached = readCache(key);
   if (cached) {
-    console.debug(
+    log.debug(
       `${TAG} cache: "${short(trimmed)}" → couvert=${cached.covered} (${cached.hits.length} extrait(s))`,
     );
     return cached;
@@ -137,7 +148,7 @@ export async function searchRag(
     });
     const elapsed = Date.now() - startedAt;
     if (!response.ok) {
-      console.warn(
+      log.warn(
         `${TAG} HTTP ${response.status} sur /rag/search après ${elapsed} ms — "${short(trimmed)}"`,
       );
       return EMPTY_RAG;
@@ -152,7 +163,7 @@ export async function searchRag(
     try {
       data = (await response.json()) as typeof data;
     } catch (error) {
-      console.warn(
+      log.warn(
         `${TAG} réponse JSON invalide après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
       );
       return EMPTY_RAG;
@@ -167,7 +178,7 @@ export async function searchRag(
         ? data.bm25Top
         : undefined;
     if (data.covered === false) {
-      console.info(
+      log.info(
         `${TAG} non couvert en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
       );
       const result: RagResult = {
@@ -181,7 +192,7 @@ export async function searchRag(
       return result;
     }
     if (data.covered !== true || !Array.isArray(data.hits)) {
-      console.warn(
+      log.warn(
         `${TAG} réponse inattendue en ${elapsed} ms (covered=${String(data.covered)}, hits=${Array.isArray(data.hits) ? 'array' : typeof data.hits}, version ${corpusVersion}) — "${short(trimmed)}"`,
       );
       return EMPTY_RAG;
@@ -197,7 +208,7 @@ export async function searchRag(
       }))
       .filter((hit) => hit.snippet.length > 0);
     if (!hits.length) {
-      console.warn(
+      log.warn(
         `${TAG} couvert sans extrait exploitable en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
       );
       const result: RagResult = {
@@ -211,11 +222,11 @@ export async function searchRag(
       return result;
     }
     if (!quality) {
-      console.info(
+      log.info(
         `${TAG} couvert mais bruit BM25 (quality=false, bm25=${bm25Top ?? '?'}) en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
       );
     } else {
-      console.info(
+      log.info(
         `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}, bm25=${bm25Top ?? '?'}) — "${short(trimmed)}"`,
       );
     }
@@ -231,15 +242,15 @@ export async function searchRag(
   } catch (error) {
     const elapsed = Date.now() - startedAt;
     if (timedOut) {
-      console.warn(
+      log.warn(
         `${TAG} timeout après ${timeoutMs} ms (${elapsed} ms écoulés) — "${short(trimmed)}"`,
       );
     } else if (signal?.aborted) {
-      console.debug(
+      log.debug(
         `${TAG} annulé avec le tour après ${elapsed} ms — "${short(trimmed)}"`,
       );
     } else {
-      console.warn(
+      log.warn(
         `${TAG} erreur réseau après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
       );
     }

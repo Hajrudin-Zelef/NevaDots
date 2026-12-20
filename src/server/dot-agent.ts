@@ -33,6 +33,7 @@ import {
   resolveAuxTarget,
 } from './aux-model.js';
 import { EMPTY_RAG, searchRag, type RagHit } from './rag.js';
+import { prefetchRagForThread, takePrefetchedRag } from './rag-prefetch.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
 import { classifyModelError } from './model-errors.js';
@@ -88,6 +89,7 @@ import {
   lastUserText,
   messageText,
   ragQueriesForTurn,
+  topicHint,
 } from './thread-context.js';
 import type { FollowUpScheduler } from './follow-ups.js';
 import {
@@ -1401,65 +1403,84 @@ export class DotAgent extends AbstractAgent {
                   console.warn(
                     `[corpus] ${dot.name}: documentsEnabled mais RAG_URL absent — aucun corpus`,
                   );
-                } else if (ragFallback.trim()) {
-                  try {
-                    // Question courante d'abord : en multi-messages le contexte
-                    // assemblé (ancre + 3 derniers) servait déjà de repli quand
-                    // le sujet dérive ; il est désormais enrichi des notes de
-                    // session. Au premier message les deux sont égaux : on
-                    // cherche quand même, sinon le 1er message n'est jamais
-                    // couvert.
-                    const fallbackQuery = ragFallback.trim();
-                    const firstQuery = ragPrimary.trim() || fallbackQuery;
-                    let rag = firstQuery
-                      ? await searchRag(
-                          firstQuery,
-                          this.config,
-                          controller.signal,
-                        )
-                      : EMPTY_RAG;
-                    if (
-                      !rag.quality &&
-                      fallbackQuery &&
-                      fallbackQuery !== firstQuery
-                    ) {
-                      rag = await searchRag(
-                        fallbackQuery,
-                        this.config,
-                        controller.signal,
+                } else {
+                  // Préchauffage : la question cliquée a déjà été cherchée
+                  // pendant que l'utilisateur lisait la réponse.
+                  const prefetched = takePrefetchedRag(
+                    input.threadId,
+                    userTurnText,
+                  );
+                  const prefetchHit = Boolean(prefetched?.quality);
+                  let rag =
+                    prefetched && prefetched.quality ? prefetched : undefined;
+                  const fallbackQuery = ragFallback.trim();
+                  if (!rag) {
+                    if (!fallbackQuery) {
+                      console.debug(
+                        `[corpus] ${dot.name}: tour sans texte — pas de pré-recherche`,
                       );
+                    } else {
+                      try {
+                        // Question courante d'abord : en multi-messages le contexte
+                        // assemblé (ancre + 3 derniers) servait déjà de repli quand
+                        // le sujet dérive ; il est désormais enrichi des notes de
+                        // session. Au premier message les deux sont égaux : on
+                        // cherche quand même, sinon le 1er message n'est jamais
+                        // couvert.
+                        const firstQuery = ragPrimary.trim() || fallbackQuery;
+                        rag = firstQuery
+                          ? await searchRag(
+                              firstQuery,
+                              this.config,
+                              controller.signal,
+                            )
+                          : EMPTY_RAG;
+                        if (
+                          !rag.quality &&
+                          fallbackQuery &&
+                          fallbackQuery !== firstQuery
+                        ) {
+                          rag = await searchRag(
+                            fallbackQuery,
+                            this.config,
+                            controller.signal,
+                          );
+                        }
+                      } catch (error) {
+                        console.error(
+                          `[corpus] ${dot.name}: pré-recherche échouée: ${error instanceof Error ? error.message : String(error)}`,
+                        );
+                      }
                     }
-                    if (rag.quality) {
-                      ragDocuments = rag.hits;
-                      ragDocumentsVersion = rag.corpusVersion;
-                      ragCorpusStats = {
-                        hits: rag.hits.length,
-                        version: rag.corpusVersion,
-                        ...(rag.bm25Top !== undefined
-                          ? { bm25Top: rag.bm25Top }
-                          : {}),
-                      };
+                  }
+                  if (rag?.quality) {
+                    ragDocuments = rag.hits;
+                    ragDocumentsVersion = rag.corpusVersion;
+                    ragCorpusStats = {
+                      hits: rag.hits.length,
+                      version: rag.corpusVersion,
+                      ...(rag.bm25Top !== undefined
+                        ? { bm25Top: rag.bm25Top }
+                        : {}),
+                    };
+                    if (prefetchHit) {
+                      console.info(
+                        `[corpus] prefetch hit — ${dot.name}: ${rag.hits.length} extrait(s) (version ${rag.corpusVersion}, bm25=${rag.bm25Top ?? '?'})`,
+                      );
+                    } else {
                       console.info(
                         `[corpus] ${dot.name}: ${rag.hits.length} extrait(s) injecté(s) (version ${rag.corpusVersion}, bm25=${rag.bm25Top ?? '?'})`,
                       );
-                    } else {
-                      console.debug(
-                        `[corpus] ${dot.name}: pas d'injection (${
-                          rag.covered
-                            ? `couvert mais bruit BM25, bm25=${rag.bm25Top ?? '?'}`
-                            : 'non couvert'
-                        })`,
-                      );
                     }
-                  } catch (error) {
-                    console.error(
-                      `[corpus] ${dot.name}: pré-recherche échouée: ${error instanceof Error ? error.message : String(error)}`,
+                  } else if (rag) {
+                    console.debug(
+                      `[corpus] ${dot.name}: pas d'injection (${
+                        rag.covered
+                          ? `couvert mais bruit BM25, bm25=${rag.bm25Top ?? '?'}`
+                          : 'non couvert'
+                      })`,
                     );
                   }
-                } else {
-                  console.debug(
-                    `[corpus] ${dot.name}: tour sans texte — pas de pré-recherche`,
-                  );
                 }
               }
             }
@@ -1881,6 +1902,26 @@ export class DotAgent extends AbstractAgent {
                                 lastAssistantId,
                                 suggestions,
                               );
+                          } catch {
+                            // La persistance des suggestions ne casse jamais le tour.
+                          }
+                          if (
+                            dot.documentsEnabled &&
+                            this.config.ragUrl &&
+                            suggestions.length > 0
+                          ) {
+                            try {
+                              prefetchRagForThread(
+                                input.threadId,
+                                suggestions,
+                                topicHint(input.messages, sessionNotes ?? ''),
+                                this.config,
+                              );
+                            } catch {
+                              // Le préchauffage est best-effort.
+                            }
+                          }
+                          try {
                             console.info(
                               `[followups] ${dot.name}: ${
                                 suggestions.length > 0
@@ -1889,7 +1930,7 @@ export class DotAgent extends AbstractAgent {
                               }`,
                             );
                           } catch {
-                            // La persistance des suggestions ne casse jamais le tour.
+                            // Log best-effort.
                           }
                         },
                       });

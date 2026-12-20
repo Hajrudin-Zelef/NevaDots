@@ -19,6 +19,7 @@ import { SqliteAgentRunner } from './sqlite-runner.js';
 import { SessionBrainStore } from './session-brain.js';
 import { SessionBrainSummarizer } from './session-brain-summarizer.js';
 import { ToolGroupState } from './tool-groups.js';
+import { clearRagPrefetch, clearRagPrefetchForThread } from './rag-prefetch.js';
 import { FollowUpScheduler } from './follow-ups.js';
 import { SkillLibrary } from './skills-library.js';
 import { voiceReceiptMessagePrefix } from '../shared/voice-receipt.js';
@@ -141,6 +142,7 @@ export class Platform {
       this.reportSessionBrain('delete', error);
     }
     this.toolGroups.clear(threadId);
+    clearRagPrefetchForThread(threadId);
     workspace.deleteThread(threadId);
     this.runner.deleteThread(threadId);
   }
@@ -159,6 +161,7 @@ export class Platform {
         this.reportSessionBrain('delete', error);
       }
       this.toolGroups.clear(conversation.id);
+      clearRagPrefetchForThread(conversation.id);
       workspace.deleteThread(conversation.id);
       this.runner.deleteThread(conversation.id);
     }
@@ -182,6 +185,7 @@ export class Platform {
       this.reportSessionBrain('purge', error);
     }
     this.toolGroups.clearAll();
+    clearRagPrefetch();
     this.workspace.deleteUserData(userId);
     this.store.deleteUserData(userId);
     this.runner.deleteUserThreads(userId);
