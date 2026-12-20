@@ -43,6 +43,7 @@ import {
 import { createCorpusTool, MAX_CORPUS_TOOL_CALLS } from './corpus-tool.js';
 import { prefetchRagForThread, takePrefetchedRag } from './rag-prefetch.js';
 import { recallTurnFacts, rememberTurnFacts } from './corpus-memory.js';
+import { rewriteCorpusQuery } from './corpus-rewrite.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
 import { classifyModelError } from './model-errors.js';
@@ -1509,6 +1510,18 @@ export class DotAgent extends AbstractAgent {
                 userTurnText,
                 sessionNotes ?? '',
               );
+            const rewriteUserTexts: string[] = [];
+            let rewriteLastAnswer = '';
+            for (const message of input.messages) {
+              const text = messageText(message).trim();
+              if (!text) continue;
+              if (message.role === 'user') rewriteUserTexts.push(text);
+              else if (message.role === 'assistant') rewriteLastAnswer = text;
+            }
+            const currentUserText = userTurnText.trim();
+            if (currentUserText && rewriteUserTexts.at(-1) === currentUserText)
+              rewriteUserTexts.pop();
+            const rewritePreviousUser = rewriteUserTexts.slice(-2);
             if (ragDocuments === null) {
               ragDocuments = [];
               ragDocumentsFreshness = {};
@@ -1552,11 +1565,79 @@ export class DotAgent extends AbstractAgent {
                               { limit: 6 },
                             )
                           : EMPTY_RAG;
+                        // Modèles sans outils : si la question courante n'est
+                        // pas couverte, le modèle annexe la reformule en une
+                        // requête autonome. Fail-open : échec → repli actuel.
+                        let rewritten = false;
+                        if (
+                          !rag.quality &&
+                          dot.documentsEnabled &&
+                          this.config.ragUrl &&
+                          !effectiveTools &&
+                          isContextualFollowUp(userTurnText)
+                        ) {
+                          try {
+                            const rewriteTarget = { ...effectiveTarget };
+                            const rewriteFetch = auxFetchFor(rewriteTarget);
+                            const rewrittenQuery = await rewriteCorpusQuery(
+                              {
+                                userText: userTurnText,
+                                previousUser: rewritePreviousUser,
+                                lastAnswer: rewriteLastAnswer,
+                              },
+                              {
+                                model: rewriteTarget.model,
+                                baseUrl: rewriteTarget.baseUrl,
+                                apiKey: rewriteTarget.apiKey,
+                                fetchImpl: rewriteFetch.fetch,
+                                signal: controller.signal,
+                                timeoutMs: Math.max(
+                                  this.config.ragTimeoutMs ?? 300,
+                                  3000,
+                                ),
+                                onUsage: (usage) => {
+                                  const served = rewriteFetch.servedModel();
+                                  try {
+                                    this.store.recordUsage({
+                                      ts: Date.now(),
+                                      dotId: dot.id,
+                                      model: served,
+                                      promptTokens: usage.promptTokens,
+                                      completionTokens: usage.completionTokens,
+                                      cachedTokens: usage.cachedTokens ?? 0,
+                                      costUsd: estimateCostUsd(
+                                        served,
+                                        usage.promptTokens,
+                                        usage.completionTokens,
+                                        usage.cachedTokens ?? 0,
+                                      ),
+                                    });
+                                  } catch {
+                                    // Usage best-effort.
+                                  }
+                                },
+                              },
+                            );
+                            if (rewrittenQuery) {
+                              rewritten = true;
+                              ragQuery = rewrittenQuery;
+                              rag = await searchRag(
+                                rewrittenQuery,
+                                this.config,
+                                controller.signal,
+                                { limit: 6, quiet: true },
+                              );
+                            }
+                          } catch {
+                            // La réécriture ne casse jamais le tour.
+                          }
+                        }
                         // Repli uniquement pour une question contextuelle courte
                         // et quand la question principale n'est pas couverte :
                         // jamais quand covered=true, quality=false (bruit BM25),
                         // pour ne pas réinjecter un ancien sujet du fil.
                         if (
+                          !rewritten &&
                           !rag.quality &&
                           !rag.covered &&
                           fallbackQuery &&
