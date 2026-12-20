@@ -716,6 +716,39 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
   app.get('/conversations/:id/capture', (c) =>
     c.json(c.get('workspace').capture(c.req.param('id'))),
   );
+  // Questions de suivi du dernier message assistant (lecture seule, portée
+  // au compte). `enabled` indique si la génération est active côté serveur.
+  app.get('/conversations/:id/followups', (c) => {
+    const params = z
+      .object({
+        id: z.string().min(1).max(200),
+        after: z.string().min(1).max(200),
+      })
+      .strict()
+      .safeParse({
+        id: c.req.param('id'),
+        after: c.req.query('after'),
+      });
+    if (!params.success)
+      return c.json(
+        { error: 'A conversation id and an after message id are required.' },
+        400,
+      );
+    const workspace = c.get('workspace');
+    try {
+      workspace.requireThread(params.data.id);
+    } catch {
+      return c.json({ error: 'Conversation not found.' }, 404);
+    }
+    const enabled =
+      (platform.config as unknown as { followUpsEnabled?: boolean })
+        .followUpsEnabled === true;
+    if (!enabled) return c.json({ suggestions: [], enabled: false });
+    return c.json({
+      suggestions: workspace.threadFollowUps(params.data.id, params.data.after),
+      enabled: true,
+    });
+  });
   // Renommage d'une conversation (Lot 2 du portage visuel OpenCode) : le
   // titre local est la source affichée (le runtime CopilotKit local ne
   // renvoie aucun nom — voir `WorkspaceStore.renameThread`).

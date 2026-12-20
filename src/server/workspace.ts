@@ -76,7 +76,8 @@ export class WorkspaceStore {
       CREATE TABLE IF NOT EXISTS captures(threadId TEXT PRIMARY KEY, value TEXT NOT NULL, user_id TEXT);
       CREATE TABLE IF NOT EXISTS thread_activity(threadId TEXT PRIMARY KEY, value TEXT NOT NULL, user_id TEXT);
       CREATE TABLE IF NOT EXISTS skill_usage(user_id TEXT NOT NULL, dotId TEXT NOT NULL, skillId TEXT NOT NULL, loads INTEGER NOT NULL DEFAULT 0, lastUsedAt INTEGER NOT NULL, PRIMARY KEY(user_id, dotId, skillId));
-      CREATE TABLE IF NOT EXISTS app_config(user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(user_id, key));`);
+      CREATE TABLE IF NOT EXISTS app_config(user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(user_id, key));
+      CREATE TABLE IF NOT EXISTS thread_followups(threadId TEXT NOT NULL, user_id TEXT NOT NULL, afterMessageId TEXT NOT NULL, suggestions TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(threadId, user_id));`);
     for (const [table, column, definition] of [
       ['spaces', 'user_id', 'TEXT'],
       ['dots', 'user_id', 'TEXT'],
@@ -294,6 +295,7 @@ export class WorkspaceStore {
       'thread_activity',
       'skill_usage',
       'app_config',
+      'thread_followups',
     ])
       this.db.prepare(`DELETE FROM ${table} WHERE user_id=?`).run(userId);
     this.db.prepare('DELETE FROM thread_bindings WHERE ownerId=?').run(userId);
@@ -972,6 +974,77 @@ export class WorkspaceStore {
       throw new Error('Conversation does not belong to this Dot and owner.');
     return thread;
   }
+  /** Suggestions de suivi (questions proposées après un message assistant). */
+  setThreadFollowUps(
+    threadId: string,
+    afterMessageId: string,
+    suggestions: string[],
+  ): void {
+    const userId = this.requireUser();
+    this.requireThread(threadId);
+    if (
+      !Array.isArray(suggestions) ||
+      suggestions.length > 3 ||
+      suggestions.some(
+        (item) =>
+          typeof item !== 'string' ||
+          item.trim().length === 0 ||
+          item.length > 160,
+      )
+    )
+      throw new Error('Invalid follow-up suggestions.');
+    const clean = suggestions.map((item) => item.trim());
+    if (!clean.length) {
+      this.deleteThreadFollowUps(threadId);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO thread_followups(threadId, user_id, afterMessageId, suggestions, createdAt)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(threadId, user_id) DO UPDATE SET
+           afterMessageId=excluded.afterMessageId,
+           suggestions=excluded.suggestions,
+           createdAt=excluded.createdAt`,
+      )
+      .run(threadId, userId, afterMessageId, JSON.stringify(clean), Date.now());
+  }
+
+  threadFollowUps(threadId: string, afterMessageId: string): string[] {
+    if (this.userId === null) return [];
+    const row = this.db
+      .prepare(
+        'SELECT afterMessageId, suggestions FROM thread_followups WHERE threadId=? AND user_id=?',
+      )
+      .get(threadId, this.userId) as
+      { afterMessageId?: string; suggestions?: string } | undefined;
+    if (!row || row.afterMessageId !== afterMessageId) return [];
+    const parsed = safeJsonParse<unknown>(
+      row.suggestions ?? '',
+      null,
+      'thread_followups.suggestions',
+    );
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length > 3 ||
+      parsed.some(
+        (item) =>
+          typeof item !== 'string' ||
+          item.trim().length === 0 ||
+          item.length > 160,
+      )
+    )
+      return [];
+    return parsed as string[];
+  }
+
+  deleteThreadFollowUps(threadId: string): void {
+    const userId = this.requireUser();
+    this.db
+      .prepare('DELETE FROM thread_followups WHERE threadId=? AND user_id=?')
+      .run(threadId, userId);
+  }
+
   deleteThread(id: string): boolean {
     this.requireUser();
     const exists = this.conversations().some((thread) => thread.id === id);
@@ -990,6 +1063,9 @@ export class WorkspaceStore {
       .run(id, this.userId);
     this.db
       .prepare('DELETE FROM thread_activity WHERE threadId=? AND user_id=?')
+      .run(id, this.userId);
+    this.db
+      .prepare('DELETE FROM thread_followups WHERE threadId=? AND user_id=?')
       .run(id, this.userId);
     return true;
   }
