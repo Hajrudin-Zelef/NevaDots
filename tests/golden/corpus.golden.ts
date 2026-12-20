@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { searchRag } from '../../src/server/rag.js';
-import { CORPUS_RULES, slimDocuments } from '../../src/server/agent-prompt.js';
+import { corpusRules, slimDocuments } from '../../src/server/agent-prompt.js';
 
 /**
  * Questions d'or — garde-fou du corpus et de la directive.
@@ -205,7 +205,7 @@ async function ask(question: string): Promise<string> {
           role: 'system',
           content:
             'You are a specialist assistant. Answer in French, concisely, using the reference data when it answers. ' +
-            `${CORPUS_RULES} ` +
+            `${corpusRules({ toolAvailable: false })} ` +
             dateLine,
         },
         {

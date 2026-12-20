@@ -38,6 +38,9 @@ it('déduit la famille du nom d’outil', () => {
   expect(iconKindForStep(step({ id: 'a', toolName: 'search_web' }))).toBe(
     'search',
   );
+  expect(iconKindForStep(step({ id: 'a', toolName: 'search_corpus' }))).toBe(
+    'search',
+  );
   expect(iconKindForStep(step({ id: 'a', toolName: 'web_fetch' }))).toBe('web');
   expect(iconKindForStep(step({ id: 'a', toolName: 'read_pdf' }))).toBe('pdf');
   expect(iconKindForStep(step({ id: 'a', toolName: 'generate_image' }))).toBe(

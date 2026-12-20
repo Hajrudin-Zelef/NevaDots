@@ -33,6 +33,7 @@ import {
   resolveAuxTarget,
 } from './aux-model.js';
 import { EMPTY_RAG, searchRag, type RagFreshness, type RagHit } from './rag.js';
+import { createCorpusTool, MAX_CORPUS_TOOL_CALLS } from './corpus-tool.js';
 import { prefetchRagForThread, takePrefetchedRag } from './rag-prefetch.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
@@ -785,6 +786,7 @@ export class DotAgent extends AbstractAgent {
         // la pré-recherche n'a pas eu lieu) — exposé dans les stats du message.
         let ragCorpusStats:
           { hits: number; version: string; bm25Top?: number } | undefined;
+        let ragCorpusVersion = 'unknown';
         const emitReasoning = (event: BaseEvent) => {
           if (finished || reasoningClosed) return;
           try {
@@ -1321,8 +1323,29 @@ export class DotAgent extends AbstractAgent {
         // Le watcher aborte le run si le flag ou la politique change : figer
         // ici permet de retirer réellement les outils du schéma quand OFF.
         const skillsActive = skillsAllowed();
+        const corpusToolBudget = { used: 0, max: MAX_CORPUS_TOOL_CALLS };
         const coreServerTools: ToolDefinition[] = [
           ...pageTools(pages),
+          ...(dot.documentsEnabled && this.config.ragUrl
+            ? [
+                createCorpusTool({
+                  config: this.config,
+                  signal: controller.signal,
+                  budget: corpusToolBudget,
+                  onFacts: (hits) => {
+                    if (!hits.length) return;
+                    const current = ragCorpusStats;
+                    ragCorpusStats = {
+                      hits: (current?.hits ?? 0) + hits.length,
+                      version: current?.version ?? ragCorpusVersion,
+                      ...(current?.bm25Top !== undefined
+                        ? { bm25Top: current.bm25Top }
+                        : {}),
+                    };
+                  },
+                }),
+              ]
+            : []),
           ...(dot.projectMemoryAllowed !== false
             ? [
                 projectMemoryNoteTool({
@@ -1539,6 +1562,7 @@ export class DotAgent extends AbstractAgent {
                       }
                     }
                   }
+                  if (rag) ragCorpusVersion = rag.corpusVersion;
                   if (rag?.quality) {
                     ragDocuments = rag.hits;
                     ragDocumentsFreshness = {

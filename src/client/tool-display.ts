@@ -55,6 +55,7 @@ const TOOL_KINDS: Record<string, ToolIconKind> = {
   list_space_pages: 'list',
   search_web: 'search',
   web_search: 'search',
+  search_corpus: 'search',
   web_fetch: 'web',
   read_public_page: 'web',
   read_pdf: 'pdf',

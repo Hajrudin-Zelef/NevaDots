@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPromptParts,
   buildSystemPrompt,
+  corpusRules,
   MEMORY_BUDGET,
   PAGE_BUDGET,
   slimMemories,
@@ -492,10 +493,44 @@ describe('agent-prompt (corpus documents)', () => {
     expect(buildPromptParts(base).system).not.toContain('CORPUS —');
   });
 
-  it('garde le plafond sous 8300 quand le corpus est actif', () => {
+  it('garde le plafond sous 8500 quand le corpus est actif', () => {
     const { system } = buildPromptParts({ ...base, corpusEnabled: true });
-    expect(system.length).toBeLessThan(8300);
+    expect(system.length).toBeLessThan(8500);
     expect(system.length).toBeGreaterThan(8000);
+  });
+
+  it('ajoute la consigne search_corpus seulement quand les outils sont disponibles', () => {
+    const withTools = buildPromptParts({ ...base, corpusEnabled: true });
+    expect(withTools.system).toContain('search_corpus');
+    expect(withTools.system).toContain('at most twice per turn');
+    expect(corpusRules({ toolAvailable: true })).toContain(
+      'self-contained query',
+    );
+    const withoutTools = buildPromptParts({
+      ...base,
+      corpusEnabled: true,
+      toolsAvailable: false,
+    });
+    expect(withoutTools.system).not.toContain('search_corpus');
+    expect(corpusRules({ toolAvailable: false })).not.toContain(
+      'search_corpus',
+    );
+  });
+
+  it('garde le prompt système identique entre tours avec search_corpus', () => {
+    const a = buildPromptParts({
+      ...base,
+      corpusEnabled: true,
+      sessionNotes: '',
+    });
+    const b = buildPromptParts({
+      ...base,
+      corpusEnabled: true,
+      sessionNotes: '- note',
+      documents: [{ title: 't', path: 'p', snippet: 'Fait.' }],
+    });
+    expect(b.system).toBe(a.system);
+    expect(b.system).toContain('search_corpus');
   });
 
   it('restaure la phrase coupée et cadre cohérence, corrections et style', () => {

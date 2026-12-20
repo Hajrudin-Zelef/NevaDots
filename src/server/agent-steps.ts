@@ -18,6 +18,7 @@ const STEP_LABELS: Record<string, string> = {
   external_service_call: 'Appel à un service externe',
   request_connection_action: 'Action de connexion',
   load_tools: 'Chargement d’outils',
+  search_corpus: 'Recherche dans le corpus',
   search_skills: 'Recherche de skills',
   load_skill: 'Chargement d’un skill',
   read_skill_file: 'Lecture d’un fichier de skill',
