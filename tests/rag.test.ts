@@ -186,6 +186,61 @@ describe('rag client (fail-open)', () => {
     await searchRag('  question identique ', config);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it('expose les champs de fraîcheur NWS sans casser corpusVersion', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          corpusVersion: 'v2026-12-01',
+          corpusUpdatedAt: '2026-12-20',
+          indexedAt: '2026-12-20T18:01:00Z',
+          latestCollection: 'collect-261220-veille-ia',
+          recencyMatch: true,
+          covered: true,
+          quality: true,
+          bm25Top: 10.263,
+          hits: [
+            {
+              title: 'Gemini Helium',
+              path: 'collect-261220-veille-ia/gemini-helium.md',
+              snippet: 'Gemini Helium est disponible aujourd’hui.',
+            },
+          ],
+        }),
+      ),
+    );
+    const result = await searchRag(
+      'Quels sont les derniers modèles Gemini annoncés ?',
+      config,
+    );
+    expect(result).toMatchObject({
+      corpusVersion: 'v2026-12-01',
+      corpusUpdatedAt: '2026-12-20',
+      indexedAt: '2026-12-20T18:01:00Z',
+      latestCollection: 'collect-261220-veille-ia',
+      recencyMatch: true,
+      quality: true,
+    });
+  });
+
+  it('omet les champs de fraîcheur absents (ancien service)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          corpusVersion: 'v1',
+          covered: true,
+          hits: [{ title: 'T', path: 'p', snippet: 'S' }],
+        }),
+      ),
+    );
+    const result = await searchRag('question ancien service', config);
+    expect(result.corpusUpdatedAt).toBeUndefined();
+    expect(result.indexedAt).toBeUndefined();
+    expect(result.latestCollection).toBeUndefined();
+    expect(result.recencyMatch).toBeUndefined();
+  });
+
   it('ignore un signal déjà annulé', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

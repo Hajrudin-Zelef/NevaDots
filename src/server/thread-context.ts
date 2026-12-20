@@ -34,25 +34,35 @@ export function lastUserText(messages: RunAgentInput['messages']): string {
   return '';
 }
 
+/** Motifs d'une question courte qui s'appuie sur le tour précédent. */
+const FOLLOW_UP_RE =
+  /\b(?:ça|cela|ceci|ce modèle|ces modèles|cette version|celui|celle|ceux|celles|combien|pareil|plus récent|plus récente|encore|autre|autres|le prix|la date|lequel|laquelle|lesquels|lesquelles)\b|^\s*(?:et|mais|donc|alors|pour|sur|dans|avec|sans)\b/i;
+
+function isContextualFollowUp(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 240) return false;
+  return FOLLOW_UP_RE.test(trimmed);
+}
+
 /**
- * Repli historique : les 3 derniers messages utilisateur + le premier message
- * substantiel (ancre de sujet), borné à 1200 caractères. Sans le message
- * assistant (ses saluts/réponses diluent la requête).
+ * Textes utilisateur précédant la question courante (2 max), pour résoudre
+ * uniquement les références courantes (« et le prix ? », « combien ? »).
  */
-function messageRagQuery(messages: RunAgentInput['messages']): string {
-  const userTexts: string[] = [];
-  let anchor = '';
+function previousUserMessages(
+  messages: RunAgentInput['messages'],
+  currentText: string,
+): string[] {
+  const texts: string[] = [];
   for (const message of messages) {
     if (message.role !== 'user') continue;
     const text = messageText(message).trim();
-    if (!text) continue;
-    if (!anchor && text.split(/\s+/).length >= 4) anchor = text;
-    userTexts.push(text);
+    if (text) texts.push(text);
   }
-  const recent = userTexts.slice(-3);
-  const parts =
-    anchor && !recent.includes(anchor) ? [anchor, ...recent] : recent;
-  return parts.join(' ').slice(0, FALLBACK_MAX_CHARS);
+  const current = currentText.trim();
+  if (current && texts.length && texts[texts.length - 1] === current)
+    texts.pop();
+  return texts.slice(-2);
 }
 
 /**
@@ -99,18 +109,23 @@ export function ragQueriesForTurn(
   userText: string,
   notes: string,
 ): { primary: string; fallback: string } {
-  const messagesQuery = messageRagQuery(messages);
+  const current = userText.trim();
+  const contextual = isContextualFollowUp(current);
   const notesPart = usefulNotes(notes, NOTES_BUDGET_CHARS);
-  let fallback = messagesQuery;
-  if (notesPart) {
-    const messagesBudget = Math.max(
+  let fallback = current;
+  if (contextual) {
+    const previous = previousUserMessages(messages, current);
+    const budget = Math.max(
       0,
-      FALLBACK_MAX_CHARS - notesPart.length - 1,
+      FALLBACK_MAX_CHARS - (notesPart ? notesPart.length + 1 : 0),
     );
-    const head = messagesQuery.slice(0, messagesBudget).trimEnd();
-    fallback = head ? `${head} ${notesPart}` : notesPart;
+    const prevBudget = Math.max(0, budget - current.length - (current ? 1 : 0));
+    const previousPart = previous.join(' ').slice(0, prevBudget).trim();
+    const context = [previousPart, current].filter(Boolean).join(' ');
+    const head = context.slice(0, budget).trimEnd();
+    fallback = head && notesPart ? `${head} ${notesPart}` : head || notesPart;
   }
-  const primary = userText.trim() || fallback;
+  const primary = current || fallback;
   return { primary, fallback };
 }
 
@@ -119,27 +134,18 @@ export function topicHint(
   messages: RunAgentInput['messages'],
   notes: string,
 ): string {
-  let anchor = '';
+  let latest = '';
   for (const message of messages) {
     if (message.role !== 'user') continue;
     const text = messageText(message).trim();
-    if (!text) continue;
-    if (text.split(/\s+/).length >= 4) {
-      anchor = text;
-      break;
-    }
-    if (!anchor) anchor = text;
+    if (text) latest = text;
   }
   const notesHint = usefulNotes(notes, TOPIC_HINT_NOTES_CHARS);
-  const separator = anchor && notesHint ? 1 : 0;
+  const separator = latest && notesHint ? 1 : 0;
   const anchorBudget = Math.max(
     0,
     TOPIC_HINT_MAX_CHARS - notesHint.length - separator,
   );
-  const anchorPart = anchor.slice(0, anchorBudget).trim();
-  return [anchorPart, notesHint]
-    .filter(Boolean)
-    .join(' ')
-    .slice(0, TOPIC_HINT_MAX_CHARS)
-    .trim();
+  const anchorPart = latest.slice(0, anchorBudget).trim();
+  return [anchorPart, notesHint].filter(Boolean).join(' ').trim();
 }

@@ -9,7 +9,19 @@ export interface RagHit {
   dates?: string;
 }
 
-export interface RagResult {
+/** Métadonnées de fraîcheur exposées par NWS (optionnelles, compat ancien service). */
+export interface RagFreshness {
+  /** Dernière mise à jour du contenu indexé (date/heure ISO). */
+  corpusUpdatedAt?: string;
+  /** Dernier build d'index (date/heure ISO). */
+  indexedAt?: string;
+  /** Dernière collection importée. */
+  latestCollection?: string;
+  /** Vrai si NWS a classé la requête comme intention de fraîcheur. */
+  recencyMatch?: boolean;
+}
+
+export interface RagResult extends RagFreshness {
   covered: boolean;
   /**
    * Signal d'injection : `quality` (BM25 au-dessus du seuil du service),
@@ -69,6 +81,18 @@ function writeCache(key: string, result: RagResult): void {
     if (oldest !== undefined) cache.delete(oldest);
   }
   cache.set(key, { at: Date.now(), result });
+}
+
+function freshnessLog(freshness: RagFreshness): string {
+  return [
+    freshness.corpusUpdatedAt ? `updated=${freshness.corpusUpdatedAt}` : '',
+    freshness.indexedAt ? `indexed=${freshness.indexedAt}` : '',
+    freshness.latestCollection ? `latest=${freshness.latestCollection}` : '',
+    freshness.recencyMatch ? 'recency=true' : '',
+  ]
+    .filter(Boolean)
+    .map((part) => `, ${part}`)
+    .join('');
 }
 
 /** Vide le cache (tests, changement de corpus). */
@@ -158,6 +182,10 @@ export async function searchRag(
       quality?: unknown;
       bm25Top?: unknown;
       corpusVersion?: unknown;
+      corpusUpdatedAt?: unknown;
+      indexedAt?: unknown;
+      latestCollection?: unknown;
+      recencyMatch?: unknown;
       hits?: unknown;
     };
     try {
@@ -177,6 +205,22 @@ export async function searchRag(
       typeof data.bm25Top === 'number' && Number.isFinite(data.bm25Top)
         ? data.bm25Top
         : undefined;
+    const optionalText = (value: unknown, max: number): string | undefined => {
+      if (typeof value !== 'string') return undefined;
+      const clean = value.trim();
+      return clean ? clean.slice(0, max) : undefined;
+    };
+    const corpusUpdatedAt = optionalText(data.corpusUpdatedAt, 80);
+    const indexedAt = optionalText(data.indexedAt, 80);
+    const latestCollection = optionalText(data.latestCollection, 160);
+    const recencyMatch =
+      typeof data.recencyMatch === 'boolean' ? data.recencyMatch : undefined;
+    const freshness: RagFreshness = {
+      ...(corpusUpdatedAt ? { corpusUpdatedAt } : {}),
+      ...(indexedAt ? { indexedAt } : {}),
+      ...(latestCollection ? { latestCollection } : {}),
+      ...(recencyMatch !== undefined ? { recencyMatch } : {}),
+    };
     if (data.covered === false) {
       log.info(
         `${TAG} non couvert en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
@@ -186,6 +230,7 @@ export async function searchRag(
         quality: false,
         bm25Top,
         corpusVersion,
+        ...freshness,
         hits: [],
       };
       writeCache(key, result);
@@ -216,18 +261,20 @@ export async function searchRag(
         quality: false,
         bm25Top,
         corpusVersion,
+        ...freshness,
         hits: [],
       };
       writeCache(key, result);
       return result;
     }
+    const freshLog = freshnessLog(freshness);
     if (!quality) {
       log.info(
-        `${TAG} couvert mais bruit BM25 (quality=false, bm25=${bm25Top ?? '?'}) en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
+        `${TAG} couvert mais bruit BM25 (quality=false, bm25=${bm25Top ?? '?'}) en ${elapsed} ms (version ${corpusVersion}${freshLog}) — "${short(trimmed)}"`,
       );
     } else {
       log.info(
-        `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}, bm25=${bm25Top ?? '?'}) — "${short(trimmed)}"`,
+        `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}${freshLog}, bm25=${bm25Top ?? '?'}) — "${short(trimmed)}"`,
       );
     }
     const result: RagResult = {
@@ -235,6 +282,7 @@ export async function searchRag(
       quality,
       bm25Top,
       corpusVersion,
+      ...freshness,
       hits,
     };
     writeCache(key, result);

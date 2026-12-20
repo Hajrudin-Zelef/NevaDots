@@ -32,7 +32,7 @@ import {
   effectiveAuxConfig,
   resolveAuxTarget,
 } from './aux-model.js';
-import { EMPTY_RAG, searchRag, type RagHit } from './rag.js';
+import { EMPTY_RAG, searchRag, type RagFreshness, type RagHit } from './rag.js';
 import { prefetchRagForThread, takePrefetchedRag } from './rag-prefetch.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
 import { modelSupportsTools } from './model-capabilities.js';
@@ -1438,7 +1438,7 @@ export class DotAgent extends AbstractAgent {
         // Corpus : une seule recherche par tour, fail-open (jamais bloquant).
         // null = pas encore tenté ; [] = tenté sans couverture.
         let ragDocuments: RagHit[] | null = null;
-        let ragDocumentsVersion = '';
+        let ragDocumentsFreshness: RagFreshness = {};
         this.inner = new BuiltInAgent({
           type: 'tanstack',
           factory: async (ctx) => {
@@ -1475,7 +1475,7 @@ export class DotAgent extends AbstractAgent {
               );
             if (ragDocuments === null) {
               ragDocuments = [];
-              ragDocumentsVersion = '';
+              ragDocumentsFreshness = {};
               if (dot.documentsEnabled) {
                 if (!this.config.ragUrl) {
                   console.warn(
@@ -1513,8 +1513,13 @@ export class DotAgent extends AbstractAgent {
                               controller.signal,
                             )
                           : EMPTY_RAG;
+                        // Repli uniquement pour une question contextuelle courte
+                        // et quand la question principale n'est pas couverte :
+                        // jamais quand covered=true, quality=false (bruit BM25),
+                        // pour ne pas réinjecter un ancien sujet du fil.
                         if (
                           !rag.quality &&
+                          !rag.covered &&
                           fallbackQuery &&
                           fallbackQuery !== firstQuery
                         ) {
@@ -1533,7 +1538,18 @@ export class DotAgent extends AbstractAgent {
                   }
                   if (rag?.quality) {
                     ragDocuments = rag.hits;
-                    ragDocumentsVersion = rag.corpusVersion;
+                    ragDocumentsFreshness = {
+                      ...(rag.corpusUpdatedAt
+                        ? { corpusUpdatedAt: rag.corpusUpdatedAt }
+                        : {}),
+                      ...(rag.indexedAt ? { indexedAt: rag.indexedAt } : {}),
+                      ...(rag.latestCollection
+                        ? { latestCollection: rag.latestCollection }
+                        : {}),
+                      ...(rag.recencyMatch !== undefined
+                        ? { recencyMatch: rag.recencyMatch }
+                        : {}),
+                    };
                     ragCorpusStats = {
                       hits: rag.hits.length,
                       version: rag.corpusVersion,
@@ -1541,13 +1557,26 @@ export class DotAgent extends AbstractAgent {
                         ? { bm25Top: rag.bm25Top }
                         : {}),
                     };
+                    const freshnessLog = [
+                      rag.corpusUpdatedAt
+                        ? `updated=${rag.corpusUpdatedAt}`
+                        : '',
+                      rag.indexedAt ? `indexed=${rag.indexedAt}` : '',
+                      rag.latestCollection
+                        ? `latest=${rag.latestCollection}`
+                        : '',
+                      rag.recencyMatch ? 'recency=true' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', ');
+                    const suffix = freshnessLog ? `, ${freshnessLog}` : '';
                     if (prefetchHit) {
                       console.info(
-                        `[corpus] prefetch hit — ${dot.name}: ${rag.hits.length} extrait(s) (version ${rag.corpusVersion}, bm25=${rag.bm25Top ?? '?'})`,
+                        `[corpus] prefetch hit — ${dot.name}: ${rag.hits.length} extrait(s) (version ${rag.corpusVersion}${suffix}, bm25=${rag.bm25Top ?? '?'})`,
                       );
                     } else {
                       console.info(
-                        `[corpus] ${dot.name}: ${rag.hits.length} extrait(s) injecté(s) (version ${rag.corpusVersion}, bm25=${rag.bm25Top ?? '?'})`,
+                        `[corpus] ${dot.name}: ${rag.hits.length} extrait(s) injecté(s) (version ${rag.corpusVersion}${suffix}, bm25=${rag.bm25Top ?? '?'})`,
                       );
                     }
                   } else if (rag) {
@@ -1591,7 +1620,7 @@ export class DotAgent extends AbstractAgent {
               replyStyle: initialSettings.replyStyle,
               replyLanguage: initialSettings.replyLanguage,
               documents: ragDocuments ?? [],
-              documentsVersion: ragDocumentsVersion,
+              documentsFreshness: ragDocumentsFreshness,
             });
             // Phase 9 : stratégie de compaction par Dot (défaut : native).
             const compact =

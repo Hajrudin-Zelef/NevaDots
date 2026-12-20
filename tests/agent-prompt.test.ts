@@ -387,7 +387,7 @@ describe('agent-prompt (corpus documents)', () => {
   it('injecte les faits sans titre, sans date et sans source, du plus récent au plus ancien', () => {
     const prompt = buildSystemPrompt({
       ...base,
-      documentsVersion: '2026-11-21',
+      documentsFreshness: { corpusUpdatedAt: '2026-11-21' },
       documents: [
         {
           title: 'GPT-6.1 Terra — AlphaCorp AI',
@@ -417,6 +417,42 @@ describe('agent-prompt (corpus documents)', () => {
     expect(prompt.indexOf('$8/$40')).toBeLessThan(
       prompt.indexOf('still GPT-6 Astra'),
     );
+  });
+
+  it('utilise la fraîcheur NWS au lieu de corpusVersion dans le prompt', () => {
+    const hits = [
+      {
+        title: 'Gemini Helium',
+        path: 'collect-261220-veille-ia/gemini-helium.md',
+        snippet: 'Gemini Helium est disponible aujourd’hui.',
+        dates: '2026-12-20',
+      },
+    ];
+    const fresh = buildSystemPrompt({
+      ...base,
+      documents: hits,
+      documentsFreshness: {
+        corpusUpdatedAt: '2026-12-20',
+        indexedAt: '2026-12-20T18:01:00Z',
+        latestCollection: 'collect-261220-veille-ia',
+      },
+    });
+    expect(fresh).toContain('current as of 2026-12-20');
+    expect(fresh).not.toContain('v2026-12-01');
+    expect(fresh).not.toContain('collect-261220');
+    const indexedOnly = buildSystemPrompt({
+      ...base,
+      documents: hits,
+      documentsFreshness: { indexedAt: '2026-12-20T18:01:00Z' },
+    });
+    expect(indexedOnly).toContain('current as of 2026-12-20');
+    const withoutFreshness = buildSystemPrompt({
+      ...base,
+      documents: hits,
+      documentsFreshness: {},
+    });
+    expect(withoutFreshness).toContain('REFERENCE DATA');
+    expect(withoutFreshness).not.toContain('current as of');
   });
 
   it('omet la section quand aucun extrait n’est fourni', () => {

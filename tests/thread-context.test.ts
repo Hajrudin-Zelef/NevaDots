@@ -77,7 +77,7 @@ describe('thread-context — ancrage RAG sur le fil et les notes', () => {
     expect(queries.primary.length).toBeLessThanOrEqual(1200);
   });
 
-  it('sans notes : repli identique à l’ancien ragQueryText', () => {
+  it('sans notes : repli limité aux deux messages utilisateur précédents + question', () => {
     const messages: RunAgentInput['messages'] = [
       msg('u1', 'user', 'Bonjour'),
       msg('a1', 'assistant', 'Salut'),
@@ -93,6 +93,24 @@ describe('thread-context — ancrage RAG sur le fil et les notes', () => {
     );
   });
 
+  it.each([
+    "Nous sommes a quel date aujourd'hui ?",
+    'Google a fait sorti un modèle dernièrement ?',
+    'Quels sont les derniers modèles Gemini annoncés ?',
+    'Depuis 2025 il non pas fait sorti de nouveau modeles?',
+  ])('ne ramène pas l’ancien fil pour la question autonome %s', (question) => {
+    const messages: RunAgentInput['messages'] = [
+      msg('u0', 'user', 'Salut comment tu va?'),
+      msg('u1', 'user', "Nous sommes a quel date aujourd'hui ?"),
+      msg('u2', 'user', 'Google a fait sorti un modèle dernièrement ?'),
+    ];
+    const queries = ragQueriesForTurn(messages, question, '- note ancienne');
+    expect(queries.primary).toBe(question);
+    expect(queries.fallback).toBe(question);
+    expect(queries.fallback).not.toContain('Salut comment');
+    expect(queries.fallback).not.toContain('note ancienne');
+  });
+
   it('borne le repli à 1200 caractères', () => {
     const huge = 'mot '.repeat(5000);
     const messages: RunAgentInput['messages'] = [
@@ -100,19 +118,22 @@ describe('thread-context — ancrage RAG sur le fil et les notes', () => {
       msg('u2', 'user', huge),
       msg('u3', 'user', huge),
     ];
-    const queries = ragQueriesForTurn(messages, 'Question', '- note');
+    const queries = ragQueriesForTurn(messages, 'Combien de GPU ?', '- note');
     expect(queries.fallback.length).toBeLessThanOrEqual(1200);
+    expect(queries.fallback).toContain('Combien de GPU ?');
   });
 
-  it('topicHint est borné à 300 caractères et garde ancre + notes', () => {
+  it('topicHint est borné à 300 caractères et utilise le message le plus récent', () => {
     const messages: RunAgentInput['messages'] = [
-      msg('u1', 'user', 'Parle-moi de Kimi K3 en local'),
+      msg('u1', 'user', 'Salut comment tu va?'),
+      msg('u2', 'user', 'Quels sont les derniers modèles Gemini annoncés ?'),
     ];
     const hint = topicHint(
       messages,
       '# Session notes\n\n- Kimi K3 est un MoE\n- GGUF et Hugging Face\n',
     );
-    expect(hint).toContain('Kimi');
+    expect(hint).toContain('Gemini');
+    expect(hint).not.toContain('Salut comment');
     expect(hint).toContain('MoE');
     expect(hint.length).toBeLessThanOrEqual(300);
   });

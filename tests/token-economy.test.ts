@@ -51,7 +51,7 @@ describe('lot tokens — 1. préfixe stable entre les tours', () => {
       } as never,
       suggestedSkills: [{ id: 'pdf', why: 'mot-clé pdf' }] as never,
       documents: [{ title: 't', path: 'p', snippet: 'GPT-6.2 Astra existe.' }],
-      documentsVersion: '2026-12-01',
+      documentsFreshness: { corpusUpdatedAt: '2026-12-20' },
       memorySaved: true,
     });
     expect(b.system).toBe(a.system);

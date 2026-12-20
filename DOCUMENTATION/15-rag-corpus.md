@@ -23,7 +23,11 @@ Réponse attendue :
   "covered": true,
   "quality": true,
   "bm25Top": 14.2,
-  "corpusVersion": "2026-11-01",
+  "corpusVersion": "v2026-12-01",
+  "corpusUpdatedAt": "2026-12-20T14:50:06Z",
+  "indexedAt": "2026-12-20T18:13:59Z",
+  "latestCollection": "collect-261219-sujets",
+  "recencyMatch": true,
   "hits": [
     {
       "title": "Titre de la fiche",
@@ -40,7 +44,8 @@ Champs exploités (`src/server/rag.ts`) :
 - `quality` — **signal d'injection** : booléen, vrai seulement si le service juge le classement BM25 au-dessus de son seuil. Seul `quality: true` déclenche l'injection ; `covered: true` avec `quality: false` est du bruit BM25 mesuré et n'est pas injecté. Absent (service plus ancien) → repli de compatibilité sur `covered: true`.
 - `covered` — booléen. `false` signifie « question hors corpus » : rien n'est injecté, et le résultat est mis en cache comme non couvert.
 - `bm25Top` — score BM25 du meilleur extrait quand le service le fournit ; journalisé et repris dans l'info-bulle du pied de réponse.
-- `corpusVersion` — version/date d'indexation, transmise au modèle comme date de connaissance. `unknown` si absente.
+- `corpusVersion` — étiquette de version du corpus (ex. `v2026-12-01`), conservée pour compatibilité ; **ce n'est pas une date de connaissance** et elle n'est plus transmise comme telle au modèle. `unknown` si absente.
+- `corpusUpdatedAt`, `indexedAt`, `latestCollection`, `recencyMatch` — métadonnées de fraîcheur optionnelles ajoutées par le service. `corpusUpdatedAt` (repli `indexedAt`) donne la date affichée au modèle dans `Your knowledge is current as of <AAAA-MM-JJ>`. Absentes (service plus ancien) → la phrase de fraîcheur est simplement omise. NevaDots les parse de façon tolérante et les journalise.
 - `hits` — tableau, tronqué à **3 entrées**. Un extrait sans `snippet` non vide est écarté. `title` est coupé à 200 caractères, `path` à 400, `dates` à 40.
 
 Tout autre cas — `covered` non booléen, `hits` non tableau, JSON invalide — est traité comme « pas de corpus » avec un avertissement dans le journal. Aucune exception n'est propagée au Dot.
@@ -80,7 +85,8 @@ Le flag seul ne suffit pas : sans `RAG_URL`, le serveur journalise `documentsEna
 La pré-recherche se fait une fois par tour, avant le premier appel au modèle (`src/server/dot-agent.ts`, `src/server/thread-context.ts`).
 
 1. **Question courante d'abord** — le texte du tour en cours.
-2. **Repli ancré fil + notes de session** — construit par `ragQueriesForTurn` : ancre du premier message utilisateur substantiel + les trois derniers messages utilisateur (sans l'assistant), complétés par les puces utiles les plus récentes des notes de session. Budget total **1 200 caractères**, dont **400 réservés aux notes**. Le repli part si la question courante n'a pas `quality` et qu'il diffère d'elle. Même si `covered: true` mais `quality: false`, le repli est donc tenté.
+2. **Repli contextuel question courte** — construit par `ragQueriesForTurn`, uniquement pour une question courte/anaphorique (≤ 240 caractères, motifs comme « et… », « combien », « ce modèle », « plus récent »…). Il reprend au plus les **deux messages utilisateur précédents** + la question courante et les puces utiles les plus récentes des notes de session, budget total **1 200 caractères** dont **400 réservés aux notes**. Une question autonome (« Nous sommes à quelle date ? », « Google a sorti un modèle dernièrement ? », « les derniers Gemini ? ») n'entraîne **aucun** repli sur l'ancien fil ni sur les notes : `fallback = question`.
+   Le repli ne part que si la question courante n'est **pas couverte** (`!quality && !covered`) et diffère d'elle. Si `covered: true` mais `quality: false`, c'est du bruit BM25 : aucun repli, aucune injection.
 
 Au premier message sans notes, les deux requêtes sont identiques : une seule part.
 
@@ -131,7 +137,7 @@ C'est le point de conception central : **fail-open absolu**.
 | HTTP 4xx/5xx | `EMPTY_RAG`, avertissement avec le code et la durée |
 | JSON invalide | `EMPTY_RAG`, avertissement |
 | `covered: false` | Aucun extrait, mis en cache 30 s (le service ne sera pas re-interrogé pour la même question) |
-| `covered: true, quality: false` | Couvert mais bruit BM25 : aucun extrait injecté, journalisé ; repli ancré fil+notes tenté |
+| `covered: true, quality: false` | Couvert mais bruit BM25 : aucun extrait injecté, journalisé ; aucun repli sur l'ancien fil |
 | `covered: true` mais extraits inexploitables | Traité comme non couvert |
 
 Aucun de ces cas ne produit d'erreur visible pour l'utilisateur, et aucun ne bloque le tour. Chaque échec est **journalisé** (préfixe `[corpus]`) : rien n'échoue en silence, mais rien ne casse non plus.
@@ -150,13 +156,13 @@ Le journal système suffit dans presque tous les cas :
 
 ```
 [corpus] RAG configuré: <url> (timeout 300 ms, clé présente)
-[corpus] <Dot>: 2 extrait(s) injecté(s) (version 2026-11-01, bm25=14.2)
-[corpus] non couvert en 42 ms (version 2026-11-01) — "…"
-[corpus] couvert: 2 extrait(s) en 120 ms (version 2026-11-01, bm25=14.2) — "…"
-[corpus] couvert mais bruit BM25 (quality=false, bm25=5.2) en 80 ms (version 2026-11-01) — "…"
+[corpus] <Dot>: 2 extrait(s) injecté(s) (version v2026-12-01, updated=2026-12-20T14:50:06Z, indexed=2026-12-20T18:13:59Z, latest=collect-261219-sujets, bm25=14.2)
+[corpus] non couvert en 42 ms (version v2026-12-01) — "…"
+[corpus] couvert: 2 extrait(s) en 120 ms (version v2026-12-01, updated=…, indexed=…, latest=…, recency=true, bm25=14.2) — "…"
+[corpus] couvert mais bruit BM25 (quality=false, bm25=5.2) en 80 ms (version v2026-12-01, updated=…, indexed=…) — "…"
 [corpus] timeout après 300 ms (312 ms écoulés) — "…"
 [corpus] <Dot>: documentsEnabled mais RAG_URL absent — aucun corpus
-[corpus] prefetch hit — <Dot>: 2 extrait(s) (version 2026-11-01, bm25=14.2)
+[corpus] prefetch hit — <Dot>: 2 extrait(s) (version v2026-12-01, updated=…, indexed=…, bm25=14.2)
 [corpus] prefetch: 3 question(s) planifiée(s)
 ```
 
@@ -175,8 +181,8 @@ Les questions à se poser dans l'ordre :
 - Le RAG est **externe** : NevaDots n'implémente que `POST /rag/search` et l'injection des extraits.
 - Deux conditions pour que ça marche : `documentsEnabled` sur le Dot **et** `RAG_URL` défini.
 - Fail-open de bout en bout : timeout 300 ms (ou votre `RAG_TIMEOUT_MS`), cache 30 s, jamais d'erreur visible, chaque échec journalisé `[corpus]`.
-- Trois extraits maximum, 3600 caractères au total, injectés dans le contexte du tour (en tête du dernier message, pas dans le prompt système) comme « connaissance propre » du Dot.
-- Seul `quality` (BM25) injecte ; `covered: true, quality: false` est du bruit ; le repli est ancré sur le fil + les notes de session.
+- Trois extraits maximum, 3600 caractères au total, injectés dans le contexte du tour (en tête du dernier message, pas dans le prompt système) comme « connaissance propre » du Dot ; la fraîcheur affichée vient de `corpusUpdatedAt`/`indexedAt` (jamais de `corpusVersion`).
+- Seul `quality` (BM25) injecte ; `covered: true, quality: false` est du bruit et ne déclenche aucun repli ; le repli est réservé aux questions courtes/anaphoriques (au plus 2 messages précédents + notes).
 - Un marqueur discret `Corpus · N extraits` (info-bulle version + BM25) apparaît dans le pied de réponse quand des extraits ont été injectés ; le modèle ne doit jamais citer la source dans sa réponse.
 - Les questions de suivi d'un Dot avec corpus sont préchargées en RAM (`rag-prefetch.ts`, TTL 10 min) ; un clic sur une suggestion préchauffée évite un nouvel appel `/rag/search`.
 - Une question non couverte n'est pas une panne : c'est le fonctionnement normal.

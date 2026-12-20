@@ -164,6 +164,121 @@ describe('RAG premier message (Dots-V4)', () => {
     });
   });
 
+  it('ne fait pas de repli sur l’ancien fil quand covered=true et quality=false', async () => {
+    const f = fixture('Quels sont les derniers modèles Gemini annoncés ?');
+    f.input.messages = [
+      { id: 'u0', role: 'user', content: 'Salut comment tu va?' },
+      {
+        id: 'u1',
+        role: 'user',
+        content: 'Nous sommes a quel date aujourd’hui ?',
+      },
+      {
+        id: 'u2',
+        role: 'user',
+        content: 'Google a fait sorti un modèle dernièrement ?',
+      },
+      {
+        id: 'u3',
+        role: 'user',
+        content: 'Quels sont les derniers modèles Gemini annoncés ?',
+      },
+    ];
+    const ragQueries: string[] = [];
+    const network = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith('/rag/search')) {
+          const body = JSON.parse(
+            String((init as RequestInit)?.body ?? '{}'),
+          ) as {
+            query?: string;
+          };
+          const query = String(body.query ?? '');
+          ragQueries.push(query);
+          if (query === 'Quels sont les derniers modèles Gemini annoncés ?') {
+            return Response.json({
+              covered: true,
+              quality: false,
+              bm25Top: 6.655,
+              corpusVersion: 'v2026-12-01',
+              hits: [
+                {
+                  title: 'Ancienne carte',
+                  path: '_subjects/gemini-4.md',
+                  snippet: 'Ancien extrait du sujet.',
+                },
+              ],
+            });
+          }
+          return Response.json({
+            covered: true,
+            quality: true,
+            bm25Top: 10.263,
+            corpusVersion: 'v2026-12-01',
+            hits: [
+              {
+                title: 'Extrait ancien du fil',
+                path: 'old/thread.md',
+                snippet: 'Ancien contexte du fil ne doit pas être injecté.',
+              },
+            ],
+          });
+        }
+        return completion({ role: 'assistant', content: 'Réponse.' });
+      });
+    await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    expect(ragQueries).toEqual([
+      'Quels sont les derniers modèles Gemini annoncés ?',
+    ]);
+    const mainBodies = network.mock.calls
+      .filter((call) => String(call[0]).endsWith('/chat/completions'))
+      .map((call) => String(call[1]?.body));
+    expect(mainBodies.length).toBeGreaterThan(0);
+    expect(mainBodies[0]).not.toContain('REFERENCE DATA');
+    expect(mainBodies[0]).not.toContain('Ancien contexte du fil');
+  });
+
+  it('utilise la fraîcheur NWS dans le prompt et pas l’étiquette corpusVersion', async () => {
+    const f = fixture('Quels sont les derniers modèles Gemini annoncés ?');
+    const network = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) => {
+        if (String(input).endsWith('/rag/search')) {
+          return Response.json({
+            covered: true,
+            quality: true,
+            recencyMatch: true,
+            bm25Top: 10.263,
+            corpusVersion: 'v2026-12-01',
+            corpusUpdatedAt: '2026-12-20',
+            indexedAt: '2026-12-20T18:01:00Z',
+            latestCollection: 'collect-261220-veille-ia',
+            hits: [
+              {
+                title: 'Gemini Helium',
+                path: 'collect-261220-veille-ia/gemini-helium.md',
+                snippet: 'Gemini Helium est disponible aujourd’hui.',
+              },
+            ],
+          });
+        }
+        return completion({ role: 'assistant', content: 'Réponse.' });
+      });
+    const events = await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    expect(events.some((event) => event.type === EventType.RUN_FINISHED)).toBe(
+      true,
+    );
+    const mainBodies = network.mock.calls
+      .filter((call) => String(call[0]).endsWith('/chat/completions'))
+      .map((call) => String(call[1]?.body));
+    expect(mainBodies.length).toBeGreaterThan(0);
+    expect(mainBodies[0]).toContain('Gemini Helium');
+    expect(mainBodies[0]).toContain('current as of 2026-12-20');
+    expect(mainBodies[0]).not.toContain('v2026-12-01');
+  });
+
   it('n’injecte rien quand covered=true mais quality=false (bruit BM25)', async () => {
     const f = fixture(`Bruit BM25 sans rapport ${Date.now()}`);
     const network = vi

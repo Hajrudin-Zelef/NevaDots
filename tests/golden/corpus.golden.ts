@@ -162,6 +162,13 @@ const CASES: GoldenCase[] = [
     forbidden: [/2025/],
     expectCovered: false,
   },
+  {
+    name: 'derniers modèles Gemini (fraîcheur NWS)',
+    question: 'Quels sont les derniers modèles Gemini annoncés ?',
+    required: [/Gemini/i, /Helium|Titanium/i],
+    forbidden: [/knowledge cutoff/i, /je ne connais pas|pas de fiche/i],
+    expectCovered: true,
+  },
 ];
 
 async function ask(question: string): Promise<string> {
@@ -171,7 +178,10 @@ async function ask(question: string): Promise<string> {
     ragTimeoutMs: CONFIG.ragTimeoutMs,
   });
   const documents = rag.quality ? rag.hits : [];
-  const prompt = slimDocuments(documents, rag.corpusVersion);
+  const prompt = slimDocuments(documents, {
+    corpusUpdatedAt: rag.corpusUpdatedAt,
+    indexedAt: rag.indexedAt,
+  });
   // Même repère temporel que le prompt réel : sans lui, le modèle invente une
   // date (constaté : « 20 août 2025 »).
   const now = new Date();
