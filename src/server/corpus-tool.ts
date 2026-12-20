@@ -2,7 +2,13 @@ import { defineTool } from '@copilotkit/runtime/v2';
 import type { ToolDefinition } from '@copilotkit/runtime/v2';
 import { z } from 'zod';
 import type { PlatformConfig } from './platform-config.js';
-import { searchRag, type RagHit } from './rag.js';
+import {
+  prefersRecentHits,
+  searchRag,
+  selectHits,
+  type RagHit,
+} from './rag.js';
+import { formatCorpusFact } from './agent-prompt.js';
 
 /** Plafond d'appels `search_corpus` par tour. */
 export const MAX_CORPUS_TOOL_CALLS = 2;
@@ -25,10 +31,7 @@ export interface CorpusToolResult {
 }
 
 function factsFromHits(hits: RagHit[]): string[] {
-  return hits
-    .map((hit) => hit.snippet.trim())
-    .filter(Boolean)
-    .map((snippet) => `- ${snippet}`);
+  return hits.map(formatCorpusFact).filter(Boolean);
 }
 
 /**
@@ -56,12 +59,17 @@ export function createCorpusTool(deps: CorpusToolDeps): ToolDefinition {
       if (budget.used >= budget.max) return { status: 'limit', facts: [] };
       budget.used += 1;
       try {
-        const result = await searchRag(query, config, signal);
+        const result = await searchRag(query, config, signal, { limit: 6 });
         if (!result.quality || !result.hits.length)
           return { status: 'no_facts', facts: [] };
-        const facts = factsFromHits(result.hits);
+        const hits = selectHits(
+          result.hits,
+          3,
+          prefersRecentHits(query, result.recencyMatch),
+        );
+        const facts = factsFromHits(hits);
         if (!facts.length) return { status: 'no_facts', facts: [] };
-        onFacts?.(result.hits);
+        onFacts?.(hits);
         return { status: 'ok', facts };
       } catch {
         return { status: 'no_facts', facts: [] };

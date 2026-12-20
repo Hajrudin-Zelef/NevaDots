@@ -99,6 +99,9 @@ describe('outil search_corpus', () => {
     expect(result.facts.join('\n')).toContain(
       'DeepSeek V4.1 Flash coûte 0,28 $.',
     );
+    expect(result.facts[0]).toBe(
+      '- (2026-12-18) DeepSeek V4.1 Flash coûte 0,28 $.',
+    );
     expect(JSON.stringify(result)).not.toContain('Titre interne secret');
     expect(JSON.stringify(result)).not.toContain('secret/path.md');
     expect(JSON.stringify(result)).not.toContain('https://');

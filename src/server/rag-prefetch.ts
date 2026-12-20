@@ -1,4 +1,9 @@
-import { searchRag, type RagResult } from './rag.js';
+import {
+  prefersRecentHits,
+  searchRag,
+  selectHits,
+  type RagResult,
+} from './rag.js';
 import type { PlatformConfig } from './platform-config.js';
 
 type PrefetchConfig = Pick<
@@ -84,6 +89,7 @@ async function runEntry(
   if (!promise) {
     const created = searchRag(entry.query, config, undefined, {
       quiet: true,
+      limit: 6,
     }).catch(() => undefined);
     inflight.set(fetchKey, created);
     void created.finally(() => {
@@ -98,12 +104,19 @@ async function runEntry(
     deleteEntry(key, entry.threadId);
     return;
   }
-  entry.status = 'ready';
-  entry.result = result;
-  entry.expiresAt = Date.now() + PREFETCH_TTL_MS;
-  console.debug(
-    `[corpus] prefetch: résultat prêt (${result.hits.length} extrait(s))`,
+  const hits = selectHits(
+    result.hits,
+    3,
+    prefersRecentHits(entry.query, result.recencyMatch),
   );
+  if (!hits.length) {
+    deleteEntry(key, entry.threadId);
+    return;
+  }
+  entry.status = 'ready';
+  entry.result = { ...result, hits };
+  entry.expiresAt = Date.now() + PREFETCH_TTL_MS;
+  console.debug(`[corpus] prefetch: résultat prêt (${hits.length} extrait(s))`);
 }
 
 /**

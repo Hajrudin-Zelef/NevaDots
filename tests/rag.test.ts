@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearRagCache, searchRag } from '../src/server/rag';
+import {
+  clearRagCache,
+  prefersRecentHits,
+  searchRag,
+  selectHits,
+} from '../src/server/rag';
 
 const config = { ragUrl: 'http://rag.test:4500' };
 
@@ -249,6 +254,139 @@ describe('rag client (fail-open)', () => {
     const result = await searchRag('question', config, controller.signal);
     expect(result.covered).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('envoie limit, tronque au limit demandé et le borne à 8', async () => {
+    const hits = Array.from({ length: 10 }, (_, index) => ({
+      title: `T${index}`,
+      path: `p${index}.md`,
+      snippet: `Fait ${index}.`,
+    }));
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({ covered: true, corpusVersion: 'v1', hits }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await searchRag('question limite six', config, undefined, {
+      limit: 6,
+    });
+    expect(
+      (
+        JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as {
+          limit: number;
+        }
+      ).limit,
+    ).toBe(6);
+    expect(result.hits).toHaveLength(6);
+
+    clearRagCache();
+    await searchRag('question limite haute', config, undefined, { limit: 99 });
+    expect(
+      (
+        JSON.parse(String(fetchMock.mock.calls[1][1]?.body)) as {
+          limit: number;
+        }
+      ).limit,
+    ).toBe(8);
+  });
+
+  it('inclut limit dans la clé de cache', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({
+          covered: true,
+          corpusVersion: 'v1',
+          hits: [{ title: 'T', path: 'p', snippet: 'Fait.' }],
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await searchRag('même question', config, undefined, { limit: 6 });
+    await searchRag('même question', config, undefined, { limit: 3 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('rag sélection des extraits', () => {
+  it('dédoublonne par chemin puis par snippet normalisé', () => {
+    const hits = [
+      {
+        title: 'A',
+        path: 'a.md',
+        snippet: 'Alpha fait.',
+        dates: '2026-12-01',
+      },
+      {
+        title: 'A bis',
+        path: 'a.md',
+        snippet: 'Autre.',
+        dates: '2026-12-20',
+      },
+      {
+        title: 'B',
+        path: 'b.md',
+        snippet: '  alpha   FAIT.  ',
+        dates: '2026-12-02',
+      },
+      {
+        title: 'C',
+        path: 'c.md',
+        snippet: 'Gamma.',
+        dates: '2026-12-03',
+      },
+      {
+        title: 'D',
+        path: 'd.md',
+        snippet: 'Delta.',
+        dates: '2026-12-04',
+      },
+    ];
+    expect(selectHits(hits, 3, false).map((hit) => hit.path)).toEqual([
+      'a.md',
+      'c.md',
+      'd.md',
+    ]);
+  });
+
+  it('dédoublonne les snippets identiques sur 120 caractères normalisés', () => {
+    const base = 'x'.repeat(120);
+    const hits = [
+      { title: 'A', path: 'a.md', snippet: `${base} suite un` },
+      { title: 'B', path: 'b.md', snippet: `${base.toUpperCase()} suite deux` },
+      { title: 'C', path: 'c.md', snippet: 'autre chose' },
+    ];
+    expect(selectHits(hits, 3, false)).toHaveLength(2);
+  });
+
+  it('preferRecent garde les plus récents et relègue les sans-date', () => {
+    const hits = [
+      { title: 'vieux', path: 'a', snippet: 'vieux', dates: '2026-11-01' },
+      { title: 'sans date', path: 'b', snippet: 'sans date' },
+      {
+        title: 'recent',
+        path: 'c',
+        snippet: 'recent',
+        dates: '2026-12-20',
+      },
+      { title: 'moyen', path: 'd', snippet: 'moyen', dates: '2026-12-01' },
+    ];
+    expect(selectHits(hits, 2, true).map((hit) => hit.snippet)).toEqual([
+      'recent',
+      'moyen',
+    ]);
+    expect(selectHits(hits, 2, false).map((hit) => hit.snippet)).toEqual([
+      'vieux',
+      'sans date',
+    ]);
+  });
+
+  it('active la préférence récence sur recencyMatch ou mot de fraîcheur', () => {
+    expect(prefersRecentHits('Quel est le prix ?', true)).toBe(true);
+    expect(
+      prefersRecentHits('Quels sont les derniers modèles Gemini ?', false),
+    ).toBe(true);
+    expect(prefersRecentHits('Quel est le prix de Fable 5.1 ?', false)).toBe(
+      false,
+    );
   });
 });
 

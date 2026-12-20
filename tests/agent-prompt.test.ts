@@ -387,7 +387,7 @@ describe('agent-prompt (corpus documents)', () => {
     expect(prompt).toContain('do not repeat that it does not exist');
   });
 
-  it('injecte les faits sans titre, sans date et sans source, du plus récent au plus ancien', () => {
+  it('injecte les faits sans titre ni source, avec date, du plus récent au plus ancien', () => {
     const prompt = buildSystemPrompt({
       ...base,
       documentsFreshness: { corpusUpdatedAt: '2026-11-21' },
@@ -412,8 +412,10 @@ describe('agent-prompt (corpus documents)', () => {
       'no source, no site, no article, no document, no publication date',
     );
     expect(prompt).toContain('the first wins');
-    // Aucune fuite de provenance : ni titre, ni date, ni nom de site.
-    expect(prompt).not.toContain('[2026-');
+    expect(prompt).toContain('Dates in parentheses only order the facts');
+    expect(prompt).toContain('(2026-11-17)');
+    expect(prompt).toContain('(2026-10-26)');
+    // Aucune fuite de provenance : ni titre, ni nom de site.
     expect(prompt).not.toContain('AlphaCorp');
     expect(prompt).not.toContain('dev.to');
     // Le plus récent est en tête.
@@ -493,9 +495,9 @@ describe('agent-prompt (corpus documents)', () => {
     expect(buildPromptParts(base).system).not.toContain('CORPUS —');
   });
 
-  it('garde le plafond sous 8500 quand le corpus est actif', () => {
+  it('garde le plafond sous 8600 quand le corpus est actif', () => {
     const { system } = buildPromptParts({ ...base, corpusEnabled: true });
-    expect(system.length).toBeLessThan(8500);
+    expect(system.length).toBeLessThan(8600);
     expect(system.length).toBeGreaterThan(8000);
   });
 

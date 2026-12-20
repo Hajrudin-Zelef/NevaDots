@@ -191,6 +191,37 @@ describe('rag-prefetch — cache mémoire', () => {
     expect(takePrefetchedRag('t1', 'Même question')?.quality).toBe(true);
   });
 
+  it('demande 6 extraits et ne garde que les 3 plus récents', async () => {
+    const bodies: Array<{ limit?: number }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return new Response(
+          JSON.stringify({
+            covered: true,
+            quality: true,
+            recencyMatch: true,
+            corpusVersion: 'v1',
+            hits: Array.from({ length: 6 }, (_, index) => ({
+              title: `T${index}`,
+              path: `p${index}.md`,
+              snippet: `Fait ${index + 1}.`,
+              dates: `2026-12-0${index + 1}`,
+            })),
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+    prefetchRagForThread('t1', ['Derniers modèles'], 'Sujet', config);
+    await settle();
+    expect(bodies[0]?.limit).toBe(6);
+    const result = takePrefetchedRag('t1', 'Derniers modèles');
+    expect(result?.hits).toHaveLength(3);
+    expect(result?.hits[0]?.snippet).toBe('Fait 6.');
+  });
+
   it('take pendant le fetch renvoie undefined sans attendre, puis le résultat une fois prêt', async () => {
     let resolveFetch!: (response: Response) => void;
     vi.stubGlobal(

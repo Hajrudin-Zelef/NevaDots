@@ -83,6 +83,7 @@ const CORPUS_RULES_BASE =
   'Never comment on the facts themselves: no "faits bruts", "les données", "la référence", "mon corpus", ' +
   'no remark about how they are worded or how reliable they are — use them and move on. ' +
   'They are ordered most recent first: when two disagree the first wins, and the first one is what exists today. ' +
+  'Dates in parentheses only order the facts: the newest is what exists today; never quote these dates. ' +
   'A fact that names a model or version means it exists: never deny it; a fact that names the family without the exact suffix asked is the same model. ' +
   'When the facts say it was cancelled, shelved or never released, say so in one short clause and ' +
   'immediately name what exists instead — do not discuss the assumption, do not repeat that it does not exist. ' +
@@ -110,6 +111,14 @@ export function corpusRules(options: { toolAvailable?: boolean } = {}): string {
     : CORPUS_RULES_BASE;
 }
 
+/** Format d'un fait du corpus (date entre parenthèses si présente, jamais de source). */
+export function formatCorpusFact(hit: RagHit): string {
+  const snippet = hit.snippet.trim();
+  if (!snippet) return '';
+  const date = hit.dates?.trim();
+  return date ? `- (${date}) ${snippet}` : `- ${snippet}`;
+}
+
 /**
  * Rend les extraits du corpus pour le contexte du tour : seulement les faits
  * (et la date de fraîcheur), du plus récent au plus ancien. Les règles
@@ -128,14 +137,19 @@ export function slimDocuments(
   const ordered = [...hits].sort((a, b) =>
     (b.dates ?? '').localeCompare(a.dates ?? ''),
   );
-  let remaining = DOCUMENTS_BUDGET - header.length;
+  let remaining = DOCUMENTS_BUDGET - header.length - 1;
   const lines: string[] = [];
   for (const hit of ordered.slice(0, 3)) {
     if (remaining <= 0) break;
-    const snippet = hit.snippet.trim().slice(0, Math.max(0, remaining - 3));
-    if (!snippet) continue;
-    lines.push(`- ${snippet}`);
-    remaining -= snippet.length + 3;
+    const full = formatCorpusFact(hit);
+    if (!full) continue;
+    const separator = lines.length ? 1 : 0;
+    const allowance = remaining - separator;
+    if (allowance < 2) break;
+    const line =
+      full.length <= allowance ? full : `${full.slice(0, allowance - 1)}…`;
+    lines.push(line);
+    remaining -= separator + line.length;
   }
   return lines.length ? `${header}\n${lines.join('\n')}` : '';
 }

@@ -32,7 +32,14 @@ import {
   effectiveAuxConfig,
   resolveAuxTarget,
 } from './aux-model.js';
-import { EMPTY_RAG, searchRag, type RagFreshness, type RagHit } from './rag.js';
+import {
+  EMPTY_RAG,
+  prefersRecentHits,
+  searchRag,
+  selectHits,
+  type RagFreshness,
+  type RagHit,
+} from './rag.js';
 import { createCorpusTool, MAX_CORPUS_TOOL_CALLS } from './corpus-tool.js';
 import { prefetchRagForThread, takePrefetchedRag } from './rag-prefetch.js';
 import { readFirstChunk, rebuildResponse, withIdleTimeout } from './ttft.js';
@@ -1517,6 +1524,7 @@ export class DotAgent extends AbstractAgent {
                   const prefetchHit = Boolean(prefetched?.quality);
                   let rag =
                     prefetched && prefetched.quality ? prefetched : undefined;
+                  let ragQuery = userTurnText.trim();
                   const fallbackQuery = ragFallback.trim();
                   if (!rag) {
                     if (!fallbackQuery) {
@@ -1532,11 +1540,13 @@ export class DotAgent extends AbstractAgent {
                         // cherche quand même, sinon le 1er message n'est jamais
                         // couvert.
                         const firstQuery = ragPrimary.trim() || fallbackQuery;
+                        ragQuery = firstQuery;
                         rag = firstQuery
                           ? await searchRag(
                               firstQuery,
                               this.config,
                               controller.signal,
+                              { limit: 6 },
                             )
                           : EMPTY_RAG;
                         // Repli uniquement pour une question contextuelle courte
@@ -1549,10 +1559,12 @@ export class DotAgent extends AbstractAgent {
                           fallbackQuery &&
                           fallbackQuery !== firstQuery
                         ) {
+                          ragQuery = fallbackQuery;
                           rag = await searchRag(
                             fallbackQuery,
                             this.config,
                             controller.signal,
+                            { limit: 6 },
                           );
                         }
                       } catch (error) {
@@ -1561,6 +1573,14 @@ export class DotAgent extends AbstractAgent {
                         );
                       }
                     }
+                  }
+                  if (rag && !prefetchHit) {
+                    const hits = selectHits(
+                      rag.hits,
+                      3,
+                      prefersRecentHits(ragQuery, rag.recencyMatch),
+                    );
+                    rag = { ...rag, hits };
                   }
                   if (rag) ragCorpusVersion = rag.corpusVersion;
                   if (rag?.quality) {

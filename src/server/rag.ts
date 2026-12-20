@@ -47,6 +47,8 @@ export const EMPTY_RAG: RagResult = {
 /** Cache court : évite de marteler le service sur une même question. */
 const CACHE_TTL_MS = 30_000;
 const CACHE_MAX = 100;
+const DEFAULT_HITS_LIMIT = 3;
+const MAX_HITS_LIMIT = 8;
 const cache = new Map<string, { at: number; result: RagResult }>();
 
 const TAG = '[corpus]';
@@ -61,8 +63,70 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
-function cacheKey(query: string): string {
-  return query.trim().toLowerCase().slice(0, 200);
+function cacheKey(query: string, limit: number): string {
+  return `${query.trim().toLowerCase().slice(0, 200)}\u0000${limit}`;
+}
+
+function normalizeLimit(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    return DEFAULT_HITS_LIMIT;
+  return Math.min(MAX_HITS_LIMIT, Math.max(1, Math.trunc(value)));
+}
+
+const RECENT_QUERY_RE =
+  /\b(?:dernier|derni[eè]re|derniers|derni[eè]res|actuel|actuelle|actuels|actuelles|r[eé]cent|r[eé]cente|r[eé]cents|r[eé]centes|nouveau|nouvelle|nouveaux|nouvelles|aujourd['’]hui|maintenant|latest|current|new)\b/i;
+
+/** Vrai si la question ou le service demande un classement par récence. */
+export function prefersRecentHits(
+  query: string,
+  recencyMatch?: boolean,
+): boolean {
+  return recencyMatch === true || RECENT_QUERY_RE.test(query);
+}
+
+function normalizeSnippetKey(snippet: string): string {
+  return snippet.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+/**
+ * Sélectionne les extraits à garder : dédoublonnage par chemin puis par
+ * 120 premiers caractères normalisés du snippet ; sans préférence récence,
+ * l'ordre du service est conservé ; sinon les plus récents d'abord (sans date
+ * = les plus anciens).
+ */
+export function selectHits(
+  hits: RagHit[],
+  keep = DEFAULT_HITS_LIMIT,
+  preferRecent = false,
+): RagHit[] {
+  const limit = Math.max(0, Math.trunc(keep));
+  if (limit === 0) return [];
+  const seenPaths = new Set<string>();
+  const seenSnippets = new Set<string>();
+  const deduped: Array<{ hit: RagHit; index: number }> = [];
+  for (const hit of hits) {
+    const path = hit.path?.trim();
+    if (path) {
+      if (seenPaths.has(path)) continue;
+      seenPaths.add(path);
+    }
+    const snippetKey = normalizeSnippetKey(hit.snippet ?? '');
+    if (snippetKey) {
+      if (seenSnippets.has(snippetKey)) continue;
+      seenSnippets.add(snippetKey);
+    }
+    deduped.push({ hit, index: deduped.length });
+  }
+  if (!preferRecent) return deduped.slice(0, limit).map((entry) => entry.hit);
+  const ordered = [...deduped].sort((a, b) => {
+    const da = a.hit.dates?.trim() ?? '';
+    const db = b.hit.dates?.trim() ?? '';
+    if (da === db) return a.index - b.index;
+    if (!da) return 1;
+    if (!db) return -1;
+    return db.localeCompare(da);
+  });
+  return ordered.slice(0, limit).map((entry) => entry.hit);
 }
 
 function readCache(key: string): RagResult | undefined {
@@ -114,8 +178,9 @@ export async function searchRag(
   query: string,
   config: Pick<PlatformConfig, 'ragUrl' | 'ragKey' | 'ragTimeoutMs'>,
   signal?: AbortSignal,
-  options: { quiet?: boolean } = {},
+  options: { quiet?: boolean; limit?: number } = {},
 ): Promise<RagResult> {
+  const limit = normalizeLimit(options.limit);
   // Préchargement silencieux : jamais le texte des questions préchauffées
   // dans les logs. Par défaut, comportement et logs inchangés.
   const log =
@@ -141,7 +206,7 @@ export async function searchRag(
     return EMPTY_RAG;
   }
 
-  const key = cacheKey(trimmed);
+  const key = cacheKey(trimmed, limit);
   const cached = readCache(key);
   if (cached) {
     log.debug(
@@ -167,7 +232,7 @@ export async function searchRag(
         'content-type': 'application/json',
         ...(config.ragKey ? { authorization: `Bearer ${config.ragKey}` } : {}),
       },
-      body: JSON.stringify({ query: trimmed.slice(0, 2000), limit: 3 }),
+      body: JSON.stringify({ query: trimmed.slice(0, 2000), limit }),
       signal: controller.signal,
     });
     const elapsed = Date.now() - startedAt;
@@ -244,7 +309,7 @@ export async function searchRag(
     }
     const hits = (data.hits as Array<Partial<RagHit>>)
       .filter((hit) => hit && typeof hit.snippet === 'string')
-      .slice(0, 3)
+      .slice(0, limit)
       .map((hit) => ({
         title: String(hit.title ?? '').slice(0, 200),
         path: String(hit.path ?? '').slice(0, 400),
