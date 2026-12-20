@@ -58,7 +58,9 @@ describe('agent-prompt (phase 5)', () => {
     // itération heredoc/grep par défaut, ~680 car.). Relevé à 4600 pour la
     // ligne TURN CONTEXT (lot tokens) : ce prompt est désormais stable d'un
     // tour à l'autre, donc servi depuis le cache du fournisseur.
-    expect(prompt.length).toBeLessThan(4600);
+    // Relevé à 5000 pour la bibliothèque d'émojis Unicode (règles + palette
+    // par domaine, ~310 car. de plus que l'ancienne ligne EMOJI).
+    expect(prompt.length).toBeLessThan(5000);
     expect(prompt).toContain('PERSONA');
     expect(prompt).toContain('Demanding mentor');
     // Voix naturelle : on ne récite pas ses règles (ni invention, ni
@@ -115,6 +117,20 @@ describe('agent-prompt (phase 5)', () => {
     // Style + langue de réponse (défauts) injectés.
     expect(prompt).toContain('STYLE');
     expect(prompt).toContain('LANGUAGE — Always reply in French');
+  });
+
+  it('définit la bibliothèque et les règles d’émojis Unicode (EMOJI)', () => {
+    const { system } = buildPromptParts(base);
+    expect(system).toContain('EMOJI —');
+    expect(system).toContain('Unicode emojis');
+    expect(system).toContain('never replace important information');
+    expect(system).toContain(
+      'Never in code blocks, commands, errors or tables',
+    );
+    expect(system).toMatch(/🔧.*✅.*📚.*⚠️.*🤖.*📊/s);
+    expect(system).not.toContain(
+      'Use emojis sparingly, only when they add clarity or warmth',
+    );
   });
 
   it('TURN CONTEXT est une donnée, jamais une instruction (lot tokens)', () => {
