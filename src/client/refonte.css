@@ -6336,3 +6336,297 @@ button.tool-run-line:hover {
     flex: 0 0 auto;
   }
 }
+
+/* LEO Visual Renderer (Lot 12) : blocs contrôlés, SVG maison sans HTML modèle. */
+.visual-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 14px;
+  border: 1px solid var(--nd-border);
+  border-radius: var(--nd-radius-xl);
+  background: var(--nd-bg);
+  color: var(--nd-text);
+  min-width: 0;
+}
+.visual-title {
+  margin: 0;
+  font-size: var(--nd-font-size-sm);
+  font-weight: 600;
+  color: var(--nd-text);
+}
+.visual-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.visual-svg-wrap svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+.visual-empty {
+  margin: 0;
+  font-size: var(--nd-font-size-sm);
+}
+
+/* Cartes */
+.visual-card-grid {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+.visual-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--nd-border);
+  border-left: 3px solid var(--nd-border);
+  border-radius: var(--nd-radius-lg, 8px);
+  background: var(--nd-bg-input);
+  min-width: 0;
+}
+.visual-card.tone-info {
+  border-left-color: var(--nd-accent);
+}
+.visual-card.tone-success {
+  border-left-color: var(--nd-success, #2e8b57);
+}
+.visual-card.tone-warning {
+  border-left-color: var(--nd-warning, #b7791f);
+}
+.visual-card.tone-danger {
+  border-left-color: var(--nd-danger, #c0392b);
+}
+.visual-card-title {
+  font-size: var(--nd-font-size-sm);
+}
+.visual-card-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--nd-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Diagrammes */
+.visual-node {
+  fill: var(--nd-bg-input);
+  stroke: var(--nd-border);
+  stroke-width: 1.5;
+}
+.visual-node.kind-service {
+  stroke: var(--nd-accent);
+}
+.visual-node.kind-data {
+  stroke: var(--nd-warning, #b7791f);
+}
+.visual-node.kind-actor {
+  stroke: var(--nd-info, #3b82f6);
+}
+.visual-node.kind-decision {
+  stroke: var(--nd-danger, #c0392b);
+}
+.visual-edge {
+  stroke: var(--nd-text-muted);
+  stroke-width: 1.5;
+}
+.visual-node-label {
+  fill: var(--nd-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Flux */
+.visual-flow-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+.visual-flow-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--nd-border);
+  border-radius: var(--nd-radius-lg, 8px);
+  background: var(--nd-bg-input);
+}
+.visual-flow-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--nd-border);
+  color: var(--nd-text);
+}
+.visual-flow-step.status-done .visual-flow-index {
+  background: var(--nd-success, #2e8b57);
+  color: #fff;
+}
+.visual-flow-step.status-active .visual-flow-index {
+  background: var(--nd-accent);
+  color: var(--nd-bg);
+}
+.visual-flow-step.status-error .visual-flow-index {
+  background: var(--nd-danger, #c0392b);
+  color: #fff;
+}
+.visual-flow-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.visual-flow-label {
+  font-size: var(--nd-font-size-sm);
+}
+.visual-flow-description {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--nd-text-secondary);
+}
+
+/* Graphiques */
+.visual-chart .tone-neutral {
+  --visual-tone: var(--nd-text-muted);
+}
+.visual-chart .tone-info {
+  --visual-tone: var(--nd-accent);
+}
+.visual-chart .tone-success {
+  --visual-tone: var(--nd-success, #2e8b57);
+}
+.visual-chart .tone-warning {
+  --visual-tone: var(--nd-warning, #b7791f);
+}
+.visual-chart .tone-danger {
+  --visual-tone: var(--nd-danger, #c0392b);
+}
+.visual-chart .visual-bar,
+.visual-chart .visual-point,
+.visual-chart .visual-slice {
+  fill: var(--visual-tone, var(--nd-accent));
+  stroke: none;
+}
+.visual-chart .visual-line {
+  fill: none;
+  stroke: var(--visual-tone, var(--nd-accent));
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.visual-chart .visual-axis {
+  stroke: var(--nd-border);
+  stroke-width: 1;
+}
+.visual-chart .visual-axis-label {
+  fill: var(--nd-text-muted);
+  font-size: 11px;
+}
+.visual-chart-donut .visual-slice {
+  fill: none;
+  stroke: var(--visual-tone, var(--nd-accent));
+}
+.visual-chart-pie .visual-slice {
+  fill: var(--visual-tone, var(--nd-accent));
+  stroke: none;
+}
+.visual-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--nd-text-secondary);
+}
+.visual-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.visual-legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--nd-text-muted);
+}
+.visual-legend-swatch.tone-info {
+  background: var(--nd-accent);
+}
+.visual-legend-swatch.tone-success {
+  background: var(--nd-success, #2e8b57);
+}
+.visual-legend-swatch.tone-warning {
+  background: var(--nd-warning, #b7791f);
+}
+.visual-legend-swatch.tone-danger {
+  background: var(--nd-danger, #c0392b);
+}
+
+/* Tableaux */
+.visual-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.visual-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.visual-table th,
+.visual-table td {
+  padding: 6px 8px;
+  border: 1px solid var(--nd-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.visual-table th {
+  background: var(--nd-bg-input);
+  font-weight: 600;
+}
+
+/* Fallback sûr : texte brut échappé par React, jamais de dangerouslySetInnerHTML. */
+.visual-fallback {
+  border-style: dashed;
+}
+.visual-fallback-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nd-text-secondary);
+}
+.visual-fallback-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: var(--nd-radius-lg, 8px);
+  background: var(--nd-bg-input);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+@media (min-width: 761px) {
+  .visual-card-grid {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+  .visual-block {
+    padding: 16px 18px;
+  }
+}
