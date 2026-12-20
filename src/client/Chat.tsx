@@ -72,6 +72,7 @@ import {
 import { deriveTurnStatus, TURN_STATUS_LABELS } from './turn-status';
 import { LocalPrefillNotice, RunStats } from './RunClock';
 import { useEventCallback } from './useEventCallback';
+import { useFollowUps } from './useFollowUps';
 import { panelsMayAutoOpen } from './viewport';
 import { fetchResponseStatsForMessage } from './response-stats';
 import { useDotModelControls } from './useDotModelControls';
@@ -1250,6 +1251,17 @@ export function Chat({
     }
     return list;
   }, [agent.messages]);
+  // Questions de suivi du dernier message assistant (tâche 7) : lecture
+  // au chargement / fin de tour, vidées dès qu'un tour repart.
+  const { suggestions: followUps, clear: clearFollowUps } = useFollowUps({
+    threadId: thread.id,
+    messages: visible,
+    running,
+  });
+  const pickFollowUp = useEventCallback((text: string) => {
+    clearFollowUps();
+    void runPrompt(text);
+  });
   // Live activity feed (commands, websites, files, searches) + collapsed bubbles.
   // Dérivé dans RunStatusModel (miroir via `useRunActivity`).
   const activity = useRunActivity();
@@ -1535,6 +1547,8 @@ export function Chat({
           statusLabel={turnStatus ? TURN_STATUS_LABELS[turnStatus] : null}
           statusKind={turnStatus}
           tts={tts}
+          followUps={followUps}
+          onFollowUp={pickFollowUp}
         />
         {queued.map((item) => (
           <div className="chat-bubble user pending" key={item.id}>

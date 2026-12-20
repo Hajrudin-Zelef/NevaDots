@@ -24,6 +24,7 @@ import { splitStableBlocks } from './streaming-markdown';
 import { MessageActions, type SpeechTtsSettings } from './MessageActions';
 import { StepCard } from './StepCard';
 import { ProducedFiles } from './ProducedFiles';
+import { FollowUps } from './FollowUps';
 import { producedFilesByMessage } from './produced-files';
 import type { AgentStep } from './useAgentSteps';
 import {
@@ -61,6 +62,7 @@ const MIN_CHARS_PER_FRAME = 0.4;
 // Markdown progressif : au plus une mise à jour du rendu toutes les 60 ms
 // (≈ 16/s). Les blocs terminés sont mémoïsés ; seul le dernier est re-parsé.
 const STREAM_RENDER_MS = 60;
+const noopFollowUp = () => {};
 
 /**
  * Markdown for a settled message, memoized so a streaming token elsewhere does
@@ -322,6 +324,8 @@ export const ChatTranscript = memo(function ChatTranscript({
   statusLabel,
   statusKind,
   scrollRef,
+  followUps,
+  onFollowUp,
 }: {
   messages: Message[];
   calls: CallReceipt[];
@@ -358,6 +362,9 @@ export const ChatTranscript = memo(function ChatTranscript({
    *  `Chat.tsx`) : l'auto-scroll et la détection de remontée doivent la
    *  viser, sinon `scrollTop` s'écrit sur un conteneur qui ne défile pas. */
   scrollRef?: React.RefObject<HTMLDivElement | null>;
+  /** Questions de suivi du dernier message assistant (tâche 7). */
+  followUps?: string[];
+  onFollowUp?: (text: string) => void;
 }) {
   const ids = new Set(messages.map((message) => message.id));
   // Fichiers envoyés par l'agent, lus dans les résultats d'outils (pas
@@ -369,6 +376,20 @@ export const ChatTranscript = memo(function ChatTranscript({
   const lastAssistantId = [...messages]
     .reverse()
     .find((message) => message.role === 'assistant')?.id;
+  // Les questions de suivi sont stockées sous le dernier message assistant
+  // à contenu texte non vide (même ancre que le hook `useFollowUps`).
+  const lastTextAssistantId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i];
+      if (
+        message.role === 'assistant' &&
+        typeof message.content === 'string' &&
+        message.content.trim()
+      )
+        return message.id;
+    }
+    return undefined;
+  }, [messages]);
   // Ancrage du live (lot 3, à préserver au lot 4) : le bloc live
   // (StepCard / « … is thinking ») vit DANS le tour qu'il concerne —
   // jamais flottant après le transcript. Ancre = le dernier message
@@ -577,6 +598,14 @@ export const ChatTranscript = memo(function ChatTranscript({
                     stats={responseStats?.[message.id]}
                     agentName={agentName}
                     interrupted={interruptedIds?.has(message.id) ?? false}
+                  />
+                )}
+              {message.role === 'assistant' &&
+                message.id === lastTextAssistantId && (
+                  <FollowUps
+                    suggestions={followUps}
+                    running={running}
+                    onPick={onFollowUp ?? noopFollowUp}
                   />
                 )}
             </div>
