@@ -6165,3 +6165,114 @@ button.tool-run-line:hover {
     white-space: nowrap;
   }
 }
+
+/* Volet centralisé de configuration de la mémoire partagée (module Mémoire). */
+.memory-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 920px;
+}
+.memory-section {
+  padding: 16px;
+  border: 1px solid var(--nd-border);
+  border-radius: var(--nd-radius-xl);
+  background: var(--nd-bg);
+}
+.memory-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.memory-section-head h2 {
+  margin: 0;
+  font-size: var(--nd-font-size-base);
+}
+.memory-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--nd-border);
+  color: var(--nd-text-secondary);
+  background: var(--nd-bg-input);
+}
+.memory-status-badge.on {
+  color: var(--nd-accent);
+  border-color: var(--nd-accent);
+}
+.memory-status-badge.off,
+.memory-status-badge.unavailable {
+  color: var(--nd-text-muted);
+}
+.memory-status-badge.paused {
+  color: var(--nd-warning, var(--nd-text-secondary));
+}
+.memory-note {
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--nd-text-secondary);
+}
+.memory-note-warning {
+  color: var(--nd-warning, var(--nd-text-secondary));
+}
+.memory-switch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  cursor: pointer;
+}
+.memory-switch-row input {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.memory-switch-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.memory-switch-row strong {
+  font-size: var(--nd-font-size-sm);
+}
+.memory-switch-row small {
+  color: var(--nd-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.memory-switch-row:has(input:disabled) {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.memory-manage-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0 8px;
+}
+.memory-transparency-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--nd-text-secondary);
+}
+.memory-feedback {
+  margin: 0;
+  color: var(--nd-accent);
+  font-size: 12px;
+}
+@media (min-width: 761px) {
+  .memory-section {
+    padding: 18px 20px;
+  }
+}

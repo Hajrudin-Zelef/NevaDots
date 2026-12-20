@@ -140,7 +140,10 @@ export class Runner {
     );
     try {
       const settings = scoped.settings();
-      const memories = settings.memoryAllowed ? scoped.memories() : [];
+      const memories =
+        settings.memoryAllowed && settings.memoryInjectionEnabled
+          ? scoped.memories()
+          : [];
       const progress = (text: string) => {
         if (!scoped.owns(claim))
           controller.abort(new Error('Run permission or lease was revoked.'));

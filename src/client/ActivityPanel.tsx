@@ -338,19 +338,6 @@ export function ActivityPanel({
                   />
                   Recherche sur pages publiques
                 </label>
-                <label className="muse-check">
-                  <input
-                    type="checkbox"
-                    checked={settings.memoryAllowed}
-                    disabled={busy}
-                    onChange={(event) =>
-                      void patchSettings({
-                        memoryAllowed: event.target.checked,
-                      })
-                    }
-                  />
-                  Utiliser les mémoires
-                </label>
               </section>
             )}
 

@@ -90,7 +90,7 @@ Sans variable à régler : un appel modèle qui reçoit `408`, `429`, `500`, `50
 
 | Variable | Défaut | Rôle / effet si absente |
 | --- | --- | --- |
-| `MEMORY_EXTRACTION_ENABLED` | `1` (activé) | Extraction asynchrone de 0 à 2 faits durables après un tour éligible (via les appels annexes). `0`, `false` ou `off` coupe l'appel. Chaque fait stocke sa provenance (`threadId`, `messageId`, date, type : saisie manuelle, déclaration utilisateur ou extraction de tour) ; secrets, suppositions et doublons normalisés sont refusés/dédupliqués en SQL. Aucun contenu de mémoire n'est journalisé (`[memory]` ne donne qu'un compteur). La mémoire reste filtrée par compte et active seulement si `memoryAllowed` est vrai (compte et Dot). |
+| `MEMORY_EXTRACTION_ENABLED` | `1` (activé) | **Interrupteur global administrateur** : `0`, `false` ou `off` rend l'extraction automatique indisponible pour tous les comptes (aucun extracteur créé, `GET /api/state` renvoie `memoryExtractionAvailable: false`, l'UI l'affiche comme indisponible côté serveur). Les comptes disposent en plus de trois réglages indépendants dans le volet **Mémoire** : `memoryAllowed` (maître), `memoryAutoExtract` (extraction) et `memoryInjectionEnabled` (injection). Chaque fait stocke sa provenance (`threadId`, `messageId`, date, type : saisie manuelle, déclaration utilisateur ou extraction de tour) ; secrets, suppositions et doublons normalisés sont refusés/dédupliqués en SQL. Aucun contenu de mémoire n'est journalisé (`[memory]` ne donne qu'un compteur). |
 
 ### Questions de suivi
 

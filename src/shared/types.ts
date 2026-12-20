@@ -19,6 +19,10 @@ export interface Settings {
   paused: boolean;
   researchAllowed: boolean;
   memoryAllowed: boolean;
+  /** Autorise l'extraction automatique de faits (0–2 par tour éligible). */
+  memoryAutoExtract: boolean;
+  /** Autorise l'injection des souvenirs dans les nouvelles conversations. */
+  memoryInjectionEnabled: boolean;
   /** Reply verbosity hint injected into the system prompt (default 'standard'). */
   replyStyle: ReplyStyle;
   /** Reply language hint injected into the system prompt (default 'fr'). */
@@ -168,6 +172,8 @@ export interface State {
   settings: Settings;
   tasks: Task[];
   memories: Memory[];
+  /** Capacité serveur (MEMORY_EXTRACTION_ENABLED) en lecture seule. */
+  memoryExtractionAvailable?: boolean;
   mode: 'sample' | 'live';
   configured: boolean;
 }

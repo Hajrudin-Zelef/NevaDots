@@ -688,7 +688,9 @@ export class DotAgent extends AbstractAgent {
         );
         const pageContext = pages.context();
         const memories =
-          initialSettings.memoryAllowed && dot.memoryAllowed
+          initialSettings.memoryAllowed &&
+          initialSettings.memoryInjectionEnabled &&
+          dot.memoryAllowed
             ? this.store.memories().map((memory) => memory.text)
             : [];
         // Mémoire explicite (« retiens que… ») : déterministe, sans modèle.
@@ -704,7 +706,12 @@ export class DotAgent extends AbstractAgent {
               messageId: lastUserMessageId(input.messages),
             })
           : null;
-        if (savedMemory) memories.push(savedMemory.text);
+        if (
+          savedMemory &&
+          initialSettings.memoryInjectionEnabled &&
+          dot.memoryAllowed
+        )
+          memories.push(savedMemory.text);
         // Un Dot est une surface publique : il ne reçoit jamais le cerveau
         // Operator de développement (`.operator`/`~/.operator`). Seules les
         // mémoires SQLite, explicitement autorisées, sont injectées.
@@ -1853,6 +1860,7 @@ export class DotAgent extends AbstractAgent {
                     !finished &&
                     this.memoryExtractor &&
                     initialSettings.memoryAllowed &&
+                    initialSettings.memoryAutoExtract &&
                     dot.memoryAllowed &&
                     !this.channel &&
                     !controller.signal.aborted &&

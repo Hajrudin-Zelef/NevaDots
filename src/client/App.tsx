@@ -16,7 +16,6 @@ import {
   Mic,
   MessageCircle,
   Monitor,
-  MoreHorizontal,
   Palette,
   Pause,
   PanelLeft,
@@ -76,7 +75,10 @@ import {
   useTabs,
 } from './useTabs';
 import { WorkspaceDialog, type Dialog } from './WorkspaceDialog';
-import { MemoryProvenance } from './MemoryProvenance';
+import {
+  MemorySettingsPanel,
+  type MemorySettingPatch,
+} from './MemorySettingsPanel';
 import {
   hasUnread,
   loadSeen,
@@ -1781,61 +1783,46 @@ export function App() {
                     : 'Les tâches planifiées s’exécutent sur le serveur, dans leur conversation d’origine.'}
                 </p>
               </div>
-              {view === 'memories' && (
-                <button
-                  className="primary"
-                  onClick={() => setDialog({ type: 'memory' })}
-                >
-                  <Plus size={15} />
-                  Ajouter une mémoire
-                </button>
-              )}
             </div>
             {view === 'memories' ? (
-              <>
-                <div className="memory-grid">
-                  {state.memories.map((memory) => (
-                    <article className="memory-card" key={memory.id}>
-                      <BookOpen size={18} />
-                      <p>{memory.text}</p>
-                      <div>
-                        <MemoryProvenance memory={memory} />
-                        <small className="memory-availability">
-                          {state.settings.memoryAllowed
-                            ? 'Disponible pour les Dots autorisés'
-                            : 'Mémoire désactivée'}
-                        </small>
-                        <button
-                          className="icon-button"
-                          aria-label="Modifier la mémoire"
-                          onClick={() => setDialog({ type: 'memory', memory })}
-                        >
-                          <MoreHorizontal size={17} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          aria-label="Supprimer la mémoire"
-                          onClick={() =>
-                            void mutate(`/memories/${memory.id}`, 'DELETE', {})
-                          }
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-                {!state.memories.length && (
-                  <div className="large-empty">
-                    <Mascot />
-                    <h2>Un peu de contexte change tout.</h2>
-                    <p>
-                      Ajoute une préférence comme « Garde mes synthèses courtes
-                      ». Tu peux la modifier ou la supprimer à tout moment.
-                    </p>
-                  </div>
-                )}
-              </>
+              <MemorySettingsPanel
+                settings={state.settings}
+                memories={state.memories}
+                memoryExtractionAvailable={
+                  state.memoryExtractionAvailable === true
+                }
+                onPatchSettings={async (patch: MemorySettingPatch) => {
+                  const updated = await api<State['settings']>(
+                    '/settings',
+                    'PATCH',
+                    patch,
+                  );
+                  await refresh();
+                  return updated;
+                }}
+                onSyncSettings={async () => {
+                  try {
+                    const current = await api<State>('/state');
+                    await refresh();
+                    return current.settings;
+                  } catch {
+                    return null;
+                  }
+                }}
+                onAddMemory={() => setDialog({ type: 'memory' })}
+                onEditMemory={(memory) => setDialog({ type: 'memory', memory })}
+                onDeleteMemory={async (memory) => {
+                  await api(
+                    `/memories/${encodeURIComponent(memory.id)}`,
+                    'DELETE',
+                  );
+                  await refresh();
+                }}
+                onForgetAll={async () => {
+                  await api('/memories', 'DELETE');
+                  await refresh();
+                }}
+              />
             ) : (
               <>
                 <label className="search-box">

@@ -1663,6 +1663,8 @@ export function Chat({
             paused,
             researchAllowed: true,
             memoryAllowed: true,
+            memoryAutoExtract: true,
+            memoryInjectionEnabled: true,
             replyStyle: 'standard',
             replyLanguage: 'fr',
             ttsMode: 'browser',

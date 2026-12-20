@@ -41,7 +41,6 @@ import { FaqDialog } from './FaqDialog';
 import { ProfileDialog } from './ProfileDialog';
 import { ModelSelectorPanel } from './ModelSelectorPanel';
 import { AuxModelSection } from './AuxModelSection';
-import { MemoryProvenance } from './MemoryProvenance';
 
 import { DeepThinkPanel } from './DeepThinkPanel';
 import { AvatarPanel } from './AvatarPanel';
@@ -161,7 +160,6 @@ export function WorkspaceDialog({
     state.settings.replyLanguage ?? 'fr',
   );
   const [usage, setUsage] = useState<UsageReport | null>(null);
-  const [forgetArmed, setForgetArmed] = useState(false);
   const [spaceIds, setSpaceIds] = useState(
     dialog.type === 'dot' ? (dialog.dot?.spaceIds ?? [dialog.spaceId]) : [],
   );
@@ -337,7 +335,6 @@ export function WorkspaceDialog({
               method = 'PATCH';
               body = {
                 researchAllowed: research,
-                memoryAllowed: memory,
                 replyStyle,
                 replyLanguage,
               };
@@ -542,7 +539,7 @@ export function WorkspaceDialog({
                   onChange={(e) => setMemory(e.target.checked)}
                 />
                 <span>
-                  <strong>Utiliser la mémoire</strong>
+                  <strong>Mémoires du compte</strong>
                   <small>
                     Ajoute tes préférences aux nouveaux tours. Changer ce droit
                     arrête le travail en cours.
@@ -880,85 +877,6 @@ export function WorkspaceDialog({
                           </small>
                         </span>
                       </label>
-                      <label className="permission-row">
-                        <input
-                          type="checkbox"
-                          checked={memory}
-                          onChange={(e) => setMemory(e.target.checked)}
-                        />
-                        <span>
-                          <strong>Utiliser les mémoires</strong>
-                          <small>
-                            Inclut vos préférences dans les nouveaux tours.
-                            Changer ce réglage arrête le travail en cours.
-                          </small>
-                        </span>
-                      </label>
-
-                      <div className="memory-actions">
-                        <span className="muted">
-                          {state.memories.length} mémoire
-                          {state.memories.length > 1 ? 's' : ''} enregistrée
-                          {state.memories.length > 1 ? 's' : ''}
-                        </span>
-                        <button
-                          type="button"
-                          className={`text-button${forgetArmed ? ' danger' : ''}`}
-                          disabled={!state.memories.length || busy}
-                          onClick={async () => {
-                            if (!forgetArmed) {
-                              setForgetArmed(true);
-                              return;
-                            }
-                            setBusy(true);
-                            setError('');
-                            try {
-                              await api('/memories', 'DELETE');
-                              setForgetArmed(false);
-                            } catch {
-                              setError('Suppression impossible.');
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                        >
-                          {forgetArmed ? 'Confirmer ?' : 'Tout oublier'}
-                        </button>
-                      </div>
-
-                      {state.memories.length > 0 && (
-                        <ul className="memory-settings-list">
-                          {state.memories.map((item) => (
-                            <li key={item.id}>
-                              <div className="memory-settings-body">
-                                <p>{item.text}</p>
-                                <MemoryProvenance memory={item} />
-                              </div>
-                              <button
-                                type="button"
-                                className="text-button"
-                                disabled={busy}
-                                onClick={() =>
-                                  onOpenDialog({ type: 'memory', memory: item })
-                                }
-                              >
-                                Modifier
-                              </button>
-                              <button
-                                type="button"
-                                className="text-button danger"
-                                disabled={busy}
-                                onClick={() =>
-                                  void mutate(`/memories/${item.id}`, 'DELETE')
-                                }
-                              >
-                                Supprimer
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-
                       <div className="prefs-field">
                         <span className="prefs-field-label">
                           Style de réponse
@@ -1429,8 +1347,9 @@ export function WorkspaceDialog({
               Les mémoires sont partagées entre vos Dots autorisés. Un fait
               explicitement demandé (« retiens que… »), saisi ici ou extrait
               d'un tour (0–2 maximum, jamais de supposition ni de secret) est
-              conservé avec sa provenance et sa date. L'extraction utilise les
-              appels annexes : n'y mets jamais de secret.
+              conservé avec sa provenance et sa date. L’extraction utilise les
+              appels annexes : n’y mets jamais de secret. Les réglages de la
+              mémoire se gèrent dans le volet « Mémoire ».
             </p>
           )}
           {error && (

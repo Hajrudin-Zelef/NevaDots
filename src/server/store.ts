@@ -64,6 +64,8 @@ const defaults: Settings = {
   paused: false,
   researchAllowed: true,
   memoryAllowed: true,
+  memoryAutoExtract: true,
+  memoryInjectionEnabled: true,
   replyStyle: 'standard',
   replyLanguage: 'fr',
   ttsMode: 'browser',

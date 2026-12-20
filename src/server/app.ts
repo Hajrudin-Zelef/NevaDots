@@ -866,6 +866,8 @@ export function createApp({
       settings: c.get('store').settings(),
       tasks: c.get('store').tasks(),
       memories: c.get('store').memories(),
+      memoryExtractionAvailable:
+        platform?.config.memoryExtractionEnabled === true,
       mode: config.mode,
       configured: configured(config),
     }),
@@ -1001,6 +1003,8 @@ export function createApp({
         paused: z.boolean().optional(),
         researchAllowed: z.boolean().optional(),
         memoryAllowed: z.boolean().optional(),
+        memoryAutoExtract: z.boolean().optional(),
+        memoryInjectionEnabled: z.boolean().optional(),
         replyStyle: z.enum(['concise', 'standard', 'detailed']).optional(),
         replyLanguage: z.enum(['fr', 'auto']).optional(),
         ttsMode: z.enum(['browser', 'model']).optional(),
@@ -1039,6 +1043,8 @@ export function createApp({
       );
     if (containsSecret(parsed.data.text))
       return c.json({ error: 'Un secret ne peut pas être mémorisé.' }, 400);
+    if (!c.get('store').settings().memoryAllowed)
+      return c.json({ error: 'La mémoire du compte est désactivée.' }, 403);
     return c.json(c.get('store').saveMemory(parsed.data.text), 201);
   });
   app.put('/api/memories/:id', async (c) => {

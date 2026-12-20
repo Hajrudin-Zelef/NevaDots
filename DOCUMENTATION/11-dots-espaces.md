@@ -13,7 +13,7 @@ Le type est dans `src/shared/types.ts` (`interface Dot`, l. 183-248) et le sché
 | `name` | Nom affiché, sert aussi de nom dans le prompt système | 1-40 caractères |
 | `instructions` | Rôle / persona du Dot | 3-2000 caractères |
 | `researchAllowed` | Autorise la recherche sur pages publiques | booléen obligatoire |
-| `memoryAllowed` | Injecte les mémoires du compte dans les tours | booléen obligatoire |
+| `memoryAllowed` | Autorise ce Dot à utiliser/apprendre la mémoire du compte (en plus des réglages du compte) | booléen obligatoire |
 | `spaceId` | Espace de destination par défaut des pages enregistrées | doit figurer dans `spaceIds` |
 | `spaceIds` | Espaces que le Dot peut lire et modifier | 1 à 100 |
 | `toolsEnabled` | Interrupteur « outils de coding » (voir plus bas) | absent = actif |
@@ -112,7 +112,7 @@ Le budget et la stratégie se règlent aussi depuis le menu « + » du composer,
 
 ## Appels annexes
 
-Les résumés des notes de session, de la compaction (native et magic), les questions de suivi et l'extraction automatique de mémoire passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
+Les résumés des notes de session, de la compaction (native et magic), les questions de suivi et l'extraction automatique de mémoire passent par le « modèle des appels annexes » (`src/server/aux-model.ts`). Les trois réglages du compte (mémoire activée, extraction automatique, injection dans les conversations) se gèrent dans le volet **Mémoire** ; `MEMORY_EXTRACTION_ENABLED` reste un interrupteur administrateur du serveur. Réglage par Dot, onglet **Automatisation** → « Appels annexes » :
 
 - **Réglage du serveur** (défaut, `auxModel = null`) : suit `AGENT_AUX_*` ; sans ces variables, modèle de la conversation, comme avant.
 - **Désactivé pour ce Dot** (`'off'`) : modèle de la conversation, même si l'env définit un modèle annexe.
@@ -127,7 +127,7 @@ Activer un modèle dédié envoie au fournisseur choisi des extraits des convers
 Cinq interrupteurs changent réellement ce que le modèle voit :
 
 - **Recherche web** (`researchAllowed`) — autorise l'outil de recherche et la lecture de pages publiques. Le réglage global des Réglages reste prioritaire : si la recherche est coupée au niveau du compte, le flag du Dot ne la rouvre pas.
-- **Mémoires** (`memoryAllowed`) — injecte les préférences du compte dans le prompt. Changer ce flag arrête le travail en cours (l'UI le signale).
+- **Mémoires** (`memoryAllowed`) — autorise ce Dot à utiliser et apprendre la mémoire du compte, dans les limites des trois réglages du compte (maître, extraction, injection). Changer ce flag arrête le travail en cours (l'UI le signale).
 - **Skills** (`skillsEnabled`, désactivé par défaut) — ajoute `search_skills` / `load_skill` / `read_skill_file`. La politique admin (kill switch + allowlist) s'applique en plus, en fail-closed.
 - **Documents** (`documentsEnabled`, désactivé par défaut) — active la pré-recherche sur le corpus documentaire. Sans service configuré, le Dot répond simplement avec sa connaissance propre.
 - **Outils de coding** (`toolsEnabled`, actif par défaut) — voir ci-dessous.

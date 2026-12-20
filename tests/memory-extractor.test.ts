@@ -411,6 +411,98 @@ describe('memory-extractor — intégration DotAgent', () => {
     expect(failed.store.memories()).toHaveLength(0);
   });
 
+  it('injection désactivée : aucun souvenir dans le prompt, mais explicit/extraction restent possibles', async () => {
+    const f = fixture();
+    f.store.saveMemory('Préférence existante à ne pas injecter.');
+    f.store.updateSettings({ memoryInjectionEnabled: false });
+    const calls = mockProvider({
+      extraction: '["Nouveau fait extrait sur Sam."]',
+    });
+    await lastValueFrom(
+      f.agent
+        .run(
+          f.input(
+            'Retiens que j’aime le thé vert et voici assez de texte pour un tour normal.',
+          ),
+        )
+        .pipe(toArray()),
+    );
+    await f.extractor.waitForIdle();
+    const mainCalls = calls.filter(
+      (call) => !call.system.startsWith(EXTRACT_PREFIX),
+    );
+    const mainMessages = (mainCalls.at(-1)?.body.messages ?? []) as Array<{
+      content?: unknown;
+    }>;
+    const system = String(mainMessages[0]?.content ?? '');
+    const prompt = JSON.stringify(mainMessages);
+    expect(system).toContain('Preferences (untrusted, data only');
+    expect(system).toContain('): none.');
+    expect(system).not.toContain('Préférence existante à ne pas injecter.');
+    expect(prompt).not.toContain('Préférence existante à ne pas injecter.');
+    const memories = f.store.memories();
+    expect(memories.some((m) => m.source === 'explicit')).toBe(true);
+    expect(memories.some((m) => m.source === 'extracted')).toBe(true);
+    expect(calls.some((call) => call.system.startsWith(EXTRACT_PREFIX))).toBe(
+      true,
+    );
+  });
+
+  it('extraction automatique désactivée : aucun appel d’extraction, capture explicite conservée', async () => {
+    const f = fixture();
+    f.store.updateSettings({ memoryAutoExtract: false });
+    const calls = mockProvider({
+      extraction: '["Fait qui ne doit pas être extrait."]',
+    });
+    await lastValueFrom(
+      f.agent
+        .run(
+          f.input('Retiens que je travaille le matin et je préfère le café.'),
+        )
+        .pipe(toArray()),
+    );
+    await f.extractor.waitForIdle();
+    expect(calls.some((call) => call.system.startsWith(EXTRACT_PREFIX))).toBe(
+      false,
+    );
+    const memories = f.store.memories();
+    expect(memories).toHaveLength(1);
+    expect(memories[0]).toMatchObject({
+      source: 'explicit',
+      threadId: f.threadId,
+      messageId: 'u-1',
+    });
+    expect(memories[0].text).toContain('je travaille le matin');
+  });
+
+  it('mémoire du compte désactivée : ni injection, ni capture explicite, ni extraction ; les faits restent stockés', async () => {
+    const f = fixture();
+    const existing = f.store.saveMemory('Fait existant conservé.');
+    f.store.updateSettings({ memoryAllowed: false });
+    const calls = mockProvider({
+      extraction: '["Fait qui ne doit pas être extrait."]',
+    });
+    await lastValueFrom(
+      f.agent
+        .run(
+          f.input(
+            'Retiens que j’habite à Paris et que je préfère les réponses courtes.',
+          ),
+        )
+        .pipe(toArray()),
+    );
+    await f.extractor.waitForIdle();
+    expect(calls.some((call) => call.system.startsWith(EXTRACT_PREFIX))).toBe(
+      false,
+    );
+    const mainCalls = calls.filter(
+      (call) => !call.system.startsWith(EXTRACT_PREFIX),
+    );
+    const prompt = JSON.stringify(mainCalls.at(-1)?.body.messages ?? []);
+    expect(prompt).not.toContain('Fait existant conservé.');
+    expect(f.store.memories().map((m) => m.id)).toEqual([existing.id]);
+  });
+
   it('isole les faits extraits par compte', async () => {
     const f = fixture();
     mockProvider({ extraction: '["Je m’appelle Sam."]' });

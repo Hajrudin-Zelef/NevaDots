@@ -100,9 +100,10 @@ Une **approbation** est une pause humaine avant un effet de bord : exécuter un 
 Une **mémoire** est un fait durable partagé par tous les Dots autorisés d'un compte (identité, préférences, projets, décisions). Chaque fait porte sa **provenance** : type (`manual` saisie Réglages, `explicit` déclaration « retiens que… », `extracted` extraction de tour), date, `threadId` et `messageId` pour les faits appris.
 
 - **Stockage** : table `memories` (`text`, `source`, `origin`, `threadId`, `messageId`, `createdAt`, `fingerprint`), `src/server/store.ts` lignes 102-111. Empreinte normalisée (`normalizeMemoryText`) et déduplication SQL : un fait déjà connu est mis à jour, jamais dupliqué.
-- **Extraction automatique** : `src/server/memory-extractor.ts` (appels annexes, 0–2 faits max après un tour éligible si `memoryAllowed` est vrai et `MEMORY_EXTRACTION_ENABLED` actif) ; les suppositions/questions/salutations sont écartées et les secrets refusés fail-closed (`containsSecret`).
+- **Extraction automatique** : `src/server/memory-extractor.ts` (appels annexes, 0–2 faits max après un tour éligible) — activée seulement si le maître `memoryAllowed`, le réglage compte `memoryAutoExtract`, la permission du Dot et la capacité serveur `MEMORY_EXTRACTION_ENABLED` sont vrais ; les suppositions/questions/salutations sont écartées et les secrets refusés fail-closed (`containsSecret`).
+- **Trois réglages compte** dans le volet Mémoire : `memoryAllowed` (maître ; désactivé il bloque apprentissage, capture explicite et injection, sans jamais empêcher consultation/modification/suppression des souvenirs existants), `memoryAutoExtract` (apprentissage automatique seul ; « Retiens que… » reste possible si maître + Dot actifs), `memoryInjectionEnabled` (injection dans les conversations). `MEMORY_EXTRACTION_ENABLED` reste sous contrôle exclusif de l'administrateur serveur.
 - **Limites** : 200 entrées, 500 caractères par fait appris (`MEMORY_LIMIT`, `MEMORY_MAX_CHARS`, `src/server/memory-capture.ts`) ; saisie manuelle jusqu'à 2 000 caractères.
-- **Injection** : budget de 2 000 caractères dans le prompt (`MEMORY_BUDGET`, `src/server/agent-prompt.ts` ligne 6).
+- **Injection** : budget de 2 000 caractères dans le prompt (`MEMORY_BUDGET`, `src/server/agent-prompt.ts` ligne 6), uniquement si `memoryAllowed && memoryInjectionEnabled && dot.memoryAllowed`.
 - **Référence** : `src/server/memory-capture.ts`, `src/server/memory-extractor.ts`, routes `/api/memories`, UI `MemoryProvenance.tsx` et Réglages → Mémoire.
 
 ## Cerveau de session
