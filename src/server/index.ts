@@ -18,7 +18,10 @@ import { ProviderRegistry } from './providers.js';
 import { ExternalAccounts } from './external-accounts.js';
 import { resolveLegacySecretKey, resolveSecretKey } from './secrets.js';
 import { attachComputerStream } from './computer-stream.js';
-import type { PlatformConfig } from './platform-config.js';
+import {
+  followUpsEnabledFromEnv,
+  type PlatformConfig,
+} from './platform-config.js';
 import { auxConfigFromEnv } from './aux-model.js';
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 4310);
@@ -123,6 +126,7 @@ const config: PlatformConfig = {
   fallbackModel: process.env.AGENT_FALLBACK_MODEL,
   // Lot tokens 6 : modèle des appels annexes (notes, compaction).
   ...auxConfigFromEnv(process.env),
+  followUpsEnabled: followUpsEnabledFromEnv(process.env),
   fallbackProvider: process.env.AGENT_FALLBACK_PROVIDER,
   computerSupervisorUrl: process.env.COMPUTER_SUPERVISOR_URL,
   computerSupervisorToken: process.env.COMPUTER_SUPERVISOR_TOKEN,
@@ -152,6 +156,7 @@ if (config.auxModel || config.auxReasoningEffort) {
     `[model] appels annexes : ${config.auxModel ?? 'modèle du tour'} (${config.auxProvider ?? 'provider du tour'}), effort ${config.auxReasoningEffort ?? 'non envoyé'}`,
   );
 }
+console.log(`[followups] ${config.followUpsEnabled ? 'activé' : 'désactivé'}`);
 if (config.ttftTimeoutMs && config.fallbackModel) {
   console.log(
     `[model] bascule TTFT: > ${config.ttftTimeoutMs} ms → ${config.fallbackModel} (${config.fallbackProvider ?? 'provider courant'})`,

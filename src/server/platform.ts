@@ -19,6 +19,7 @@ import { SqliteAgentRunner } from './sqlite-runner.js';
 import { SessionBrainStore } from './session-brain.js';
 import { SessionBrainSummarizer } from './session-brain-summarizer.js';
 import { ToolGroupState } from './tool-groups.js';
+import { FollowUpScheduler } from './follow-ups.js';
 import { SkillLibrary } from './skills-library.js';
 import { voiceReceiptMessagePrefix } from '../shared/voice-receipt.js';
 import { scheduledTaskMessagePrefix } from '../shared/scheduled-message.js';
@@ -35,6 +36,7 @@ export class Platform {
   readonly sessionBrains: SessionBrainStore;
   readonly sessionSummarizer: SessionBrainSummarizer;
   readonly toolGroups: ToolGroupState;
+  readonly followUps?: FollowUpScheduler;
   constructor(
     readonly store: Store,
     readonly workspace: WorkspaceStore,
@@ -48,6 +50,8 @@ export class Platform {
     this.sessionBrains = new SessionBrainStore();
     this.sessionSummarizer = new SessionBrainSummarizer();
     this.toolGroups = new ToolGroupState();
+    this.followUps =
+      config.followUpsEnabled === true ? new FollowUpScheduler() : undefined;
     this.computers = new ComputerService(
       workspace,
       config,
@@ -86,6 +90,7 @@ export class Platform {
                 this.sessionBrains,
                 this.sessionSummarizer,
                 this.toolGroups,
+                this.followUps,
               ),
             ]),
         ),
@@ -109,6 +114,7 @@ export class Platform {
     this.setupTelemetry.start();
   }
   async stop() {
+    await this.followUps?.close();
     await this.sessionSummarizer.close();
     await this.sessionBrains.close();
     await this.setupTelemetry.stop();

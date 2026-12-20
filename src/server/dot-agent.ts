@@ -89,6 +89,7 @@ import {
   messageText,
   ragQueriesForTurn,
 } from './thread-context.js';
+import type { FollowUpScheduler } from './follow-ups.js';
 import {
   clipHeadTail,
   prependTurnContext,
@@ -202,6 +203,7 @@ export class DotAgent extends AbstractAgent {
     private sessionBrains?: SessionBrainStore,
     private sessionSummarizer?: SessionBrainSummarizer,
     private toolGroupState?: ToolGroupState,
+    private followUps?: FollowUpScheduler,
   ) {
     super({ agentId: dotId });
   }
@@ -217,6 +219,7 @@ export class DotAgent extends AbstractAgent {
       this.sessionBrains,
       this.sessionSummarizer,
       this.toolGroupState,
+      this.followUps,
     );
   }
   abortRun() {

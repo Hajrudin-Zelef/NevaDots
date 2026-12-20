@@ -74,6 +74,15 @@ export interface PlatformConfig extends WebConfig, AuxModelConfig {
   slackUsers: string[];
   slackDotId?: string;
   runtimeUrl: string;
+  /** Questions de suivi (génération en fin de tour) ; absent = désactivé côté Platform. */
+  followUpsEnabled?: boolean;
+}
+/** Lit `FOLLOWUPS_ENABLED` : défaut activé ; `0`/`false`/`off` = coupé. */
+export function followUpsEnabledFromEnv(
+  env: Record<string, string | undefined>,
+): boolean {
+  const raw = env.FOLLOWUPS_ENABLED?.trim().toLowerCase();
+  return raw !== '0' && raw !== 'false' && raw !== 'off';
 }
 export function setupStatus(
   config: PlatformConfig,
