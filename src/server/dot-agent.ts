@@ -85,6 +85,11 @@ import { StepTracker, stepLabelForTool } from './agent-steps.js';
 import { pickAutoReasoningEffort } from './reasoning-effort.js';
 import { buildPromptParts } from './agent-prompt.js';
 import {
+  lastUserText,
+  messageText,
+  ragQueriesForTurn,
+} from './thread-context.js';
+import {
   clipHeadTail,
   prependTurnContext,
   withCacheSession,
@@ -244,9 +249,6 @@ export class DotAgent extends AbstractAgent {
         resolvedModel: null as string | null,
       };
       const userTurnText = lastUserText(input.messages);
-      // Pré-recherche RAG : dernier + avant-dernier message utilisateur, pour
-      // résoudre le sujet des questions de suivi (voir ragQueryText).
-      const ragQuery = ragQueryText(input.messages);
       // Phase 3 : associe chaque appel d'outil à son libellé d'étape
       // (TOOL_CALL_END ne porte pas le nom de l'outil). Le compteur
       // garantit un protocole équilibré même en cas d'appels parallèles.
@@ -1379,6 +1381,15 @@ export class DotAgent extends AbstractAgent {
                 sessionNotes = '';
               }
             }
+            // Pré-recherche RAG : question courante d'abord, puis repli ancré
+            // sur le sujet du fil + les notes de session (budget réservé aux
+            // notes) quand la question seule n'est pas couverte.
+            const { primary: ragPrimary, fallback: ragFallback } =
+              ragQueriesForTurn(
+                input.messages,
+                userTurnText,
+                sessionNotes ?? '',
+              );
             if (ragDocuments === null) {
               ragDocuments = [];
               ragDocumentsVersion = '';
@@ -1387,16 +1398,16 @@ export class DotAgent extends AbstractAgent {
                   console.warn(
                     `[corpus] ${dot.name}: documentsEnabled mais RAG_URL absent — aucun corpus`,
                   );
-                } else if (ragQuery.trim()) {
+                } else if (ragFallback.trim()) {
                   try {
                     // Question courante d'abord : en multi-messages le contexte
-                    // assemblé (ancre + 3 derniers) sert de repli quand le
-                    // sujet dérive (sinon l'ancien thème garde le classement
-                    // BM25). Au premier message les deux sont égaux : on
+                    // assemblé (ancre + 3 derniers) servait déjà de repli quand
+                    // le sujet dérive ; il est désormais enrichi des notes de
+                    // session. Au premier message les deux sont égaux : on
                     // cherche quand même, sinon le 1er message n'est jamais
                     // couvert.
-                    const currentQuery = userTurnText.trim();
-                    const firstQuery = currentQuery || ragQuery.trim();
+                    const fallbackQuery = ragFallback.trim();
+                    const firstQuery = ragPrimary.trim() || fallbackQuery;
                     let rag = firstQuery
                       ? await searchRag(
                           firstQuery,
@@ -1406,11 +1417,11 @@ export class DotAgent extends AbstractAgent {
                       : EMPTY_RAG;
                     if (
                       !rag.quality &&
-                      ragQuery.trim() &&
-                      ragQuery.trim() !== firstQuery
+                      fallbackQuery &&
+                      fallbackQuery !== firstQuery
                     ) {
                       rag = await searchRag(
-                        ragQuery,
+                        fallbackQuery,
                         this.config,
                         controller.signal,
                       );
@@ -1973,31 +1984,6 @@ export class DotAgent extends AbstractAgent {
   }
 }
 
-function messageText(message: RunAgentInput['messages'][number]): string {
-  if (typeof message.content === 'string') return message.content;
-  if (Array.isArray(message.content))
-    return message.content
-      .map((part) =>
-        typeof part === 'string'
-          ? part
-          : typeof (part as { text?: unknown })?.text === 'string'
-            ? (part as { text: string }).text
-            : '',
-      )
-      .join(' ');
-  return '';
-}
-
-function lastUserText(messages: RunAgentInput['messages']): string {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.role !== 'user') continue;
-    const text = messageText(message);
-    if (text) return text;
-  }
-  return '';
-}
-
 /** Id du dernier message utilisateur non vide (provenance d'une mémoire). */
 function lastUserMessageId(messages: RunAgentInput['messages']): string | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -2007,26 +1993,4 @@ function lastUserMessageId(messages: RunAgentInput['messages']): string | null {
     return typeof id === 'string' && id ? id : null;
   }
   return null;
-}
-
-/**
- * Texte de pré-recherche RAG : les 3 derniers messages utilisateur, plus le
- * premier message substantiel (ancre de sujet) pour que le sujet survive quand
- * la conversation dérive sur plusieurs tours. Sans le message assistant (ses
- * saluts/réponses diluent la requête). Borné à 1200 caractères.
- */
-function ragQueryText(messages: RunAgentInput['messages']): string {
-  const userTexts: string[] = [];
-  let anchor = '';
-  for (const message of messages) {
-    if (message.role !== 'user') continue;
-    const text = messageText(message).trim();
-    if (!text) continue;
-    if (!anchor && text.split(/\s+/).length >= 4) anchor = text;
-    userTexts.push(text);
-  }
-  const recent = userTexts.slice(-3);
-  const parts =
-    anchor && !recent.includes(anchor) ? [anchor, ...recent] : recent;
-  return parts.join(' ').slice(0, 1200);
 }
