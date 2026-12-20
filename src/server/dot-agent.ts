@@ -241,6 +241,7 @@ export class DotAgent extends AbstractAgent {
       // qui suit ne doit pas le dupliquer.
       let runErrorShown = false;
       let sessionNotesBefore: string | undefined;
+      let sessionNotes: string | undefined;
       let assistantText = '';
       const assistantMessageIds = new Set<string>();
       const turnStartedAt = Date.now();
@@ -1367,7 +1368,6 @@ export class DotAgent extends AbstractAgent {
             // aucun outil exposé, combiné en ET avec la capacité modèle.
             const codingActive = dot.toolsEnabled !== false;
             const effectiveTools = codingActive && toolsAllowed;
-            let sessionNotes: string | undefined;
             if (this.sessionBrains) {
               const scope = {
                 userId: dot.userId,
@@ -1822,6 +1822,79 @@ export class DotAgent extends AbstractAgent {
                         .catch(() => {
                           // Le résumé automatique est optionnel.
                         });
+                    }
+                  }
+                  if (
+                    event.type === EventType.RUN_FINISHED &&
+                    !finished &&
+                    this.followUps &&
+                    !this.channel &&
+                    !controller.signal.aborted &&
+                    !timedOut &&
+                    !costExceeded &&
+                    !iterationsExhausted &&
+                    assistantText.trim() &&
+                    assistantMessageIds.size > 0
+                  ) {
+                    const lastAssistantId = [...assistantMessageIds].at(-1)!;
+                    // Cible figée en fin de tour : le scheduler réutilise la
+                    // même chaîne d'appels annexes que les notes/compactions.
+                    const followTarget = { ...effectiveTarget };
+                    const followFetch = auxFetchFor(followTarget);
+                    try {
+                      this.followUps.schedule({
+                        key: input.threadId,
+                        dotName: dot.name,
+                        userText: userTurnText,
+                        assistantText,
+                        sessionNotes: sessionNotes ?? '',
+                        model: followTarget.model,
+                        baseUrl: followTarget.baseUrl,
+                        apiKey: followTarget.apiKey,
+                        fetchImpl: followFetch.fetch,
+                        onUsage: (usage) => {
+                          const served = followFetch.servedModel();
+                          try {
+                            this.store.recordUsage({
+                              ts: Date.now(),
+                              dotId: dot.id,
+                              model: served,
+                              promptTokens: usage.promptTokens,
+                              completionTokens: usage.completionTokens,
+                              cachedTokens: usage.cachedTokens ?? 0,
+                              costUsd: estimateCostUsd(
+                                served,
+                                usage.promptTokens,
+                                usage.completionTokens,
+                                usage.cachedTokens ?? 0,
+                              ),
+                            });
+                          } catch {
+                            // Usage best-effort.
+                          }
+                        },
+                        onResult: (suggestions) => {
+                          try {
+                            if (suggestions.length > 0)
+                              this.workspace.setThreadFollowUps(
+                                input.threadId,
+                                lastAssistantId,
+                                suggestions,
+                              );
+                            console.info(
+                              `[followups] ${dot.name}: ${
+                                suggestions.length > 0
+                                  ? `${suggestions.length} suggestion(s)`
+                                  : 'aucune'
+                              }`,
+                            );
+                          } catch {
+                            // La persistance des suggestions ne casse jamais le tour.
+                          }
+                        },
+                      });
+                    } catch {
+                      // Le scheduler est optionnel.
                     }
                   }
                   finished = true;

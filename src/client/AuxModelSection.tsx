@@ -114,8 +114,8 @@ export function AuxModelSection({
     <fieldset className="space-access-fields" onKeyDown={stayInSection}>
       <legend>Appels annexes</legend>
       <p className="muted">
-        Résumés des notes de session et de la compaction. Par défaut, ils
-        utilisent le modèle de la conversation.
+        Résumés des notes de session, compaction et questions de suivi. Par
+        défaut, ils utilisent le modèle de la conversation.
       </p>
       <label className="field-label" htmlFor="aux-mode">
         Modèle des appels annexes
@@ -198,25 +198,25 @@ export function AuxModelSection({
           <p className="muted" role="note">
             <strong>Attention :</strong> activer un modèle dédié envoie des
             extraits de vos conversations, y compris les sorties d’outils
-            (commandes, fichiers, résultats de recherche), au fournisseur
-            choisi. Évitez-le sur un Dot qui manipule des secrets ou des données
-            clients. Si ce modèle refuse l’appel, le modèle de la conversation
-            prend le relais.
+            (commandes, fichiers, résultats de recherche) et les questions de
+            suivi proposées, au fournisseur choisi. Évitez-le sur un Dot qui
+            manipule des secrets ou des données clients. Si ce modèle refuse
+            l’appel, le modèle de la conversation prend le relais.
           </p>
         </>
       )}
       {mode === 'server' && server?.model ? (
         <p className="muted" role="note">
           <strong>Attention :</strong> le réglage du serveur envoie déjà des
-          extraits de vos conversations, y compris les sorties d’outils, à{' '}
-          {server.model}. Choisissez « Désactivé pour ce Dot » pour les garder
-          sur le modèle de la conversation.
+          extraits de vos conversations, y compris les sorties d’outils et les
+          questions de suivi, à {server.model}. Choisissez « Désactivé pour ce
+          Dot » pour les garder sur le modèle de la conversation.
         </p>
       ) : mode !== 'custom' ? (
         <p className="muted" role="note">
           Un modèle dédié enverrait des extraits de vos conversations, y compris
-          les sorties d’outils, au fournisseur choisi. Rien n’est envoyé
-          ailleurs tant que « Modèle dédié » n’est pas choisi.
+          les sorties d’outils et les questions de suivi, au fournisseur choisi.
+          Rien n’est envoyé ailleurs tant que « Modèle dédié » n’est pas choisi.
         </p>
       ) : null}
       <button
