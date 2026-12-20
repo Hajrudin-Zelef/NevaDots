@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { resolveUploadType } from './magic-bytes.js';
 import type { AppVariables } from './request-context.js';
 import type { Store } from './store.js';
+import type { AttachmentCategory } from '../shared/message-injection.js';
 
 /** Configurable so attachments can live on a separate volume in production. */
 export const ATTACHMENTS_DIR =
@@ -12,8 +13,6 @@ export const ATTACHMENTS_DIR =
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 Mo
 const PREVIEW_LIMIT = 5 * 1024 * 1024; // 5 Mo (aperçu inline)
 const MAX_FILES_PER_UPLOAD = 20;
-
-export type AttachmentCategory = 'text' | 'code' | 'image' | 'pdf' | 'other';
 
 export interface AttachmentMeta {
   id: string;

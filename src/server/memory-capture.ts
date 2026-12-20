@@ -7,6 +7,18 @@
  * supprimer dans Réglages → Mémoire.
  */
 
+import {
+  INJECTED_ATTACHMENT_PREFIXES,
+  PAGE_CONTEXT_ORIGIN,
+  PAGE_CONTEXT_PAGES_PATH,
+  PAGE_CONTEXT_SPACE_PATH,
+  PAGE_CONTEXT_SUFFIX,
+} from '../shared/message-injection.js';
+
+/** Échappe un littéral pour l'injecter dans une `RegExp` construite. */
+const escapeRegExp = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** Plafond de mémoires par compte (aucune éviction silencieuse). */
 export const MEMORY_LIMIT = 200;
 /** Longueur maximale d'une mémoire (le prompt est déjà borné à 2000 car.). */
@@ -32,19 +44,30 @@ const PROJECT_TRIGGER =
  * Préfixe de contexte ajouté par le client quand la conversation est liée à
  * une page : `From [<titre page>](/#/spaces/<space>/pages/<page>):\n\n`.
  * Le titre vient de la page (donnée non fiable) : il ne doit jamais servir
- * de déclencheur de mémorisation.
+ * de déclencheur de mémorisation. Les marqueurs viennent du contrat partagé
+ * `src/shared/message-injection.ts`.
  */
-const PAGE_CONTEXT_PREFIX =
-  /^From \[[^\]]*\]\(\/#\/spaces\/[^/)]+\/pages\/[^)]+\):\n\n/;
+const PAGE_CONTEXT_PREFIX = new RegExp(
+  '^' +
+    escapeRegExp(PAGE_CONTEXT_ORIGIN) +
+    '[^\\]]*\\]\\(' +
+    escapeRegExp(PAGE_CONTEXT_SPACE_PATH) +
+    '[^/)]+' +
+    escapeRegExp(PAGE_CONTEXT_PAGES_PATH) +
+    '[^)]+' +
+    escapeRegExp(PAGE_CONTEXT_SUFFIX),
+);
 
 /**
  * Début d'un bloc de pièce jointe injecté en fin de message par
  * `buildMessageWithAttachments` (texte/code, image, PDF ou autre). Le contenu
  * d'un fichier est une donnée non fiable : seuls les mots réellement rédigés
- * avant ces blocs peuvent autoriser une écriture mémoire.
+ * avant ces blocs peuvent autoriser une écriture mémoire. Les préfixes viennent
+ * du contrat partagé : toute nouvelle catégorie déclarée est filtrée.
  */
-const INJECTED_ATTACHMENT_BLOCK =
-  /(?:^|\n\n)(?:\[Fichier : |\[Image jointe : |\[PDF joint : |\[Fichier joint : )/;
+const INJECTED_ATTACHMENT_BLOCK = new RegExp(
+  `(?:^|\\n\\n)(?:${INJECTED_ATTACHMENT_PREFIXES.map(escapeRegExp).join('|')})`,
+);
 
 /** Texte réellement rédigé par l'utilisateur, sans contexte/pièces jointes. */
 function userAuthoredText(raw: string): string {

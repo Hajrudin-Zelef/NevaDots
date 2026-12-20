@@ -1,4 +1,9 @@
-export type AttachmentCategory = 'text' | 'code' | 'image' | 'pdf' | 'other';
+import {
+  ATTACHMENT_BLOCK_PREFIX,
+  type AttachmentCategory,
+} from '../shared/message-injection';
+
+export type { AttachmentCategory };
 
 /** État d'upload d'une pièce jointe (phase 2a : upload immédiat à la sélection). */
 export type AttachmentUploadStatus = 'uploading' | 'ready' | 'error';
@@ -59,16 +64,20 @@ export function buildMessageWithAttachments(
       // En-tête porteur de longueur : le parseur d'affichage sait où finit
       // le bloc sans parser le contenu (qui peut contenir des fences).
       blocks.push(
-        `[Fichier : ${file.name} — ${content.length} car.]\n\`\`\`fichier\n${content}\n\`\`\``,
+        `${ATTACHMENT_BLOCK_PREFIX[file.category]}${file.name} — ${content.length} car.]\n\`\`\`fichier\n${content}\n\`\`\``,
       );
     } else if (file.category === 'image') {
-      blocks.push(`[Image jointe : ${file.name} (${formatSize(file.size)})]`);
+      blocks.push(
+        `${ATTACHMENT_BLOCK_PREFIX.image}${file.name} (${formatSize(file.size)})]`,
+      );
     } else if (file.category === 'pdf') {
       blocks.push(
-        `[PDF joint : ${file.name} (${formatSize(file.size)}) — id: ${file.id} — lis-le avec read_pdf, modifie-le avec pdf_edit, OCR avec pdf_ocr]`,
+        `${ATTACHMENT_BLOCK_PREFIX.pdf}${file.name} (${formatSize(file.size)}) — id: ${file.id} — lis-le avec read_pdf, modifie-le avec pdf_edit, OCR avec pdf_ocr]`,
       );
     } else {
-      blocks.push(`[Fichier joint : ${file.name} (${formatSize(file.size)})]`);
+      blocks.push(
+        `${ATTACHMENT_BLOCK_PREFIX.other}${file.name} (${formatSize(file.size)})]`,
+      );
     }
   }
   return text ? `${text}\n\n${blocks.join('\n\n')}` : blocks.join('\n\n');
@@ -172,11 +181,17 @@ export interface ParsedUserMessage {
   attachments: AttachmentChip[];
 }
 
-const INJECTED_RE = /\[Fichier : (.+?) — (\d+) car\.\]\n```fichier\n/gs;
+const INJECTED_RE = new RegExp(
+  `${ATTACHMENT_BLOCK_PREFIX.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(.+?) — (\\d+) car\\.\\]\\n\`\`\`fichier\\n`,
+  'gs',
+);
 const CLOSING_FENCE = '\n```';
 const TRUNCATED_MARK = '…[tronqué';
 // Historique : format sans longueur, repli approximatif (non déterministe).
-const LEGACY_RE = /\[Fichier : (.+?)\]\n```\n/gs;
+const LEGACY_RE = new RegExp(
+  `${ATTACHMENT_BLOCK_PREFIX.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(.+?)\\]\\n\`\`\`\\n`,
+  'gs',
+);
 
 /** Compteur de caractères FR pour la puce (12 345 car., 12,5k car.). */
 export function formatChars(n: number): string {

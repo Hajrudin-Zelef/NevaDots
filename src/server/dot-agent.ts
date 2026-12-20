@@ -100,6 +100,7 @@ import {
   withCacheSession,
 } from './prompt-cache.js';
 import { asksToRemember, captureExplicitMemory } from './memory-capture.js';
+import { ATTACHMENT_BLOCK_PREFIX } from '../shared/message-injection.js';
 import { suggestSkills } from './skills-routing.js';
 import { injectAttachedImages } from './attached-images.js';
 import { screenshotMiddleware } from './screenshot-middleware.js';
@@ -1422,7 +1423,9 @@ export class DotAgent extends AbstractAgent {
         const groupSet = filterToolCollisions(coreTanstack, groupTanstack);
         if (
           this.toolGroupState &&
-          /\[PDF joint/i.test(userTurnText) &&
+          userTurnText
+            .toLowerCase()
+            .includes(ATTACHMENT_BLOCK_PREFIX.pdf.toLowerCase()) &&
           groupSet.available.includes('pdf')
         )
           this.toolGroupState.load(input.threadId, ['pdf']);

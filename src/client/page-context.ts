@@ -1,4 +1,5 @@
 import type { Page } from '../server/pages';
+import { formatPageContextPrefix } from '../shared/message-injection';
 export type PageContext = Pick<Page, 'id' | 'spaceId' | 'title'>;
 export function contextualMessage(
   text: string,
@@ -9,6 +10,6 @@ export function contextualMessage(
       'Le contexte de la conversation n’est pas chargé. Réessaie avant d’envoyer.',
     );
   return context
-    ? `From [${context.title.replace(/[[\]\\\r\n]/g, '')}](/#/spaces/${context.spaceId}/pages/${context.id}):\n\n${text}`
+    ? `${formatPageContextPrefix(context.title, context.spaceId, context.id)}${text}`
     : text;
 }
