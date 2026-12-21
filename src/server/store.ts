@@ -1,4 +1,4 @@
-import { observeCaught } from './observability.js';
+import { observeCaught, observeError, recordEvent } from './observability.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -63,6 +63,30 @@ export function nextOccurrence(task: Task, fromMs: number): number | null {
   if (task.intervalSeconds) return fromMs + task.intervalSeconds * 1000;
   return null;
 }
+function sqliteErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error ?? '');
+}
+
+/** Migrations additives : une colonne déjà présente est un état normal. */
+function reportMigrationError(error: unknown): void {
+  const message = sqliteErrorMessage(error);
+  if (/duplicate column name/i.test(message)) {
+    recordEvent('debug', 'store', 'migration_column_exists', { message });
+    return;
+  }
+  observeError('store', 'migration_failed', error);
+}
+
+/** Tables optionnelles absentes en test isolé / base partielle. */
+function reportOptionalTableError(event: string, error: unknown): void {
+  const message = sqliteErrorMessage(error);
+  if (/no such table/i.test(message)) {
+    recordEvent('debug', 'store', event, { message });
+    return;
+  }
+  observeError('store', event, error);
+}
+
 const defaults: Settings = {
   name: 'Dot',
   paused: false,
@@ -140,37 +164,32 @@ export class Store {
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN dotId TEXT');
     } catch (error) {
-      observeCaught('store', 'caught', error);
-      // Column already present — nothing to do.
+      reportMigrationError(error);
     }
     // Provider prompt-cache accounting (2026-10-16): cache-hit input tokens.
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN cachedTokens INTEGER');
     } catch (error) {
-      observeCaught('store', 'caught', error);
-      // Column already present — nothing to do.
+      reportMigrationError(error);
     }
     // Modèle réellement servi (routeurs type openrouter/auto) quand il
     // diffère de l'alias demandé (2026-11-08) ; NULL = identique/inconnu.
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN resolvedModel TEXT');
     } catch (error) {
-      observeCaught('store', 'caught', error);
-      // Column already present — nothing to do.
+      reportMigrationError(error);
     }
     // Même chose pour les retours (lier un avis au vrai modèle servi).
     try {
       this.db.exec('ALTER TABLE feedback ADD COLUMN resolvedModel TEXT');
     } catch (error) {
-      observeCaught('store', 'caught', error);
-      // Column already present — nothing to do.
+      reportMigrationError(error);
     }
     // F9 : lier l'usage au message assistant servi (vote → vrai modèle).
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN messageId TEXT');
     } catch (error) {
-      observeCaught('store', 'caught', error);
-      // Column already present — nothing to do.
+      reportMigrationError(error);
     }
     // Mémoire explicite (2026-11-19) : provenance d'une note apprise en chat.
     for (const [column, definition] of [
@@ -281,8 +300,7 @@ export class Store {
         )
         .run(userId);
     } catch (error) {
-      observeCaught('store', 'claimOrphans', error);
-      /* table absente : rien à réclamer */
+      reportOptionalTableError('claim_orphans_skipped', error);
     }
     // C3 : la consommation est réclamée via le Dot propriétaire (la table
     // dots vit dans le même fichier DB en prod ; absente en test isolé).
@@ -293,8 +311,7 @@ export class Store {
         )
         .run();
     } catch (error) {
-      observeCaught('store', 'claimOrphans', error);
-      /* table dots absente : rien à réclamer */
+      reportOptionalTableError('claim_orphans_skipped', error);
     }
   }
   setupTelemetryState(): string | undefined {

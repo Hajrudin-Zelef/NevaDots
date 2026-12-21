@@ -11,7 +11,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 const TRACE_RE =
-  /observeCaught|observeError|recordEvent|recordHealthCheck|finishRunTrace|console\.|logFailure|reportChannelFailure|safeJsonParse|errorResponse|\bthrow\b/;
+  /observeCaught|observeError|recordEvent|recordHealthCheck|finishRunTrace|reportMigrationError|reportOptionalTableError|console\.|logFailure|reportChannelFailure|safeJsonParse|errorResponse|\bthrow\b/;
 
 function extractCatchBodies(source: string): string[] {
   const bodies: string[] = [];
