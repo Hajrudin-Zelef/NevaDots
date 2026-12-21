@@ -149,6 +149,19 @@ export const PROVIDER_DEFS: readonly ProviderDef[] = [
     envModels: 'OLALA_MODELS',
     fallback: ['olala-q5km'],
   },
+  {
+    // FreeAI (API compatible OpenAI) : clé FREEAI_API_KEY côté serveur
+    // uniquement. Le routage automatique peut changer de modèle par requête ;
+    // le champ `model` renvoyé par le flux est conservé dans resolvedModel.
+    id: 'freeai',
+    label: 'FreeAI',
+    baseUrl: 'https://www.freeai.com/api/v1',
+    keyUrl: 'https://www.freeai.com/',
+    envKey: 'FREEAI_API_KEY',
+    envBaseUrl: 'FREEAI_BASE_URL',
+    envModels: 'FREEAI_MODELS',
+    fallback: ['auto/coding:free', 'auto/chat:free', 'auto/reasoning:free'],
+  },
 ];
 
 function splitList(value: string | undefined): string[] {

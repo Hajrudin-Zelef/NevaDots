@@ -24,6 +24,10 @@ const PROVIDER_META: Record<string, { color: string; icon: string }> = {
     color: '#10b981',
     icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10" fill="#10b981"/><text x="12" y="16" text-anchor="middle" font-size="9" fill="white" font-family="monospace">FL</text></svg>`,
   },
+  freeai: {
+    color: '#f59e0b',
+    icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10" fill="#f59e0b"/><text x="12" y="16" text-anchor="middle" font-size="9" fill="white" font-family="monospace">FA</text></svg>`,
+  },
 };
 
 interface Props {

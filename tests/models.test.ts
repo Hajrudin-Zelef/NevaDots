@@ -54,6 +54,8 @@ describe('provider registry (buildProviders)', () => {
       LLAMACPP_MODELS: 'lfm3-1.7b-q5_k_m',
       OLALA_API_KEY: 'ol',
       OLALA_MODELS: 'olala-q5km',
+      FREEAI_API_KEY: 'fa',
+      FREEAI_MODELS: 'auto/coding:free,auto/reasoning:free',
     });
     expect(providers.map((provider) => provider.id)).toEqual([
       'opencode',
@@ -64,6 +66,7 @@ describe('provider registry (buildProviders)', () => {
       'cetas',
       'llamacpp',
       'olala',
+      'freeai',
     ]);
     const opencode = findProvider(providers, 'opencode');
     expect(opencode?.baseUrl).toBe('http://127.0.0.1:4000/v1');
@@ -87,6 +90,11 @@ describe('provider registry (buildProviders)', () => {
     expect(olala?.baseUrl).toBe('http://127.0.0.1:8015/v1');
     expect(olala?.apiKey).toBe('ol');
     expect(olala?.models).toEqual(['olala-q5km']);
+    const freeai = findProvider(providers, 'freeai');
+    expect(freeai?.label).toBe('FreeAI');
+    expect(freeai?.baseUrl).toBe('https://www.freeai.com/api/v1');
+    expect(freeai?.apiKey).toBe('fa');
+    expect(freeai?.models).toEqual(['auto/coding:free', 'auto/reasoning:free']);
     expect(defaultProvider(providers)?.id).toBe('opencode');
   });
 
@@ -116,6 +124,14 @@ describe('provider registry (buildProviders)', () => {
       'https://nevallm.neva-ci.pro/v1/byok',
     );
     expect(findProvider(providers, 'cetas')?.models).toEqual(['auto']);
+    expect(findProvider(providers, 'freeai')?.baseUrl).toBe(
+      'https://www.freeai.com/api/v1',
+    );
+    expect(findProvider(providers, 'freeai')?.models).toEqual([
+      'auto/coding:free',
+      'auto/chat:free',
+      'auto/reasoning:free',
+    ]);
     expect(defaultProvider(providers)?.id).toBe('opencode');
   });
 
@@ -125,6 +141,7 @@ describe('provider registry (buildProviders)', () => {
         OPENAI_API_KEY: 'secret',
         DEEPSEEK_API_KEY: 'secret2',
         CETAS_API_KEY: 'cetas-secret',
+        FREEAI_API_KEY: 'freeai-secret',
       }),
     );
     expect(
@@ -134,6 +151,9 @@ describe('provider registry (buildProviders)', () => {
       view.find((provider) => provider.id === 'openrouter')?.configured,
     ).toBe(false);
     expect(view.find((provider) => provider.id === 'cetas')?.configured).toBe(
+      true,
+    );
+    expect(view.find((provider) => provider.id === 'freeai')?.configured).toBe(
       true,
     );
     expect(JSON.stringify(view)).not.toContain('secret');

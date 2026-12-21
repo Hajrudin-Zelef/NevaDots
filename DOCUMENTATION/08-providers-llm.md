@@ -16,16 +16,17 @@ Source : `src/server/providers.ts` (interface `ProviderConfig` : `id`, `label`, 
 
 `PROVIDER_DEFS` est un tableau figé dans `src/server/providers.ts`. **L'ordre du tableau est l'ordre affiché dans Réglages** et le premier provider trouvé sert de repli ultime.
 
-| id | libellé | baseUrl par défaut | variables d'env | notes |
-| --- | --- | --- | --- | --- |
-| `opencode` | OpenCode | `https://opencode.ai/zen/v1` | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODELS`, `OPENAI_MODEL` | **provider par défaut** (`DEFAULT_PROVIDER_ID`) ; c'est le slot « OpenAI-compatible générique », souvent pointé vers une passerelle locale |
-| `litellm` | LiteLLM | `http://127.0.0.1:4000/v1` | `LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_MODELS` | passerelle locale agrégatrice (voir [10 — LiteLLM](10-litellm.md)) |
-| `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODELS` | catalogue public enrichi (prix, contexte, modalités) ; seule source live des niveaux de raisonnement |
-| `deepseek` | DeepSeek | `https://api.deepseek.com` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODELS` | API directe |
-| `freellmapi` | FreeLLMAPI | hôte du service + `/v1` | `FREELLMAPI_API_KEY`, `FREELLMAPI_BASE_URL`, `FREELLMAPI_MODELS` | passerelle compatible OpenAI ; la valeur exacte est dans `providers.ts` |
-| `cetas` | FreeLLMAPI Premium | hôte du service + `/v1/byok` | `CETAS_API_KEY`, `CETAS_BASE_URL`, `CETAS_MODELS` | clé d'application : politique, budget et quotas portés par la clé |
-| `llamacpp` | llama.cpp local | `http://127.0.0.1:8080/v1` | `LLAMACPP_API_KEY`, `LLAMACPP_BASE_URL`, `LLAMACPP_MODELS` | llama-server en direct, sans passerelle (voir [09 — LLM local](09-llama-local.md)) |
-| `olala` | Olala local | `http://127.0.0.1:8015/v1` | `OLALA_API_KEY`, `OLALA_BASE_URL`, `OLALA_MODELS` | second serveur local dédié (fork llama.cpp) ; sans clé réelle, le placeholder satisfait le garde `apiKey` |
+| id           | libellé            | baseUrl par défaut              | variables d'env                                                      | notes                                                                                                                                                                                          |
+| ------------ | ------------------ | ------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opencode`   | OpenCode           | `https://opencode.ai/zen/v1`    | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODELS`, `OPENAI_MODEL` | **provider par défaut** (`DEFAULT_PROVIDER_ID`) ; c'est le slot « OpenAI-compatible générique », souvent pointé vers une passerelle locale                                                     |
+| `litellm`    | LiteLLM            | `http://127.0.0.1:4000/v1`      | `LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_MODELS`              | passerelle locale agrégatrice (voir [10 — LiteLLM](10-litellm.md))                                                                                                                             |
+| `openrouter` | OpenRouter         | `https://openrouter.ai/api/v1`  | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODELS`     | catalogue public enrichi (prix, contexte, modalités) ; seule source live des niveaux de raisonnement                                                                                           |
+| `deepseek`   | DeepSeek           | `https://api.deepseek.com`      | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODELS`           | API directe                                                                                                                                                                                    |
+| `freellmapi` | FreeLLMAPI         | hôte du service + `/v1`         | `FREELLMAPI_API_KEY`, `FREELLMAPI_BASE_URL`, `FREELLMAPI_MODELS`     | passerelle compatible OpenAI ; la valeur exacte est dans `providers.ts`                                                                                                                        |
+| `cetas`      | FreeLLMAPI Premium | hôte du service + `/v1/byok`    | `CETAS_API_KEY`, `CETAS_BASE_URL`, `CETAS_MODELS`                    | clé d'application : politique, budget et quotas portés par la clé                                                                                                                              |
+| `freeai`     | FreeAI             | `https://www.freeai.com/api/v1` | `FREEAI_API_KEY`, `FREEAI_BASE_URL`, `FREEAI_MODELS`                 | API compatible OpenAI ; routes `auto/coding:free`, `auto/chat:free`, `auto/reasoning:free` ; catalogue `/models` live avec clé ; le `model` réellement servi est conservé dans `resolvedModel` |
+| `llamacpp`   | llama.cpp local    | `http://127.0.0.1:8080/v1`      | `LLAMACPP_API_KEY`, `LLAMACPP_BASE_URL`, `LLAMACPP_MODELS`           | llama-server en direct, sans passerelle (voir [09 — LLM local](09-llama-local.md))                                                                                                             |
+| `olala`      | Olala local        | `http://127.0.0.1:8015/v1`      | `OLALA_API_KEY`, `OLALA_BASE_URL`, `OLALA_MODELS`                    | second serveur local dédié (fork llama.cpp) ; sans clé réelle, le placeholder satisfait le garde `apiKey`                                                                                      |
 
 Deux entrées n'ont **aucun modèle de repli** (`fallback: []`) : `opencode` et `freellmapi`. Sans variable d'environnement ni configuration en UI, elles apparaissent dans le sélecteur mais sans modèle sélectionnable. C'est volontaire : on ne devine pas un nom de modèle chez un tiers.
 
@@ -36,12 +37,12 @@ interface ProviderDef {
   id: string;
   label: string;
   baseUrl: string;
-  keyUrl?: string;      // portail où créer une clé (facultatif)
-  envKey: string;       // ex. OPENROUTER_API_KEY
-  envBaseUrl: string;   // ex. OPENROUTER_BASE_URL
-  envModels: string;    // ex. OPENROUTER_MODELS (liste séparée par virgules)
-  envModel?: string;    // variante mono-modèle (seul opencode : OPENAI_MODEL)
-  fallback: string[];   // modèles proposés si rien n'est configuré
+  keyUrl?: string; // portail où créer une clé (facultatif)
+  envKey: string; // ex. OPENROUTER_API_KEY
+  envBaseUrl: string; // ex. OPENROUTER_BASE_URL
+  envModels: string; // ex. OPENROUTER_MODELS (liste séparée par virgules)
+  envModel?: string; // variante mono-modèle (seul opencode : OPENAI_MODEL)
+  fallback: string[]; // modèles proposés si rien n'est configuré
 }
 ```
 
@@ -60,12 +61,14 @@ interface ProviderDef {
 Un Dot peut fixer `provider` et `model` (`src/shared/types.ts`, interface `Dot`). La résolution se fait dans `src/server/dot-agent.ts` :
 
 **Provider**
+
 1. `dot.provider` s'il désigne un provider connu ;
 2. sinon le défaut effectif du registre (`ProviderRegistry.effectiveDefault()`) ;
 3. sinon `defaultProvider()` → `opencode` ;
 4. en dernier recours, le premier provider du tableau.
 
 **Modèle**
+
 1. `dot.model` s'il est défini ;
 2. si le Dot a un provider explicite : le **premier modèle** de ce provider ;
 3. sinon le modèle du défaut stocké ;
@@ -81,6 +84,7 @@ Conséquence pratique : changer le défaut global ne change **pas** un Dot qui a
 Le sélecteur encode une paire en `provider::model` (`modelKey` / `parseModelKey`, `src/shared/models.ts`). Un `PUT /dots/:id/model` avec `{ provider, model }` ou `{ model: null }` remet le Dot sur le défaut (`src/client/ModelSelector.tsx`).
 
 Le menu :
+
 - groupe par provider, avec un point de couleur ;
 - affiche « non configuré » quand aucune clé n'est présente (`configured: false`) ;
 - filtre par nom de modèle (insensible à la casse) ;
@@ -135,16 +139,16 @@ Un niveau absent du natif est grisé dans l'UI, jamais envoyé. Le mode « auto 
 
 `src/server/model-errors.ts` traduit les échecs opaques en messages courts. Correspondances réelles :
 
-| Cause | Détection | Message affiché |
-| --- | --- | --- |
-| Crédit/quota épuisé, 402/403, `insufficient`, `billing` | motifs texte | « Ce modèle n'a pas de crédit disponible chez son fournisseur… » |
-| 401, `invalid api key`, `unauthorized` | motifs texte | « La clé d'API du modèle est invalide ou expirée… » |
-| 404, `model not found`, `unknown model` | motifs texte | « Modèle introuvable chez le fournisseur… » |
-| 429, `rate limit`, `too many requests` | motifs texte | « Le fournisseur a limité le débit… » |
-| Contexte dépassé | `context length`, `maximum context`, `context_length_exceeded` | « La conversation dépasse la fenêtre de contexte… » |
-| Timeout | `timeout`, `timed out`, `aborted` | « Le modèle n'a pas répondu à temps… » |
-| Réseau | `econnrefused`, `enotfound`, `fetch failed`, `network` | « Impossible de joindre le fournisseur du modèle… » |
-| Flux coupé | `econnreset`, `premature close`, `stream` | « La connexion au modèle a été coupée en cours de réponse. » |
+| Cause                                                   | Détection                                                      | Message affiché                                                  |
+| ------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Crédit/quota épuisé, 402/403, `insufficient`, `billing` | motifs texte                                                   | « Ce modèle n'a pas de crédit disponible chez son fournisseur… » |
+| 401, `invalid api key`, `unauthorized`                  | motifs texte                                                   | « La clé d'API du modèle est invalide ou expirée… »              |
+| 404, `model not found`, `unknown model`                 | motifs texte                                                   | « Modèle introuvable chez le fournisseur… »                      |
+| 429, `rate limit`, `too many requests`                  | motifs texte                                                   | « Le fournisseur a limité le débit… »                            |
+| Contexte dépassé                                        | `context length`, `maximum context`, `context_length_exceeded` | « La conversation dépasse la fenêtre de contexte… »              |
+| Timeout                                                 | `timeout`, `timed out`, `aborted`                              | « Le modèle n'a pas répondu à temps… »                           |
+| Réseau                                                  | `econnrefused`, `enotfound`, `fetch failed`, `network`         | « Impossible de joindre le fournisseur du modèle… »              |
+| Flux coupé                                              | `econnreset`, `premature close`, `stream`                      | « La connexion au modèle a été coupée en cours de réponse. »     |
 
 Détails d'implémentation :
 

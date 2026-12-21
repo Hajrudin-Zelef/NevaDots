@@ -58,6 +58,20 @@ const PROVIDER_ICONS: Record<string, React.ReactNode> = {
       <path d="M12 2 L22 12 L12 22 L2 12 Z" />
     </svg>
   ),
+  freeai: (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#f59e0b"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 15l4-7 4 7M9.5 12.5h5" />
+    </svg>
+  ),
 };
 
 function ProviderIcon({ id }: { id: string }) {
