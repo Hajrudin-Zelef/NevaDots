@@ -106,7 +106,7 @@ async function runEntry(
   }
   const hits = selectHits(
     result.hits,
-    3,
+    5,
     prefersRecentHits(entry.query, result.recencyMatch),
   );
   if (!hits.length) {

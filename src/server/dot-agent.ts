@@ -1667,7 +1667,7 @@ export class DotAgent extends AbstractAgent {
                   if (rag && !prefetchHit) {
                     const hits = selectHits(
                       rag.hits,
-                      3,
+                      5,
                       prefersRecentHits(ragQuery, rag.recencyMatch),
                     );
                     rag = { ...rag, hits };

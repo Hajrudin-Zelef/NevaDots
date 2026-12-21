@@ -131,42 +131,152 @@ describe('rag client (fail-open)', () => {
   });
 
   it('échoue en silence sur une réponse non 2xx', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => jsonResponse({ detail: 'nope' }, 500)),
-    );
+    const fetchMock = vi.fn(async () => jsonResponse({ detail: 'nope' }, 500));
+    vi.stubGlobal('fetch', fetchMock);
     const result = await searchRag('question', config);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.covered).toBe(false);
     expect(result.hits).toEqual([]);
   });
 
   it('échoue en silence sur une erreur réseau', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new Error('ECONNREFUSED');
-      }),
-    );
+    const fetchMock = vi.fn(async () => {
+      throw new Error('ECONNREFUSED');
+    });
+    vi.stubGlobal('fetch', fetchMock);
     const result = await searchRag('question', config);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.covered).toBe(false);
   });
 
-  it('échoue en silence sur un timeout', async () => {
+  it('échoue en silence sur un timeout après deux tentatives', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        (_url: string, init?: RequestInit) =>
-          new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () =>
-              reject(new DOMException('aborted', 'AbortError')),
-            );
-          }),
-      ),
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        }),
     );
+    vi.stubGlobal('fetch', fetchMock);
     const pending = searchRag('lent', { ...config, ragTimeoutMs: 300 });
+    await vi.advanceTimersByTimeAsync(600);
+    const result = await pending;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.covered).toBe(false);
+    expect(result.hits).toEqual([]);
+  });
+
+  it('réessaie une fois après un timeout et utilise la seconde réponse', async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        });
+      }
+      return Promise.resolve(
+        jsonResponse({
+          corpusVersion: 'v1',
+          covered: true,
+          quality: true,
+          hits: [
+            {
+              title: 'Seconde',
+              path: 'retry.md',
+              snippet: 'Réponse obtenue après le retry.',
+            },
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = searchRag('lent puis ok', {
+      ...config,
+      ragTimeoutMs: 300,
+    });
     await vi.advanceTimersByTimeAsync(300);
     const result = await pending;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.quality).toBe(true);
+    expect(result.hits[0]?.snippet).toBe('Réponse obtenue après le retry.');
+  });
+
+  it('réessaie une fois si le délai expire pendant la lecture du corps', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    let attempts = 0;
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      attempts += 1;
+      if (attempts === 1) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            new Promise<unknown>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () =>
+                reject(new DOMException('aborted', 'AbortError')),
+              );
+            }),
+        } as Response);
+      }
+      return Promise.resolve(
+        jsonResponse({
+          corpusVersion: 'v1',
+          covered: true,
+          quality: true,
+          hits: [
+            { title: 'Seconde', path: 'retry.md', snippet: 'Corps relu.' },
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = searchRag(
+      'corps lent',
+      { ...config, ragTimeoutMs: 300 },
+      controller.signal,
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(300);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const result = await pending;
+      expect(result.quality).toBe(true);
+      expect(result.hits[0]?.snippet).toBe('Corps relu.');
+    } finally {
+      controller.abort();
+    }
+  });
+
+  it("ne réessaie pas après annulation du tour pendant l'appel", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          if (init?.signal?.aborted) {
+            reject(new DOMException('aborted', 'AbortError'));
+            return;
+          }
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = searchRag(
+      'annulé',
+      { ...config, ragTimeoutMs: 300 },
+      controller.signal,
+    );
+    await Promise.resolve();
+    controller.abort();
+    const result = await pending;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.covered).toBe(false);
   });
 
@@ -436,7 +546,7 @@ describe('rag logs (aucune erreur silencieuse)', () => {
       ),
     );
     const pending = searchRag('lent', { ...config, ragTimeoutMs: 300 });
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(600);
     await pending;
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('timeout après 300 ms'),

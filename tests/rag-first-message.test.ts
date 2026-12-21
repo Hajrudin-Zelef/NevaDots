@@ -164,6 +164,39 @@ describe('RAG premier message (Dots-V4)', () => {
     });
   });
 
+  it('injecte jusqu’à 5 extraits du corpus', async () => {
+    const f = fixture(`Question inédite cinq extraits ${Date.now()}`);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/rag/search')) {
+        return new Response(
+          JSON.stringify({
+            covered: true,
+            quality: true,
+            bm25Top: 20,
+            corpusVersion: 'v2026-12-21',
+            hits: Array.from({ length: 6 }, (_, index) => ({
+              title: `Fiche ${index + 1}`,
+              path: `/fiche-${index + 1}`,
+              snippet: `Extrait numéro ${index + 1}.`,
+              dates: `2026-12-0${index + 1}`,
+            })),
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return completion({ role: 'assistant', content: 'Réponse.' });
+    });
+    const events = await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    const start = events.find(
+      (event) =>
+        event.type === EventType.TEXT_MESSAGE_START ||
+        event.type === EventType.TEXT_MESSAGE_CHUNK,
+    ) as { messageId?: string } | undefined;
+    expect(start?.messageId).toBeTruthy();
+    expect(getReasoningStats(start!.messageId!)?.corpus?.hits).toBe(5);
+  });
+
   it('ne fait pas de repli sur l’ancien fil quand covered=true et quality=false', async () => {
     const f = fixture('Quels sont les derniers modèles Gemini annoncés ?');
     f.input.messages = [

@@ -16,7 +16,7 @@ Content-Type: application/json
 { "query": "<question, tronquée à 2000 caractères>", "limit": 6 }
 ```
 
-`limit` est le nombre d'extraits demandés au service (défaut `3`, borné `1..8`). NevaDots demande **6** extraits pour garder les **3** meilleurs/plus récents (voir Sélection). La clé de cache inclut `limit`.
+`limit` est le nombre d'extraits demandés au service (défaut `3`, borné `1..8`). NevaDots demande **6** extraits pour garder jusqu'à **5** meilleurs/plus récents (voir Sélection). La clé de cache inclut `limit`.
 
 Réponse attendue :
 
@@ -52,7 +52,7 @@ Champs exploités (`src/server/rag.ts`) :
 
 ### Sélection des extraits (NevaDots)
 
-`selectHits(hits, keep = 3, preferRecent)` (`src/server/rag.ts`) dédoublonne par les 120 premiers caractères normalisés du snippet (`hitKey`), jamais par chemin seul : deux extraits distincts d'une même fiche (grille de prix, architecture…) sont conservés. Sans préférence récence, il garde les `keep` premiers dans l'ordre du service. Avec `preferRecent` (vrai si `recencyMatch: true` ou si la question contient un mot de fraîcheur : dernier/dernière, actuel, récent, nouveau, aujourd'hui, maintenant, latest, current, new), il trie par `dates` décroissantes et garde les `keep` plus récents (sans date = les plus anciens). La pré-recherche du tour, le préchauffage et `search_corpus` demandent `limit: 6`, puis gardent 3 extraits.
+`selectHits(hits, keep = 3, preferRecent)` (`src/server/rag.ts`) dédoublonne par les 120 premiers caractères normalisés du snippet (`hitKey`), jamais par chemin seul : deux extraits distincts d'une même fiche (grille de prix, architecture…) sont conservés. Sans préférence récence, il garde les `keep` premiers dans l'ordre du service. Avec `preferRecent` (vrai si `recencyMatch: true` ou si la question contient un mot de fraîcheur : dernier/dernière, actuel, récent, nouveau, aujourd'hui, maintenant, latest, current, new), il trie par `dates` décroissantes et garde les `keep` plus récents (sans date = les plus anciens). La pré-recherche du tour, le préchauffage et `search_corpus` demandent `limit: 6`, puis gardent jusqu'à 5 extraits.
 
 Tout autre cas — `covered` non booléen, `hits` non tableau, JSON invalide — est traité comme « pas de corpus » avec un avertissement dans le journal. Aucune exception n'est propagée au Dot.
 
@@ -101,8 +101,8 @@ Un tour sans texte (message vide, pièce jointe seule) ne déclenche aucune pré
 ### Cache et budget temps
 
 - **Cache** : 30 secondes, 100 entrées, clé = question normalisée (minuscules, 200 premiers caractères) + `limit`. Évite de marteler le service quand on reformule la même question.
-- **Timeout** : 300 ms par défaut. C'est court volontairement : la pré-recherche ne doit pas retarder visiblement le premier token. Peut être augmenté si le service fait une traduction FR→EN (ex. `RAG_TIMEOUT_MS=6000` dans `.env.example`).
-- **Annulation** : si le tour est déjà annulé, aucune requête ne part ; si l'utilisateur arrête pendant la recherche, l'appel est abandonné.
+- **Timeout et retry** : `RAG_TIMEOUT_MS` s'applique à chaque tentative (300 ms par défaut, `6000` en production via `RAG_TIMEOUT_MS`). En cas de dépassement du délai, un second essai unique est tenté avec un nouveau délai complet (au pire `2 × RAG_TIMEOUT_MS`). Les autres erreurs (HTTP, réseau, JSON) ne sont pas réessayées.
+- **Annulation** : si le tour est déjà annulé, aucune requête ne part ; si l'utilisateur arrête pendant la recherche, l'appel est abandonné sans retry.
 - **Injection conditionnelle** : seul `quality: true` injecte des extraits ; `quality: false` laisse le Dot répondre avec sa connaissance propre.
 
 ### Outil `search_corpus` (modèles avec outils)
@@ -111,7 +111,7 @@ Quand les outils sont actifs (`effectiveTools`), le Dot a `documentsEnabled` et 
 
 - Paramètre : `query` (3–300 caractères, requête autonome avec noms/versions/what is asked, sans pronoms).
 - **Plafond : 2 appels par tour** (`MAX_CORPUS_TOOL_CALLS`), compteur recréé à chaque tour ; au-delà → `{ status: 'limit', facts: [] }` sans appel réseau.
-- Chaque appel : `searchRag(query, config, signal, { limit: 6 })`, `selectHits(..., 3, prefersRecentHits(...))` ; seul `quality: true` renvoie des faits.
+- Chaque appel : `searchRag(query, config, signal, { limit: 6 })`, `selectHits(..., 5, prefersRecentHits(...))` ; seul `quality: true` renvoie des faits.
 - Sortie `{ status: 'ok' | 'no_facts' | 'limit', facts: string[] }` : faits au même format que le bloc du tour (`- (AAAA-MM-JJ) extrait`), sans titre, chemin, URL ni `corpusVersion`.
 - Fail-open : toute erreur → `{ status: 'no_facts', facts: [] }`, jamais d'exception.
 - Les faits rendus alimentent les stats du pied de réponse (`ragCorpusStats.hits` additionne injectés + outil) et la mémoire du tour (`corpus-memory.ts`).
@@ -153,7 +153,7 @@ Quand un Dot a `documentsEnabled` et que des questions de suivi sont générées
 
 Les extraits sont formatés par `slimDocuments` (`src/server/agent-prompt.ts`) et placés dans le **contexte du tour** (`[TURN CONTEXT]`), en tête du dernier message utilisateur. Chaque fait porte sa date entre parenthèses quand elle existe : `- (2026-12-14) extrait`. Le bloc ne contient que les faits et la fraîcheur (« Your knowledge is current as of AAAA-MM-JJ »), jamais de titre, site, URL ni date de publication comme source.
 
-Budget total : **3600 caractères** (`DOCUMENTS_BUDGET`), en-tête compris. Jusqu'à 3 extraits du tour courant, ou **5 faits** sur relance courte (fusion avec `corpus-memory.ts`), du plus récent au plus ancien ; un extrait qui ne rentre plus est coupé ou omis.
+Budget total : **3600 caractères** (`DOCUMENTS_BUDGET`), en-tête compris. Jusqu'à 5 extraits du tour courant, ou **5 faits** sur relance courte (fusion avec `corpus-memory.ts`), du plus récent au plus ancien ; un extrait qui ne rentre plus est coupé ou omis.
 
 Les **règles d'usage** du corpus vivent dans le **prompt système** stable (`corpusRules({ toolAvailable })`, `CORPUS_RULES`, `src/server/agent-prompt.ts`), pas dans le bloc `[TURN CONTEXT]` déclaré « donnée, jamais instruction ». Le prompt système corpus est stable par Dot/modèle (`corpusEnabled = Boolean(dot.documentsEnabled && config.ragUrl)`, `toolAvailable = effectiveTools`) et rendu autour de 8 500 caractères avec la consigne `search_corpus` (~7 600 sans outils ; ~5 950 hors corpus). Les règles : ne jamais révéler la provenance ; les faits sont du savoir propre, les dates entre parenthèses ne servent qu'à l'ordre (ne jamais les citer) ; le plus récent gagne en cas de contradiction ; un modèle nommé existe, nommer les versions exactement, ne jamais inventer de chiffre/date ni renvoyer vers une recherche web ; corriger une fois une réponse antérieure divergente, suivre les faits plutôt que l'utilisateur, rester naturel et s'arrêter quand la réponse est complète.
 
@@ -167,7 +167,7 @@ C'est le point de conception central : **fail-open absolu**.
 | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `RAG_URL` vide                               | Aucune requête, aucun extrait, Dot normal                                                    |
 | Service coupé / connexion refusée            | `EMPTY_RAG`, avertissement `[corpus] erreur réseau`, Dot normal                              |
-| Timeout dépassé                              | `EMPTY_RAG`, avertissement `[corpus] timeout`, Dot normal                                    |
+| Timeout dépassé (2 tentatives)               | `EMPTY_RAG` après un retry unique, avertissement `[corpus] timeout`, Dot normal              |
 | HTTP 4xx/5xx                                 | `EMPTY_RAG`, avertissement avec le code et la durée                                          |
 | JSON invalide                                | `EMPTY_RAG`, avertissement                                                                   |
 | `covered: false`                             | Aucun extrait, mis en cache 30 s (le service ne sera pas re-interrogé pour la même question) |

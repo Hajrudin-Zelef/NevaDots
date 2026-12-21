@@ -218,160 +218,186 @@ export async function searchRag(
 
   const timeoutMs = config.ragTimeoutMs ?? 300;
   const startedAt = Date.now();
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const forwardAbort = () => controller.abort();
-  signal?.addEventListener('abort', forwardAbort, { once: true });
-  try {
-    const response = await fetch(`${baseUrl.replace(/\/$/, '')}/rag/search`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(config.ragKey ? { authorization: `Bearer ${config.ragKey}` } : {}),
-      },
-      body: JSON.stringify({ query: trimmed.slice(0, 2000), limit }),
-      signal: controller.signal,
-    });
-    const elapsed = Date.now() - startedAt;
-    if (!response.ok) {
-      log.warn(
-        `${TAG} HTTP ${response.status} sur /rag/search après ${elapsed} ms — "${short(trimmed)}"`,
-      );
-      return EMPTY_RAG;
-    }
-    let data: {
-      covered?: unknown;
-      quality?: unknown;
-      bm25Top?: unknown;
-      corpusVersion?: unknown;
-      corpusUpdatedAt?: unknown;
-      indexedAt?: unknown;
-      latestCollection?: unknown;
-      recencyMatch?: unknown;
-      hits?: unknown;
-    };
+  const url = `${baseUrl.replace(/\/$/, '')}/rag/search`;
+  const requestBody = JSON.stringify({
+    query: trimmed.slice(0, 2000),
+    limit,
+  });
+  let response: Response | undefined;
+  let data:
+    | {
+        covered?: unknown;
+        quality?: unknown;
+        bm25Top?: unknown;
+        corpusVersion?: unknown;
+        corpusUpdatedAt?: unknown;
+        indexedAt?: unknown;
+        latestCollection?: unknown;
+        recencyMatch?: unknown;
+        hits?: unknown;
+      }
+    | undefined;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const forwardAbort = () => controller.abort();
+    signal?.addEventListener('abort', forwardAbort, { once: true });
     try {
-      data = (await response.json()) as typeof data;
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(config.ragKey
+            ? { authorization: `Bearer ${config.ragKey}` }
+            : {}),
+        },
+        body: requestBody,
+        signal: controller.signal,
+      });
+      if (!response.ok) break;
+      try {
+        data = (await response.json()) as typeof data;
+      } catch (error) {
+        if (timedOut || signal?.aborted) throw error;
+        const elapsed = Date.now() - startedAt;
+        log.warn(
+          `${TAG} réponse JSON invalide après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
+        );
+        return EMPTY_RAG;
+      }
+      break;
     } catch (error) {
-      log.warn(
-        `${TAG} réponse JSON invalide après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
-      );
+      const elapsed = Date.now() - startedAt;
+      if (signal?.aborted) {
+        log.debug(
+          `${TAG} annulé avec le tour après ${elapsed} ms — "${short(trimmed)}"`,
+        );
+        return EMPTY_RAG;
+      }
+      if (timedOut && attempt === 1) {
+        log.warn(
+          `${TAG} timeout après ${timeoutMs} ms (${elapsed} ms écoulés) — nouvelle tentative (1/2) — "${short(trimmed)}"`,
+        );
+        continue;
+      }
+      if (timedOut) {
+        log.warn(
+          `${TAG} timeout après ${timeoutMs} ms (${elapsed} ms écoulés, 2 tentatives) — "${short(trimmed)}"`,
+        );
+      } else {
+        log.warn(
+          `${TAG} erreur réseau après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
+        );
+      }
+      // Fail-open : timeout, réseau, JSON invalide — jamais d'erreur au Dot.
       return EMPTY_RAG;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', forwardAbort);
     }
-    const corpusVersion = String(data.corpusVersion ?? 'unknown');
-    // `quality` prime ; sans lui (service non mis à jour), la couverture fait
-    // foi — un 103 plus ancien ne doit pas casser l'injection.
-    const quality =
-      typeof data.quality === 'boolean' ? data.quality : data.covered === true;
-    const bm25Top =
-      typeof data.bm25Top === 'number' && Number.isFinite(data.bm25Top)
-        ? data.bm25Top
-        : undefined;
-    const optionalText = (value: unknown, max: number): string | undefined => {
-      if (typeof value !== 'string') return undefined;
-      const clean = value.trim();
-      return clean ? clean.slice(0, max) : undefined;
-    };
-    const corpusUpdatedAt = optionalText(data.corpusUpdatedAt, 80);
-    const indexedAt = optionalText(data.indexedAt, 80);
-    const latestCollection = optionalText(data.latestCollection, 160);
-    const recencyMatch =
-      typeof data.recencyMatch === 'boolean' ? data.recencyMatch : undefined;
-    const freshness: RagFreshness = {
-      ...(corpusUpdatedAt ? { corpusUpdatedAt } : {}),
-      ...(indexedAt ? { indexedAt } : {}),
-      ...(latestCollection ? { latestCollection } : {}),
-      ...(recencyMatch !== undefined ? { recencyMatch } : {}),
-    };
-    if (data.covered === false) {
-      log.info(
-        `${TAG} non couvert en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
-      );
-      const result: RagResult = {
-        covered: false,
-        quality: false,
-        bm25Top,
-        corpusVersion,
-        ...freshness,
-        hits: [],
-      };
-      writeCache(key, result);
-      return result;
-    }
-    if (data.covered !== true || !Array.isArray(data.hits)) {
-      log.warn(
-        `${TAG} réponse inattendue en ${elapsed} ms (covered=${String(data.covered)}, hits=${Array.isArray(data.hits) ? 'array' : typeof data.hits}, version ${corpusVersion}) — "${short(trimmed)}"`,
-      );
-      return EMPTY_RAG;
-    }
-    const hits = (data.hits as Array<Partial<RagHit>>)
-      .filter((hit) => hit && typeof hit.snippet === 'string')
-      .slice(0, limit)
-      .map((hit) => ({
-        title: String(hit.title ?? '').slice(0, 200),
-        path: String(hit.path ?? '').slice(0, 400),
-        snippet: String(hit.snippet ?? '').trim(),
-        dates: String(hit.dates ?? '').slice(0, 40),
-      }))
-      .filter((hit) => hit.snippet.length > 0);
-    if (!hits.length) {
-      log.warn(
-        `${TAG} couvert sans extrait exploitable en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
-      );
-      const result: RagResult = {
-        covered: false,
-        quality: false,
-        bm25Top,
-        corpusVersion,
-        ...freshness,
-        hits: [],
-      };
-      writeCache(key, result);
-      return result;
-    }
-    const freshLog = freshnessLog(freshness);
-    if (!quality) {
-      log.info(
-        `${TAG} couvert mais bruit BM25 (quality=false, bm25=${bm25Top ?? '?'}) en ${elapsed} ms (version ${corpusVersion}${freshLog}) — "${short(trimmed)}"`,
-      );
-    } else {
-      log.info(
-        `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}${freshLog}, bm25=${bm25Top ?? '?'}) — "${short(trimmed)}"`,
-      );
-    }
+  }
+  if (!response) return EMPTY_RAG;
+  const elapsed = Date.now() - startedAt;
+  if (!response.ok) {
+    log.warn(
+      `${TAG} HTTP ${response.status} sur /rag/search après ${elapsed} ms — "${short(trimmed)}"`,
+    );
+    return EMPTY_RAG;
+  }
+  if (!data) return EMPTY_RAG;
+  const corpusVersion = String(data.corpusVersion ?? 'unknown');
+  // `quality` prime ; sans lui (service non mis à jour), la couverture fait
+  // foi — un 103 plus ancien ne doit pas casser l'injection.
+  const quality =
+    typeof data.quality === 'boolean' ? data.quality : data.covered === true;
+  const bm25Top =
+    typeof data.bm25Top === 'number' && Number.isFinite(data.bm25Top)
+      ? data.bm25Top
+      : undefined;
+  const optionalText = (value: unknown, max: number): string | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const clean = value.trim();
+    return clean ? clean.slice(0, max) : undefined;
+  };
+  const corpusUpdatedAt = optionalText(data.corpusUpdatedAt, 80);
+  const indexedAt = optionalText(data.indexedAt, 80);
+  const latestCollection = optionalText(data.latestCollection, 160);
+  const recencyMatch =
+    typeof data.recencyMatch === 'boolean' ? data.recencyMatch : undefined;
+  const freshness: RagFreshness = {
+    ...(corpusUpdatedAt ? { corpusUpdatedAt } : {}),
+    ...(indexedAt ? { indexedAt } : {}),
+    ...(latestCollection ? { latestCollection } : {}),
+    ...(recencyMatch !== undefined ? { recencyMatch } : {}),
+  };
+  if (data.covered === false) {
+    log.info(
+      `${TAG} non couvert en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
+    );
     const result: RagResult = {
-      covered: true,
-      quality,
+      covered: false,
+      quality: false,
       bm25Top,
       corpusVersion,
       ...freshness,
-      hits,
+      hits: [],
     };
     writeCache(key, result);
     return result;
-  } catch (error) {
-    const elapsed = Date.now() - startedAt;
-    if (timedOut) {
-      log.warn(
-        `${TAG} timeout après ${timeoutMs} ms (${elapsed} ms écoulés) — "${short(trimmed)}"`,
-      );
-    } else if (signal?.aborted) {
-      log.debug(
-        `${TAG} annulé avec le tour après ${elapsed} ms — "${short(trimmed)}"`,
-      );
-    } else {
-      log.warn(
-        `${TAG} erreur réseau après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
-      );
-    }
-    // Fail-open : timeout, réseau, JSON invalide — jamais d'erreur au Dot.
-    return EMPTY_RAG;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', forwardAbort);
   }
+  if (data.covered !== true || !Array.isArray(data.hits)) {
+    log.warn(
+      `${TAG} réponse inattendue en ${elapsed} ms (covered=${String(data.covered)}, hits=${Array.isArray(data.hits) ? 'array' : typeof data.hits}, version ${corpusVersion}) — "${short(trimmed)}"`,
+    );
+    return EMPTY_RAG;
+  }
+  const hits = (data.hits as Array<Partial<RagHit>>)
+    .filter((hit) => hit && typeof hit.snippet === 'string')
+    .slice(0, limit)
+    .map((hit) => ({
+      title: String(hit.title ?? '').slice(0, 200),
+      path: String(hit.path ?? '').slice(0, 400),
+      snippet: String(hit.snippet ?? '').trim(),
+      dates: String(hit.dates ?? '').slice(0, 40),
+    }))
+    .filter((hit) => hit.snippet.length > 0);
+  if (!hits.length) {
+    log.warn(
+      `${TAG} couvert sans extrait exploitable en ${elapsed} ms (version ${corpusVersion}) — "${short(trimmed)}"`,
+    );
+    const result: RagResult = {
+      covered: false,
+      quality: false,
+      bm25Top,
+      corpusVersion,
+      ...freshness,
+      hits: [],
+    };
+    writeCache(key, result);
+    return result;
+  }
+  const freshLog = freshnessLog(freshness);
+  if (!quality) {
+    log.info(
+      `${TAG} couvert mais bruit BM25 (quality=false, bm25=${bm25Top ?? '?'}) en ${elapsed} ms (version ${corpusVersion}${freshLog}) — "${short(trimmed)}"`,
+    );
+  } else {
+    log.info(
+      `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}${freshLog}, bm25=${bm25Top ?? '?'}) — "${short(trimmed)}"`,
+    );
+  }
+  const result: RagResult = {
+    covered: true,
+    quality,
+    bm25Top,
+    corpusVersion,
+    ...freshness,
+    hits,
+  };
+  writeCache(key, result);
+  return result;
 }

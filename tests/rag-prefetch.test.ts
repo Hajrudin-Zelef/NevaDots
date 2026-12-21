@@ -191,7 +191,7 @@ describe('rag-prefetch — cache mémoire', () => {
     expect(takePrefetchedRag('t1', 'Même question')?.quality).toBe(true);
   });
 
-  it('demande 6 extraits et ne garde que les 3 plus récents', async () => {
+  it('demande 6 extraits et garde les 5 plus récents', async () => {
     const bodies: Array<{ limit?: number }> = [];
     vi.stubGlobal(
       'fetch',
@@ -218,8 +218,9 @@ describe('rag-prefetch — cache mémoire', () => {
     await settle();
     expect(bodies[0]?.limit).toBe(6);
     const result = takePrefetchedRag('t1', 'Derniers modèles');
-    expect(result?.hits).toHaveLength(3);
+    expect(result?.hits).toHaveLength(5);
     expect(result?.hits[0]?.snippet).toBe('Fait 6.');
+    expect(result?.hits[4]?.snippet).toBe('Fait 2.');
   });
 
   it('take pendant le fetch renvoie undefined sans attendre, puis le résultat une fois prêt', async () => {

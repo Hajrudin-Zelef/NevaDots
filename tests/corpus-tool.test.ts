@@ -133,6 +133,39 @@ describe('outil search_corpus', () => {
     }
   });
 
+  it('demande 6 extraits et conserve jusqu’à 5 faits, 4e et 5e inclus', async () => {
+    const hits = Array.from({ length: 6 }, (_, index) => ({
+      title: `Titre ${index + 1}`,
+      path: `p/${index + 1}.md`,
+      snippet: `Fait numéro ${index + 1}.`,
+      dates: `2026-12-0${index + 1}`,
+    }));
+    let sentLimit: number | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        sentLimit = (
+          JSON.parse(String(init?.body ?? '{}')) as { limit?: number }
+        ).limit;
+        return jsonResponse({
+          covered: true,
+          quality: true,
+          corpusVersion: 'v1',
+          hits,
+        });
+      }),
+    );
+    const { tool } = makeTool();
+    const result = await tool.execute({
+      query: 'Question avec plusieurs faits utiles',
+    });
+    expect(sentLimit).toBe(6);
+    expect(result.status).toBe('ok');
+    expect(result.facts).toHaveLength(5);
+    expect(result.facts[3]).toContain('Fait numéro 4.');
+    expect(result.facts[4]).toContain('Fait numéro 5.');
+  });
+
   it('plafonne à 2 appels par tour sans appel réseau au troisième', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({

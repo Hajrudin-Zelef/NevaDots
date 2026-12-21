@@ -23,7 +23,7 @@ export const MEMORY_BUDGET = 2000;
 export const PROJECT_MEMORY_BUDGET = 2000;
 /** Budget caractères pour le contenu de page injecté dans le system prompt. */
 export const PAGE_BUDGET = 3000;
-/** Budget caractères pour les extraits du corpus (3 extraits bornés). */
+/** Budget caractères pour les extraits du corpus (5 extraits bornés). */
 export const DOCUMENTS_BUDGET = 3600;
 
 /**

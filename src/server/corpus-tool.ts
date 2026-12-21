@@ -64,7 +64,7 @@ export function createCorpusTool(deps: CorpusToolDeps): ToolDefinition {
           return { status: 'no_facts', facts: [] };
         const hits = selectHits(
           result.hits,
-          3,
+          5,
           prefersRecentHits(query, result.recencyMatch),
         );
         const facts = factsFromHits(hits);
