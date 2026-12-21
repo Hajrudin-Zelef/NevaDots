@@ -1,3 +1,8 @@
+import {
+  incrementCounter,
+  observeCaught,
+  recordEvent,
+} from './observability.js';
 import { defineTool } from '@copilotkit/runtime/v2';
 import type { ToolDefinition } from '@copilotkit/runtime/v2';
 import { z } from 'zod';
@@ -56,22 +61,49 @@ export function createCorpusTool(deps: CorpusToolDeps): ToolDefinition {
         ),
     }),
     execute: async ({ query }): Promise<CorpusToolResult> => {
-      if (budget.used >= budget.max) return { status: 'limit', facts: [] };
+      if (budget.used >= budget.max) {
+        incrementCounter('corpus_tool_calls_total', { outcome: 'limit' });
+        recordEvent('warn', 'corpus-tool', 'call_limited', {
+          outcome: 'limit',
+          meta: { used: budget.used, max: budget.max },
+        });
+        return { status: 'limit', facts: [] };
+      }
       budget.used += 1;
       try {
         const result = await searchRag(query, config, signal, { limit: 6 });
-        if (!result.quality || !result.hits.length)
+        if (!result.quality || !result.hits.length) {
+          incrementCounter('corpus_tool_calls_total', { outcome: 'no_facts' });
+          recordEvent('info', 'corpus-tool', 'call', {
+            outcome: 'no_facts',
+            meta: { quality: result.quality, hits: result.hits.length },
+          });
           return { status: 'no_facts', facts: [] };
+        }
         const hits = selectHits(
           result.hits,
           5,
           prefersRecentHits(query, result.recencyMatch),
         );
         const facts = factsFromHits(hits);
-        if (!facts.length) return { status: 'no_facts', facts: [] };
+        if (!facts.length) {
+          incrementCounter('corpus_tool_calls_total', { outcome: 'no_facts' });
+          recordEvent('info', 'corpus-tool', 'call', {
+            outcome: 'no_facts',
+            meta: { quality: result.quality, hits: result.hits.length },
+          });
+          return { status: 'no_facts', facts: [] };
+        }
         onFacts?.(hits);
+        incrementCounter('corpus_tool_calls_total', { outcome: 'ok' });
+        recordEvent('info', 'corpus-tool', 'call', {
+          outcome: 'ok',
+          meta: { facts: facts.length },
+        });
         return { status: 'ok', facts };
-      } catch {
+      } catch (error) {
+        observeCaught('corpus-tool', 'execute', error);
+        incrementCounter('corpus_tool_calls_total', { outcome: 'error' });
         return { status: 'no_facts', facts: [] };
       }
     },

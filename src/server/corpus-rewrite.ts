@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import {
   completionOutput,
   usageFromCompletion,
@@ -117,7 +118,11 @@ export async function rewriteCorpusQuery(
     return undefined;
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
+    await response.body
+      ?.cancel()
+      .catch((error) =>
+        observeCaught('corpus-rewrite', 'promise_cleanup', error),
+      );
     logFailure(`HTTP ${response.status}`);
     clearTimeout(timer);
     deps.signal?.removeEventListener('abort', forwardAbort);

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -158,6 +159,7 @@ export class SessionBrainStore {
       const raw = await fs.readFile(target.file);
       content = (await decompress(raw)).toString('utf8');
     } catch (error) {
+      observeCaught('session-brain', 'read', error);
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         this.report('read', error);
     }
@@ -385,6 +387,7 @@ export class SessionBrainStore {
         await this.writeCompressed(entry.dir, content);
         if (entry.version === version) entry.dirty = false;
       } catch (error) {
+        observeCaught('session-brain', 'flushEntry', error);
         this.report('flush', error);
         this.scheduleRetry(key, entry);
       }
@@ -434,6 +437,7 @@ export class SessionBrainStore {
       const stamp = new Date(this.now());
       await fs.utimes(trash, stamp, stamp);
     } catch (error) {
+      observeCaught('session-brain', 'moveToTrash', error);
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         this.report('trash', error);
     }
@@ -518,7 +522,8 @@ export class SessionBrainStore {
       let entries: import('node:fs').Dirent[];
       try {
         entries = await fs.readdir(dir, { withFileTypes: true });
-      } catch {
+      } catch (error) {
+        observeCaught('session-brain', 'walk', error);
         return;
       }
       for (const entry of entries) {
@@ -528,7 +533,8 @@ export class SessionBrainStore {
         let stat;
         try {
           stat = await fs.lstat(child);
-        } catch {
+        } catch (error) {
+          observeCaught('session-brain', 'walk', error);
           continue;
         }
         if (stat.isSymbolicLink()) continue;
@@ -549,7 +555,8 @@ export class SessionBrainStore {
       let entries: import('node:fs').Dirent[];
       try {
         entries = await fs.readdir(current, { withFileTypes: true });
-      } catch {
+      } catch (error) {
+        observeCaught('session-brain', 'walk', error);
         return;
       }
       for (const entry of entries) {
@@ -557,7 +564,8 @@ export class SessionBrainStore {
         let stat;
         try {
           stat = await fs.lstat(child);
-        } catch {
+        } catch (error) {
+          observeCaught('session-brain', 'walk', error);
           continue;
         }
         if (stat.isSymbolicLink()) continue;

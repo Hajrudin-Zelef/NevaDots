@@ -1,3 +1,9 @@
+import {
+  incrementCounter,
+  observeError,
+  observeHistogram,
+  recordEvent,
+} from './observability.js';
 import type { PlatformConfig } from './platform-config.js';
 
 /** Un extrait du corpus renvoyé par `/rag/search`. */
@@ -204,6 +210,10 @@ export async function searchRag(
   }
   if (signal?.aborted) {
     log.debug(`${TAG} tour déjà annulé avant la pré-recherche`);
+    incrementCounter('rag_requests_total', { outcome: 'aborted' });
+    recordEvent('debug', 'rag', 'search_skipped', {
+      outcome: 'aborted',
+    });
     return EMPTY_RAG;
   }
 
@@ -213,6 +223,10 @@ export async function searchRag(
     log.debug(
       `${TAG} cache: "${short(trimmed)}" → couvert=${cached.covered} (${cached.hits.length} extrait(s))`,
     );
+    incrementCounter('rag_cache_hits_total');
+    recordEvent('debug', 'rag', 'cache_hit', {
+      meta: { covered: cached.covered, hits: cached.hits.length },
+    });
     return cached;
   }
 
@@ -267,6 +281,11 @@ export async function searchRag(
         log.warn(
           `${TAG} réponse JSON invalide après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
         );
+        incrementCounter('rag_requests_total', { outcome: 'invalid_json' });
+        observeError('rag', 'invalid_json', error, {
+          durationMs: elapsed,
+          meta: { limit },
+        });
         return EMPTY_RAG;
       }
       break;
@@ -276,22 +295,42 @@ export async function searchRag(
         log.debug(
           `${TAG} annulé avec le tour après ${elapsed} ms — "${short(trimmed)}"`,
         );
+        incrementCounter('rag_requests_total', { outcome: 'aborted' });
+        recordEvent('debug', 'rag', 'search_aborted', {
+          durationMs: elapsed,
+        });
         return EMPTY_RAG;
       }
       if (timedOut && attempt === 1) {
         log.warn(
           `${TAG} timeout après ${timeoutMs} ms (${elapsed} ms écoulés) — nouvelle tentative (1/2) — "${short(trimmed)}"`,
         );
+        incrementCounter('rag_retries_total');
+        recordEvent('warn', 'rag', 'timeout_retry', {
+          outcome: 'retry',
+          durationMs: elapsed,
+          meta: { attempt, timeoutMs },
+        });
         continue;
       }
       if (timedOut) {
         log.warn(
           `${TAG} timeout après ${timeoutMs} ms (${elapsed} ms écoulés, 2 tentatives) — "${short(trimmed)}"`,
         );
+        incrementCounter('rag_requests_total', { outcome: 'timeout' });
+        observeError('rag', 'timeout', error, {
+          durationMs: elapsed,
+          meta: { timeoutMs, attempts: attempt },
+        });
       } else {
         log.warn(
           `${TAG} erreur réseau après ${elapsed} ms: ${errorMessage(error)} — "${short(trimmed)}"`,
         );
+        incrementCounter('rag_requests_total', { outcome: 'network_error' });
+        observeError('rag', 'network_error', error, {
+          durationMs: elapsed,
+          meta: { limit },
+        });
       }
       // Fail-open : timeout, réseau, JSON invalide — jamais d'erreur au Dot.
       return EMPTY_RAG;
@@ -300,15 +339,26 @@ export async function searchRag(
       signal?.removeEventListener('abort', forwardAbort);
     }
   }
-  if (!response) return EMPTY_RAG;
+  if (!response) {
+    incrementCounter('rag_requests_total', { outcome: 'empty' });
+    return EMPTY_RAG;
+  }
   const elapsed = Date.now() - startedAt;
   if (!response.ok) {
     log.warn(
       `${TAG} HTTP ${response.status} sur /rag/search après ${elapsed} ms — "${short(trimmed)}"`,
     );
+    incrementCounter('rag_requests_total', { outcome: 'http_error' });
+    observeError('rag', 'http_error', new Error(`HTTP ${response.status}`), {
+      durationMs: elapsed,
+      meta: { status: response.status, limit },
+    });
     return EMPTY_RAG;
   }
-  if (!data) return EMPTY_RAG;
+  if (!data) {
+    incrementCounter('rag_requests_total', { outcome: 'invalid_payload' });
+    return EMPTY_RAG;
+  }
   const corpusVersion = String(data.corpusVersion ?? 'unknown');
   // `quality` prime ; sans lui (service non mis à jour), la couverture fait
   // foi — un 103 plus ancien ne doit pas casser l'injection.
@@ -347,11 +397,24 @@ export async function searchRag(
       hits: [],
     };
     writeCache(key, result);
+    incrementCounter('rag_requests_total', { outcome: 'not_covered' });
+    recordEvent('info', 'rag', 'search', {
+      outcome: 'not_covered',
+      durationMs: elapsed,
+      meta: { version: corpusVersion, limit },
+    });
     return result;
   }
   if (data.covered !== true || !Array.isArray(data.hits)) {
     log.warn(
       `${TAG} réponse inattendue en ${elapsed} ms (covered=${String(data.covered)}, hits=${Array.isArray(data.hits) ? 'array' : typeof data.hits}, version ${corpusVersion}) — "${short(trimmed)}"`,
+    );
+    incrementCounter('rag_requests_total', { outcome: 'unexpected_response' });
+    observeError(
+      'rag',
+      'unexpected_response',
+      new Error('Unexpected RAG response shape'),
+      { durationMs: elapsed, meta: { version: corpusVersion, limit } },
     );
     return EMPTY_RAG;
   }
@@ -378,9 +441,17 @@ export async function searchRag(
       hits: [],
     };
     writeCache(key, result);
+    incrementCounter('rag_requests_total', { outcome: 'no_usable_extract' });
+    observeError(
+      'rag',
+      'no_usable_extract',
+      new Error('Covered response without usable extract'),
+      { durationMs: elapsed, meta: { version: corpusVersion } },
+    );
     return result;
   }
   const freshLog = freshnessLog(freshness);
+  const outcome = quality ? 'ok' : 'low_quality';
   if (!quality) {
     log.info(
       `${TAG} couvert mais bruit BM25 (quality=false, bm25=${bm25Top ?? '?'}) en ${elapsed} ms (version ${corpusVersion}${freshLog}) — "${short(trimmed)}"`,
@@ -390,6 +461,19 @@ export async function searchRag(
       `${TAG} couvert: ${hits.length} extrait(s) en ${elapsed} ms (version ${corpusVersion}${freshLog}, bm25=${bm25Top ?? '?'}) — "${short(trimmed)}"`,
     );
   }
+  incrementCounter('rag_requests_total', { outcome });
+  observeHistogram('rag_duration_seconds', elapsed / 1000);
+  recordEvent('info', 'rag', 'search', {
+    outcome,
+    durationMs: elapsed,
+    meta: {
+      version: corpusVersion,
+      quality,
+      bm25Top: bm25Top ?? null,
+      hits: hits.length,
+      limit,
+    },
+  });
   const result: RagResult = {
     covered: true,
     quality,

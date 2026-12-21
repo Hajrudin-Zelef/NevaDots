@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -216,7 +217,8 @@ export function providerRoutes(platform: Platform) {
           models: filterModels(models),
           source: 'live' as const,
         });
-      } catch {
+      } catch (error) {
+        observeCaught('provider-routes', 'providerRoutes', error);
         /* fall through to the keyed/static path below */
       }
     }
@@ -246,6 +248,7 @@ export function providerRoutes(platform: Platform) {
         source: 'live' as const,
       });
     } catch (error) {
+      observeCaught('provider-routes', 'providerRoutes', error);
       return c.json({
         provider: provider.id,
         models: filterModels(fallback),
@@ -342,6 +345,7 @@ export function providerRoutes(platform: Platform) {
           }
         }
       } catch (error) {
+        observeCaught('provider-routes', 'providerRoutes', error);
         entry.error = error instanceof Error ? error.message : 'Unavailable';
       }
       credits.push(entry);

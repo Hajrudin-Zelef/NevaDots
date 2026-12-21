@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -195,7 +196,11 @@ export class ConnectionService {
       );
       return await use(client, bounded);
     } finally {
-      await client.close().catch(() => {});
+      await client
+        .close()
+        .catch((error) =>
+          observeCaught('connections', 'promise_cleanup', error),
+        );
     }
   }
   private async discover(
@@ -279,6 +284,7 @@ export class ConnectionService {
         }),
       );
     } catch (error) {
+      observeCaught('connections', 'refresh', error);
       return this.store.setError(id, failure(error));
     }
   }
@@ -340,6 +346,7 @@ export class ConnectionService {
           ),
       );
     } catch (error) {
+      observeCaught('connections', 'call', error);
       return { isError: true, text: failure(error) };
     }
   }

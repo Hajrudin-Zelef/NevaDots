@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { AppVariables } from './request-context.js';
@@ -665,7 +666,8 @@ export class ExternalAccounts {
       return JSON.parse(
         this.store.configGet(`${STORE_PREFIX}${id}`) ?? '{}',
       ) as StoredAccount;
-    } catch {
+    } catch (error) {
+      observeCaught('external-accounts', 'read', error);
       return {};
     }
   }
@@ -742,7 +744,8 @@ export class ExternalAccounts {
         this.legacySecret,
       );
       return JSON.parse(raw) as Record<string, string>;
-    } catch {
+    } catch (error) {
+      observeCaught('external-accounts', 'credentials', error);
       return undefined;
     }
   }
@@ -1009,7 +1012,8 @@ export class ExternalAccounts {
         this.secret,
         this.legacySecret,
       );
-    } catch {
+    } catch (error) {
+      observeCaught('external-accounts', 'doRefresh', error);
       return this.markReauth(id);
     }
     let response: Response;
@@ -1075,7 +1079,8 @@ export class ExternalAccounts {
       const stored = this.read(id);
       if (stored.fieldsCipher || stored.login)
         this.write(id, { ...stored, needsReauth: true });
-    } catch {
+    } catch (error) {
+      observeCaught('external-accounts', 'markReauth', error);
       /* ignore */
     }
     return false;
@@ -1121,6 +1126,7 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
       const login = await scoped(c).connect(id, parsed.data.values);
       return c.json({ ok: true, login });
     } catch (cause) {
+      observeCaught('external-accounts', 'externalAccountRoutes', cause);
       return c.json(
         {
           error:
@@ -1143,6 +1149,7 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
       const id = scoped(c).connectManual(parsed.data.name, parsed.data.secret);
       return c.json({ ok: true, id });
     } catch (cause) {
+      observeCaught('external-accounts', 'externalAccountRoutes', cause);
       return c.json(
         {
           error:
@@ -1168,6 +1175,7 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
       );
       return c.json({ ok: true, url });
     } catch (cause) {
+      observeCaught('external-accounts', 'externalAccountRoutes', cause);
       return c.json(
         {
           error: cause instanceof Error ? cause.message : 'OAuth indisponible.',
@@ -1201,7 +1209,8 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
         ...grant,
       });
       return c.redirect(`/?oauth_pending=${encodeURIComponent(state)}`);
-    } catch {
+    } catch (error) {
+      observeCaught('external-accounts', 'externalAccountRoutes', error);
       return c.redirect(`/?oauth_error=${encodeURIComponent(peeked.id)}`);
     }
   });
@@ -1220,6 +1229,7 @@ export function externalAccountRoutes(accounts: ExternalAccounts) {
       );
       return c.json({ ok: true, id, login });
     } catch (cause) {
+      observeCaught('external-accounts', 'externalAccountRoutes', cause);
       return c.json(
         {
           error:

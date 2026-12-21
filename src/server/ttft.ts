@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 /**
  * Garde « premier token » (TTFT) pour les appels modèle en streaming.
  *
@@ -38,7 +39,9 @@ export async function readFirstChunk(
       }),
     ]);
     if (result === 'timeout') {
-      await reader.cancel().catch(() => {});
+      await reader
+        .cancel()
+        .catch((error) => observeCaught('ttft', 'promise_cleanup', error));
       return { kind: 'timeout' };
     }
     if (result.chunk.done) return { kind: 'done', reader };
@@ -118,7 +121,9 @@ export function withIdleTimeout(response: Response, ms: number): Response {
             ])
           : await read;
         if (result === 'idle') {
-          void reader.cancel().catch(() => {});
+          void reader
+            .cancel()
+            .catch((error) => observeCaught('ttft', 'promise_cleanup', error));
           controller.error(new StreamIdleError(ms));
           return;
         }
@@ -128,13 +133,16 @@ export function withIdleTimeout(response: Response, ms: number): Response {
           controller.enqueue(result.value);
         }
       } catch (error) {
+        observeCaught('ttft', 'pull', error);
         controller.error(error);
       } finally {
         if (timer) clearTimeout(timer);
       }
     },
     cancel(reason) {
-      void reader.cancel(reason).catch(() => {});
+      void reader
+        .cancel(reason)
+        .catch((error) => observeCaught('ttft', 'promise_cleanup', error));
     },
   });
   const headers = new Headers(response.headers);

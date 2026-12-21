@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import {
   createChannel,
   type ChannelIdentityContext,
@@ -116,6 +117,7 @@ export function slackHandlers(options: {
       try {
         await turn.thread.subscribe();
       } catch (error) {
+        observeCaught('slack-channel', 'mention', error);
         report('Slack thread subscription failed; answering mention', [
           safeFailure(error),
         ]);

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { ComputerStore } from './computer-store.js';
 import { ConnectionStore } from './connection-store.js';
 import { Pages } from './pages.js';
@@ -365,7 +366,8 @@ export class WorkspaceStore {
   close() {
     try {
       this.db.close();
-    } catch {
+    } catch (error) {
+      observeCaught('workspace', 'close', error);
       /* déjà fermé : close idempotent pour un shutdown sans erreur */
     }
   }
@@ -425,7 +427,8 @@ export class WorkspaceStore {
             )
           : null,
       };
-    } catch {
+    } catch (error) {
+      observeCaught('workspace', 'skillsPolicy', error);
       // Une politique illisible ne doit pas ouvrir les skills par erreur.
       return { enabled: false, allowedUsers: [] };
     }
@@ -976,7 +979,8 @@ export class WorkspaceStore {
     if (!row?.value) return null;
     try {
       return JSON.parse(row.value);
-    } catch {
+    } catch (error) {
+      observeCaught('workspace', 'threadActivity', error);
       return null;
     }
   }

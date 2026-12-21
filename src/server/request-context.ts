@@ -11,6 +11,8 @@ import type { WorkspaceStore } from './workspace.js';
  * non liés) : toute lecture/écriture est alors filtrée par userId.
  */
 export type AppVariables = {
+  /** Identifiant de corrélation de la requête (middleware de trace). */
+  requestId: string;
   userId: string;
   /** C3 : le rôle de la session (pour les gardes Admin des providers). */
   role: 'admin' | 'user';

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { Hono } from 'hono';
 import { promises as fs } from 'node:fs';
 import { join, extname } from 'node:path';
@@ -103,7 +104,8 @@ export async function readMeta(id: string): Promise<AttachmentMeta | null> {
   try {
     const raw = await fs.readFile(join(attachmentDir(id), 'meta.json'), 'utf8');
     return JSON.parse(raw) as AttachmentMeta;
-  } catch {
+  } catch (error) {
+    observeCaught('attachment-routes', 'readMeta', error);
     return null;
   }
 }
@@ -273,7 +275,8 @@ export async function cleanupOrphanAttachments(
   let entries: string[];
   try {
     entries = await fs.readdir(ATTACHMENTS_DIR);
-  } catch {
+  } catch (error) {
+    observeCaught('attachment-routes', 'cleanupOrphanAttachments', error);
     return 0;
   }
   const now = Date.now();
@@ -285,7 +288,9 @@ export async function cleanupOrphanAttachments(
     if (now - createdAt > maxAgeMs) {
       await fs
         .rm(attachmentDir(meta.id), { recursive: true, force: true })
-        .catch(() => {});
+        .catch((error) =>
+          observeCaught('attachment-routes', 'promise_cleanup', error),
+        );
       removed++;
     }
   }
@@ -304,7 +309,8 @@ export async function claimOrphanAttachments(
   let entries: string[];
   try {
     entries = await fs.readdir(ATTACHMENTS_DIR);
-  } catch {
+  } catch (error) {
+    observeCaught('attachment-routes', 'claimOrphanAttachments', error);
     return 0;
   }
   let claimed = 0;
@@ -348,7 +354,8 @@ export async function claimUnconsumedImages(
   let entries: string[];
   try {
     entries = await fs.readdir(ATTACHMENTS_DIR);
-  } catch {
+  } catch (error) {
+    observeCaught('attachment-routes', 'claimUnconsumedImages', error);
     return [];
   }
   const now = Date.now();
@@ -370,7 +377,9 @@ export async function claimUnconsumedImages(
         join(attachmentDir(meta.id), 'meta.json'),
         JSON.stringify({ ...meta, consumedAt: now }),
       )
-      .catch(() => {});
+      .catch((error) =>
+        observeCaught('attachment-routes', 'promise_cleanup', error),
+      );
     if (meta.size > IMAGE_MODEL_LIMIT) continue;
     try {
       const data = await fs.readFile(join(attachmentDir(meta.id), 'file'));
@@ -379,7 +388,8 @@ export async function claimUnconsumedImages(
         mime: meta.mime,
         base64: data.toString('base64'),
       });
-    } catch {
+    } catch (error) {
+      observeCaught('attachment-routes', 'claimUnconsumedImages', error);
       // Fichier illisible : ignoré.
     }
   }

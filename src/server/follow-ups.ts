@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import {
   completionOutput,
   usageFromCompletion,
@@ -97,7 +98,8 @@ export function parseFollowUps(raw: string | null | undefined): string[] {
     } else {
       candidates = cleaned.split(/\r?\n/);
     }
-  } catch {
+  } catch (error) {
+    observeCaught('follow-ups', 'parseFollowUps', error);
     candidates = cleaned.split(/\r?\n/);
   }
 
@@ -147,14 +149,16 @@ export async function generateFollowUps(
         }),
       },
     );
-  } catch {
+  } catch (error) {
+    observeCaught('follow-ups', 'generateFollowUps', error);
     return [];
   }
   if (!response.ok) return [];
   let data: unknown;
   try {
     data = await response.json();
-  } catch {
+  } catch (error) {
+    observeCaught('follow-ups', 'generateFollowUps', error);
     return [];
   }
   const usage = usageFromCompletion(data);
@@ -277,13 +281,15 @@ export class FollowUpScheduler {
         signal,
         onUsage: request.onUsage,
       });
-    } catch {
+    } catch (error) {
+      observeCaught('follow-ups', 'run', error);
       suggestions = [];
     }
     if (!controller.signal.aborted) {
       try {
         request.onResult(suggestions);
-      } catch {
+      } catch (error) {
+        observeCaught('follow-ups', 'run', error);
         // Le callback ne doit jamais casser le scheduler.
       }
     }

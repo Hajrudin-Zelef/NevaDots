@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 /**
  * Niveaux de raisonnement natifs par modèle (sélecteur de variantes).
  *
@@ -64,7 +65,8 @@ function loadCatalog(fetchImpl: typeof fetch): Promise<CatalogEntry[]> {
       } finally {
         clearTimeout(timer);
       }
-    } catch {
+    } catch (error) {
+      observeCaught('reasoning-levels', 'loadCatalog', error);
       return [];
     } finally {
       inFlight = null;

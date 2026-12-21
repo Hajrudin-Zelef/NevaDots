@@ -1,4 +1,5 @@
 import { readFile, statfs } from 'node:fs/promises';
+import { observeCaught } from './observability.js';
 
 // Lightweight system metrics for the sidebar (Linux / LXC). Values are
 // best-effort: if /proc is unavailable the fields come back as null.
@@ -19,7 +20,8 @@ async function cpuSample(): Promise<CpuSample | undefined> {
     const idle = (parts[3] ?? 0) + (parts[4] ?? 0);
     const total = parts.reduce((sum, value) => sum + (value || 0), 0);
     return { idle, total };
-  } catch {
+  } catch (error) {
+    observeCaught('metrics', 'cpu_sample_failed', error);
     return undefined;
   }
 }
@@ -58,7 +60,8 @@ async function memoryStats(): Promise<{
       totalBytes,
       percent: Math.max(0, Math.min(100, (usedBytes / totalBytes) * 100)),
     };
-  } catch {
+  } catch (error) {
+    observeCaught('metrics', 'memory_stats_failed', error);
     return null;
   }
 }
@@ -78,7 +81,8 @@ async function diskStats(): Promise<{
       totalBytes,
       percent: Math.max(0, Math.min(100, (usedBytes / totalBytes) * 100)),
     };
-  } catch {
+  } catch (error) {
+    observeCaught('metrics', 'disk_stats_failed', error);
     return null;
   }
 }
@@ -106,7 +110,8 @@ async function netRate(): Promise<{ rx: number; tx: number } | null> {
       rx: Math.max(0, (rx - previous.rx) / seconds),
       tx: Math.max(0, (tx - previous.tx) / seconds),
     };
-  } catch {
+  } catch (error) {
+    observeCaught('metrics', 'net_rate_failed', error);
     return null;
   }
 }

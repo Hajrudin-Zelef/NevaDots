@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -173,7 +174,8 @@ export async function parallelSources(
         try {
           await validateUrl(url);
           vetted.push(url);
-        } catch {
+        } catch (error) {
+          observeCaught('parallel', 'parallelSources', error);
           warn('Skipped a non-public source URL; coverage is limited.');
         }
       }
@@ -233,6 +235,8 @@ export async function parallelSources(
       throw new Error('Parallel could not extract usable source evidence.');
     return pages;
   } finally {
-    await client.close().catch(() => {});
+    await client
+      .close()
+      .catch((error) => observeCaught('parallel', 'promise_cleanup', error));
   }
 }

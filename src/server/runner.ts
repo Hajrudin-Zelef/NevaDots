@@ -1,3 +1,10 @@
+import {
+  incrementCounter,
+  observeCaught,
+  observeError,
+  recordEvent,
+  setGauge,
+} from './observability.js';
 import { Store } from './store.js';
 import type { Result, Memory } from '../shared/types.js';
 import type { Claim } from './store.js';
@@ -82,9 +89,10 @@ export class Runner {
   async tick() {
     try {
       await this.runTick();
-    } catch {
+    } catch (error) {
       // Store errors must not become unhandled interval promise rejections.
       // Do not log task content, provider responses, or database details.
+      observeError('runner', 'tick_failed', error);
       console.error(
         'Background runner tick failed; will retry on the next tick.',
       );
@@ -113,6 +121,12 @@ export class Runner {
     const scoped = this.store.forUser(claim.userId);
     const controller = new AbortController();
     this.active.set(claim.id, { controller, userId: claim.userId });
+    setGauge('tasks_active', this.active.size);
+    incrementCounter('task_runs_total', { outcome: 'started' });
+    recordEvent('info', 'runner', 'task_run_started', {
+      taskId: claim.id,
+      userId: claim.userId,
+    });
     let lastRenew = Date.now();
     const ownershipCheck = setInterval(() => {
       try {
@@ -124,7 +138,8 @@ export class Runner {
           lastRenew = Date.now();
           scoped.renewLease(claim);
         }
-      } catch {
+      } catch (error) {
+        observeCaught('runner', 'runClaim', error);
         controller.abort(new Error('Run ownership check failed.'));
       }
     }, 100);
@@ -138,6 +153,7 @@ export class Runner {
         ),
       runTimeoutMs,
     );
+    let outcome: 'ok' | 'error' = 'error';
     try {
       const settings = scoped.settings();
       const memories =
@@ -161,7 +177,12 @@ export class Runner {
           );
       controller.signal.throwIfAborted();
       scoped.finish(claim, result);
+      outcome = 'ok';
     } catch (error) {
+      observeError('runner', 'task_run_failed', error, {
+        taskId: claim.id,
+        userId: claim.userId,
+      });
       scoped.fail(
         claim,
         error instanceof Error ? error.message : 'Unexpected research failure.',
@@ -170,6 +191,18 @@ export class Runner {
       clearInterval(ownershipCheck);
       clearTimeout(timeout);
       this.active.delete(claim.id);
+      setGauge('tasks_active', this.active.size);
+      incrementCounter('task_runs_total', { outcome });
+      recordEvent(
+        outcome === 'ok' ? 'info' : 'error',
+        'runner',
+        'task_run_finished',
+        {
+          taskId: claim.id,
+          userId: claim.userId,
+          outcome,
+        },
+      );
     }
   }
 }

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs, statSync } from 'node:fs';
@@ -100,7 +101,8 @@ async function runPdfcraftScript(
       let obj: unknown;
       try {
         obj = JSON.parse(buffer);
-      } catch {
+      } catch (error) {
+        observeCaught('pdf-write-tools', 'runPdfcraftScript', error);
         continue;
       }
       buffer = '';
@@ -117,7 +119,11 @@ async function runPdfcraftScript(
       );
     return out;
   } finally {
-    await fs.rm(scriptPath, { force: true }).catch(() => {});
+    await fs
+      .rm(scriptPath, { force: true })
+      .catch((error) =>
+        observeCaught('pdf-write-tools', 'promise_cleanup', error),
+      );
   }
 }
 
@@ -413,10 +419,16 @@ export async function pdfEditAttachment(
       claim,
     );
   } finally {
-    await fs.rm(join(ATTACHMENTS_DIR, tmpOut), { force: true }).catch(() => {});
+    await fs
+      .rm(join(ATTACHMENTS_DIR, tmpOut), { force: true })
+      .catch((error) =>
+        observeCaught('pdf-write-tools', 'promise_cleanup', error),
+      );
     await fs
       .rm(join(ATTACHMENTS_DIR, tmpDocx), { force: true })
-      .catch(() => {});
+      .catch((error) =>
+        observeCaught('pdf-write-tools', 'promise_cleanup', error),
+      );
   }
 }
 
@@ -458,10 +470,16 @@ async function finishEdit(
     claim?.(saved.id);
     return extra ? { ...saved, extra } : saved;
   } finally {
-    await fs.rm(join(ATTACHMENTS_DIR, tmpOut), { force: true }).catch(() => {});
+    await fs
+      .rm(join(ATTACHMENTS_DIR, tmpOut), { force: true })
+      .catch((error) =>
+        observeCaught('pdf-write-tools', 'promise_cleanup', error),
+      );
     await fs
       .rm(join(ATTACHMENTS_DIR, tmpDocx), { force: true })
-      .catch(() => {});
+      .catch((error) =>
+        observeCaught('pdf-write-tools', 'promise_cleanup', error),
+      );
   }
 }
 
@@ -516,12 +534,20 @@ export async function pdfOcrAttachment(
       );
     });
   } catch (cause) {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    await fs
+      .rm(dir, { recursive: true, force: true })
+      .catch((error) =>
+        observeCaught('pdf-write-tools', 'promise_cleanup', error),
+      );
     throw cause;
   }
   const buffer = await fs.readFile(outAbs).catch(() => Buffer.alloc(0));
   if (!buffer.length) {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    await fs
+      .rm(dir, { recursive: true, force: true })
+      .catch((error) =>
+        observeCaught('pdf-write-tools', 'promise_cleanup', error),
+      );
     throw new Error("L'OCR n'a produit aucun fichier.");
   }
   const saved = await saveBinaryAttachment(`${base}-ocr.pdf`, buffer, PDF_MIME);

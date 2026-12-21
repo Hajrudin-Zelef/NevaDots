@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 /**
  * Capabilities LiteLLM lues depuis `/model/info`.
  *
@@ -81,7 +82,8 @@ async function probe(
     const supported = findEntry(entries, input.model)?.model_info
       ?.supports_function_calling;
     return typeof supported === 'boolean' ? supported : undefined;
-  } catch {
+  } catch (error) {
+    observeCaught('model-capabilities', 'probe', error);
     return undefined;
   }
 }

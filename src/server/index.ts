@@ -19,6 +19,13 @@ import { ExternalAccounts } from './external-accounts.js';
 import { resolveLegacySecretKey, resolveSecretKey } from './secrets.js';
 import { attachComputerStream } from './computer-stream.js';
 import {
+  attachObservabilityStorage,
+  closeObservabilityStorage,
+  observeCaught,
+  observeError,
+  recordEvent,
+} from './observability.js';
+import {
   followUpsEnabledFromEnv,
   memoryExtractionEnabledFromEnv,
   type PlatformConfig,
@@ -36,6 +43,7 @@ const port = Number(process.env.PORT ?? 4310);
 // le serveur refuse de démarrer — ajouter ADMIN_MASTER_PASSWORD au .env.
 resolveAdminMasterPassword();
 const database = process.env.DATABASE_PATH ?? 'data/opendots.sqlite';
+attachObservabilityStorage(database);
 const store = new Store(database);
 const auth = new AuthStore(database);
 // Phase E : le WorkspaceStore résout la fiche compte (limites / droits)
@@ -218,8 +226,8 @@ setInterval(() => {
   try {
     auth.sweepExpiredSessions();
     auth.sweepExpiredResets();
-  } catch {
-    /* ignore */
+  } catch (error) {
+    observeCaught('index', 'sweep_expired_sessions', error);
   }
 }, 3_600_000);
 app.use('*', async (c, next) => {
@@ -279,6 +287,10 @@ app.use('/*', serveStatic({ root: './dist/client' }));
 app.get('*', serveStatic({ path: './dist/client/index.html' }));
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   console.log(`NevaDots template listening on http://${host}:${info.port}`);
+  recordEvent('info', 'server', 'listening', {
+    outcome: 'ok',
+    meta: { host, port: info.port, node: process.version },
+  });
   runner.start();
   // C2 : le premier compte réclame d'abord les pièces jointes orphelines
   // (sans propriétaire), AVANT la purge qui les supprimerait sinon.
@@ -297,7 +309,9 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
       console.log(
         `Attachments: ${removed} fichier(s) orphelin(s) supprimé(s).`,
       );
-  })().catch(() => {});
+  })().catch((error) => {
+    observeError('attachments', 'startup_cleanup_failed', error);
+  });
   void platform
     .start()
     .catch((error) =>
@@ -324,6 +338,7 @@ const shutdown = createShutdown({
     platform.runner.close();
     workspace.close();
     store.close();
+    closeObservabilityStorage();
   },
   closeServer: () =>
     new Promise<void>((resolve, reject) =>
@@ -340,9 +355,11 @@ process.on('SIGINT', shutdown);
 // continue ; une exception non rattrapée, elle, laisse le process dans un
 // état inconnu : on tente un arrêt propre (stores fermés) et systemd relance.
 process.on('unhandledRejection', (reason) => {
+  observeError('process', 'unhandled_rejection', reason);
   console.error('[process] unhandledRejection:', reason);
 });
 process.on('uncaughtException', (error) => {
+  observeError('process', 'uncaught_exception', error);
   console.error('[process] uncaughtException:', error);
   void shutdown();
 });

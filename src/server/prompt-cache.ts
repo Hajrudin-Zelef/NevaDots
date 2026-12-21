@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 /**
  * Économie de tokens sans perte (lot tokens, 2026-12-19).
  *
@@ -51,7 +52,8 @@ export function withCacheSession(
   let host: string;
   try {
     host = new URL(url).hostname.toLowerCase();
-  } catch {
+  } catch (error) {
+    observeCaught('prompt-cache', 'withCacheSession', error);
     return init;
   }
   if (host !== 'openrouter.ai' && !host.endsWith('.openrouter.ai')) return init;

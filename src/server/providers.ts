@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import type { ProviderModels } from '../shared/models.js';
 import {
   decryptSecret,
@@ -213,7 +214,8 @@ export function isLoopbackBaseUrl(baseUrl: string | undefined): boolean {
   try {
     const host = new URL(baseUrl).hostname;
     return host === 'localhost' || host === '127.0.0.1' || host === '::1';
-  } catch {
+  } catch (error) {
+    observeCaught('providers', 'isLoopbackBaseUrl', error);
     return false;
   }
 }
@@ -267,7 +269,8 @@ export class ProviderRegistry {
           this.explicitKeys.add(id);
         }
         if (config.models) provider.models = config.models;
-      } catch {
+      } catch (error) {
+        observeCaught('providers', 'caught', error);
         /* ignore a corrupt stored entry */
       }
     }
@@ -325,7 +328,8 @@ export class ProviderRegistry {
     if (!raw) return null;
     try {
       return JSON.parse(raw) as { provider: string; model: string | null };
-    } catch {
+    } catch (error) {
+      observeCaught('providers', 'defaultRef', error);
       return null;
     }
   }

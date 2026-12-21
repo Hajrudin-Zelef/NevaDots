@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -153,7 +154,11 @@ export async function readPdfAttachment(
         pushPendingScreenshot(dotId, png.toString('base64'));
         sent++;
       } finally {
-        await fs.rm(out, { force: true }).catch(() => {});
+        await fs
+          .rm(out, { force: true })
+          .catch((error) =>
+            observeCaught('pdf-tools', 'promise_cleanup', error),
+          );
       }
     }
     return {

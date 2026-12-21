@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { Hono } from 'hono';
@@ -37,7 +38,8 @@ export function skillRoutes(skills: SkillLibrary, workspace: WorkspaceStore) {
     try {
       child.stdin?.write(files.join('\0'));
       child.stdin?.end();
-    } catch {
+    } catch (error) {
+      observeCaught('skill-routes', 'skillRoutes', error);
       // stdin fermé : tar part avec une liste vide, réponse 200 vide —
       // le conteneur détecte l'échec (bundle sans SKILL.md).
     }

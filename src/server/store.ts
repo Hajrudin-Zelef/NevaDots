@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -38,7 +39,8 @@ const MAX_BACKOFF_MS = 24 * 3600_000;
 function serverTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
-  } catch {
+  } catch (error) {
+    observeCaught('store', 'serverTimeZone', error);
     return 'UTC';
   }
 }
@@ -53,7 +55,8 @@ export function nextOccurrence(task: Task, fromMs: number): number | null {
   if (task.cron) {
     try {
       return nextCronRun(task.cron, task.timezone || serverTimeZone(), fromMs);
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'nextOccurrence', error);
       return null;
     }
   }
@@ -136,32 +139,37 @@ export class Store {
     // Per-Dot attribution was added later; migrate old databases in place.
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN dotId TEXT');
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'caught', error);
       // Column already present — nothing to do.
     }
     // Provider prompt-cache accounting (2026-10-16): cache-hit input tokens.
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN cachedTokens INTEGER');
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'caught', error);
       // Column already present — nothing to do.
     }
     // Modèle réellement servi (routeurs type openrouter/auto) quand il
     // diffère de l'alias demandé (2026-11-08) ; NULL = identique/inconnu.
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN resolvedModel TEXT');
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'caught', error);
       // Column already present — nothing to do.
     }
     // Même chose pour les retours (lier un avis au vrai modèle servi).
     try {
       this.db.exec('ALTER TABLE feedback ADD COLUMN resolvedModel TEXT');
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'caught', error);
       // Column already present — nothing to do.
     }
     // F9 : lier l'usage au message assistant servi (vote → vrai modèle).
     try {
       this.db.exec('ALTER TABLE usage ADD COLUMN messageId TEXT');
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'caught', error);
       // Column already present — nothing to do.
     }
     // Mémoire explicite (2026-11-19) : provenance d'une note apprise en chat.
@@ -272,7 +280,8 @@ export class Store {
           'UPDATE settings_quarantine SET user_id=? WHERE user_id IS NULL',
         )
         .run(userId);
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'claimOrphans', error);
       /* table absente : rien à réclamer */
     }
     // C3 : la consommation est réclamée via le Dot propriétaire (la table
@@ -283,7 +292,8 @@ export class Store {
           'UPDATE usage SET user_id=(SELECT user_id FROM dots WHERE dots.id=usage.dotId) WHERE user_id IS NULL AND dotId IS NOT NULL',
         )
         .run();
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'claimOrphans', error);
       /* table dots absente : rien à réclamer */
     }
   }
@@ -304,7 +314,8 @@ export class Store {
   close() {
     try {
       this.db.close();
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'close', error);
       /* déjà fermé : close idempotent pour un shutdown sans erreur */
     }
   }
@@ -358,7 +369,8 @@ export class Store {
     if (!row) return { ...defaults };
     try {
       return { ...defaults, ...(JSON.parse(row.value) as Partial<Settings>) };
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'settingsForUser', error);
       return { ...defaults };
     }
   }
@@ -383,7 +395,8 @@ export class Store {
           this.db.exec(
             "INSERT INTO settings_quarantine(value, quarantinedAt, reason) SELECT value, quarantinedAt, 'legacy' FROM settings_quarantine_legacy",
           );
-        } catch {
+        } catch (error) {
+          observeCaught('store', 'quarantineSettings', error);
           /* copy best-effort */
         }
         this.db.exec('DROP TABLE settings_quarantine_legacy');
@@ -396,7 +409,8 @@ export class Store {
           'INSERT INTO settings_quarantine(value, quarantinedAt, reason, user_id) VALUES (?, ?, ?, ?)',
         )
         .run(value, Date.now(), reason, this.userId ?? null);
-    } catch {
+    } catch (error) {
+      observeCaught('store', 'quarantineSettings', error);
       /* mise de côté best-effort */
     }
   }

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 // Server-side capture of provider "reasoning" deltas from OpenAI-compatible
 // SSE streams, plus per-run stats for the reasoning panel.
 //
@@ -205,7 +206,8 @@ export function createReasoningFetch(
             : typeof input === 'object' && input !== null && 'url' in input
               ? String((input as { url: unknown }).url ?? '')
               : null;
-    } catch {
+    } catch (error) {
+      observeCaught('reasoning', 'createReasoningFetch', error);
       url = null;
     }
     if (url === null || !isChatCompletions(url)) return baseFetch(input, init);
@@ -267,7 +269,8 @@ export function createReasoningFetch(
       let json: SseChunk | null;
       try {
         json = JSON.parse(data) as SseChunk;
-      } catch {
+      } catch (error) {
+        observeCaught('reasoning', 'handleLine', error);
         return;
       }
       const usage = json.usage;

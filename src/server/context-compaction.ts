@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { createHash } from 'node:crypto';
 import { archiveResult } from './tool-archive.js';
 import {
@@ -332,7 +333,8 @@ export async function compactMessages(
           : chunk,
         deps,
       );
-  } catch {
+  } catch (error) {
+    observeCaught('context-compaction', 'compactMessages', error);
     return {
       messages,
       compacted: false,

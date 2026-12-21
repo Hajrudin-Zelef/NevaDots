@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -104,7 +105,8 @@ export async function verifyPassword(
 ): Promise<boolean> {
   try {
     return await argon2Verify({ password, hash });
-  } catch {
+  } catch (error) {
+    observeCaught('auth-store', 'verifyPassword', error);
     return false;
   }
 }
@@ -171,7 +173,8 @@ export class AuthStore {
       return value.filter(
         (item): item is string => typeof item === 'string' && item.length > 0,
       );
-    } catch {
+    } catch (error) {
+      observeCaught('auth-store', 'parseList', error);
       return null;
     }
   }

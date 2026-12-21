@@ -1,10 +1,21 @@
+import { observeCaught } from './observability.js';
 import { computerRoutes } from './computer-routes.js';
 import { isValidTimeZone, nextCronRun, validateCron } from './cron.js';
 import { connectionRoutes } from './connection-routes.js';
 import { attachmentRoutes } from './attachment-routes.js';
 import { claimOrphanAttachments } from './attachment-routes.js';
 import { Hono } from 'hono';
+import { randomUUID } from 'node:crypto';
 import type { Context, Next } from 'hono';
+import {
+  recordHealthCheck,
+  recordHttpRequest,
+  observeError,
+} from './observability.js';
+import {
+  observabilityApiRoutes,
+  prometheusMetricsHandler,
+} from './observability-routes.js';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
 import { timingSafeEqual } from 'node:crypto';
@@ -161,6 +172,7 @@ export function createStaticGate(auth: AuthStore | undefined) {
       path === '/reset' ||
       path === '/bootstrap' ||
       path === '/health' ||
+      path === '/metrics' ||
       path === '/logo.webp' ||
       // PWA / TWA : le manifest, les icônes d'application et le fichier
       // de vérification Android DOIVENT être lisibles sans session
@@ -211,6 +223,52 @@ function rateLimitKey(c: Context): string {
   )?.incoming;
   return incoming?.socket?.remoteAddress || 'local';
 }
+
+/** Route normalisée pour les métriques : jamais d'identifiants bruts. */
+function normalizedRoute(path: string): string {
+  return path
+    .replace(
+      /^(\/api\/(?:dots|spaces|conversations|attachments|tasks|connections|project-memories|auth\/users|feedback|external-accounts|catalog|providers|skills|voice\/calls))\/[^/]+(.*)$/,
+      '$1/:id$2',
+    )
+    .replace(
+      /\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+      '/:id',
+    )
+    .replace(/\/\d+(?=\/|$)/g, '/:id');
+}
+
+function requestTraceMiddleware() {
+  return async (c: Context, next: Next) => {
+    const startedAt = Date.now();
+    const incoming = c.req.header('x-request-id')?.trim();
+    const requestId =
+      incoming && /^[A-Za-z0-9._:-]{1,120}$/.test(incoming)
+        ? incoming
+        : randomUUID();
+    c.set('requestId', requestId);
+    c.header('x-request-id', requestId);
+    let status = 500;
+    try {
+      await next();
+      status = c.res?.status ?? 200;
+    } catch (error) {
+      status = 500;
+      throw error;
+    } finally {
+      const userId =
+        (c.get('userId' as never) as string | undefined) || undefined;
+      recordHttpRequest({
+        method: c.req.method,
+        route: normalizedRoute(c.req.path),
+        status,
+        durationMs: Date.now() - startedAt,
+        requestId,
+        userId,
+      });
+    }
+  };
+}
 export function createApp({
   store,
   runner,
@@ -232,6 +290,7 @@ export function createApp({
   // endpoints d'auth.
   const AUTH_RATE_LIMIT_PER_MIN = 5;
   const authBuckets = new Map<string, { count: number; resetAt: number }>();
+  app.use('/api/*', requestTraceMiddleware());
   app.use('/api/*', async (c, next) => {
     if (Number.isFinite(rateLimit) && rateLimit > 0) {
       const key = rateLimitKey(c);
@@ -292,7 +351,12 @@ export function createApp({
     // Bundle de skill : le conteneur du Dot appelle l'app via le bridge
     // Docker (Host 172.17.0.1) sans session. L'authentification est le
     // ticket à usage unique vérifié par la route elle-même.
-    if (c.req.path === '/api/skills/bundle') {
+    // API observabilité NevaEye : auth Bearer machine dédiée (fail-closed),
+    // sans session navigateur ni garde Host/Origin (app externe LAN/domaine).
+    if (
+      c.req.path === '/api/skills/bundle' ||
+      c.req.path.startsWith('/api/observability/')
+    ) {
       await next();
       return;
     }
@@ -307,7 +371,8 @@ export function createApp({
           .map((o) => {
             try {
               return new URL(o).hostname;
-            } catch {
+            } catch (error) {
+              observeCaught('app', 'createApp', error);
               return '';
             }
           })
@@ -700,6 +765,7 @@ export function createApp({
       auth.logAuthEvent('user_created', user.username, rateLimitKey(c));
       return c.json({ ok: true, user }, 201);
     } catch (error) {
+      observeCaught('app', 'createApp', error);
       return c.json(
         {
           error:
@@ -740,6 +806,7 @@ export function createApp({
         auth.logAuthEvent('user_updated', user.username, rateLimitKey(c));
       return c.json({ ok: true, user });
     } catch (error) {
+      observeCaught('app', 'createApp', error);
       return c.json(
         {
           error:
@@ -849,6 +916,8 @@ export function createApp({
     return c.html(authPage('bootstrap', c.req.query('error')));
   });
 
+  app.route('/api', observabilityApiRoutes());
+  app.get('/metrics', prometheusMetricsHandler);
   if (platform) app.route('/api', computerRoutes());
   app.route('/api', attachmentRoutes());
   if (platform)
@@ -906,7 +975,8 @@ export function createApp({
         );
       try {
         c.get('workspace').requireThread(parsed.data.threadId);
-      } catch {
+      } catch (error) {
+        observeCaught('app', 'createApp', error);
         return c.json(
           { error: 'Conversation is not owned by this workspace.' },
           403,
@@ -977,6 +1047,7 @@ export function createApp({
       try {
         nextCronRun(parsed.data.cron, probeTimeZone, Date.now());
       } catch (cause) {
+        observeCaught('app', 'createApp', cause);
         return c.json(
           {
             error: `Cron sans prochaine échéance : ${cause instanceof Error ? cause.message : 'invalide'}.`,
@@ -1140,15 +1211,24 @@ export function createApp({
   });
   // Unauthenticated liveness probe: cheap, proves the DB is reachable.
   app.get('/health', (c) => {
+    const startedAt = Date.now();
     try {
       store.setupTelemetryState();
+      recordHealthCheck(true, Date.now() - startedAt);
       return c.json({ status: 'ok' });
-    } catch {
+    } catch (error) {
+      recordHealthCheck(false, Date.now() - startedAt, error);
       return c.json({ status: 'error' }, 503);
     }
   });
   app.onError((error, c) => {
-    console.error('API request failed:', error.name);
+    observeError('http', 'unhandled_request_error', error, {
+      requestId: c.get('requestId') || undefined,
+      meta: {
+        method: c.req.method,
+        route: normalizedRoute(c.req.path),
+      },
+    });
     return c.json(
       {
         error:

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { homedir } from 'node:os';
 import { join, normalize, relative, sep } from 'node:path';
 import { promises as fs } from 'node:fs';
@@ -100,7 +101,8 @@ async function checkAncestorsNoSymlink(
     cur = join(cur, part);
     try {
       if ((await fs.lstat(cur)).isSymbolicLink()) return false;
-    } catch {
+    } catch (error) {
+      observeCaught('operator-brain', 'checkAncestorsNoSymlink', error);
       if (!allowMissing) return false;
       return true;
     }
@@ -128,7 +130,8 @@ export async function listBrainFiles(
     let real: string;
     try {
       real = await fs.realpath(dir);
-    } catch {
+    } catch (error) {
+      observeCaught('operator-brain', 'walk', error);
       return;
     }
     if (visited.has(real)) return;
@@ -136,7 +139,8 @@ export async function listBrainFiles(
     let entries: string[];
     try {
       entries = await fs.readdir(dir);
-    } catch {
+    } catch (error) {
+      observeCaught('operator-brain', 'walk', error);
       return;
     }
     for (const entry of entries.sort()) {
@@ -147,7 +151,8 @@ export async function listBrainFiles(
       let stat: { isDirectory(): boolean; isSymbolicLink(): boolean };
       try {
         stat = await fs.lstat(abs);
-      } catch {
+      } catch (error) {
+        observeCaught('operator-brain', 'walk', error);
         continue;
       }
       if (stat.isSymbolicLink()) continue;
@@ -183,9 +188,14 @@ export async function readBrainFile(
       const content = await handle.readFile('utf8');
       return { partition, path: relPath, content };
     } finally {
-      await handle.close().catch(() => {});
+      await handle
+        .close()
+        .catch((error) =>
+          observeCaught('operator-brain', 'promise_cleanup', error),
+        );
     }
-  } catch {
+  } catch (error) {
+    observeCaught('operator-brain', 'readBrainFile', error);
     return null;
   }
 }
@@ -207,6 +217,7 @@ export async function writeBrainFile(
     const st = await fs.lstat(abs);
     if (st.isSymbolicLink() || !st.isFile()) return null;
   } catch (error) {
+    observeCaught('operator-brain', 'writeBrainFile', error);
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null;
   }
   try {
@@ -221,9 +232,14 @@ export async function writeBrainFile(
     try {
       await handle.writeFile(content, 'utf8');
     } finally {
-      await handle.close().catch(() => {});
+      await handle
+        .close()
+        .catch((error) =>
+          observeCaught('operator-brain', 'promise_cleanup', error),
+        );
     }
-  } catch {
+  } catch (error) {
+    observeCaught('operator-brain', 'writeBrainFile', error);
     return null;
   }
   return { partition, path: relPath, content };
@@ -343,13 +359,15 @@ function brainFileHeadline(abs: string): string {
       const l = raw.replace(/^#+\s*/, '').trim();
       if (l && l !== '---') return cap(l);
     }
-  } catch {
+  } catch (error) {
+    observeCaught('operator-brain', 'brainFileHeadline', error);
     // Illisible : pas de résumé.
   } finally {
     if (fd !== null) {
       try {
         closeSync(fd);
-      } catch {
+      } catch (error) {
+        observeCaught('operator-brain', 'brainFileHeadline', error);
         // Ignore.
       }
     }
@@ -374,7 +392,8 @@ export function consultBrainSync(memories: string[]): string {
   const isEmpty = (() => {
     try {
       return readdirSync(root).length === 0;
-    } catch {
+    } catch (error) {
+      observeCaught('operator-brain', 'consultBrainSync', error);
       return true;
     }
   })();
@@ -386,7 +405,8 @@ export function consultBrainSync(memories: string[]): string {
         let isLink = false;
         try {
           isLink = lstatSync(abs).isSymbolicLink();
-        } catch {
+        } catch (error) {
+          observeCaught('operator-brain', 'consultBrainSync', error);
           // Manquant : création normale.
         }
         if (!isLink) {
@@ -411,7 +431,8 @@ export function consultBrainSync(memories: string[]): string {
           }
         }
       }
-    } catch {
+    } catch (error) {
+      observeCaught('operator-brain', 'consultBrainSync', error);
       // Seed optionnel : le cerveau reste vide.
     }
   }
@@ -429,7 +450,8 @@ export function consultBrainSync(memories: string[]): string {
         let real: string;
         try {
           real = realpathSync(dir);
-        } catch {
+        } catch (error) {
+          observeCaught('operator-brain', 'walk', error);
           return;
         }
         if (visited.has(real)) return;
@@ -449,13 +471,15 @@ export function consultBrainSync(memories: string[]): string {
               found.push({ partition, rel, abs });
               fp.push(`${partition}:${rel}:${st.mtimeMs}`);
             }
-          } catch {
+          } catch (error) {
+            observeCaught('operator-brain', 'walk', error);
             continue;
           }
         }
       };
       walk(proot, '', 0);
-    } catch {
+    } catch (error) {
+      observeCaught('operator-brain', 'consultBrainSync', error);
       continue;
     }
   }

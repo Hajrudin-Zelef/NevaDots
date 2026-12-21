@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -35,7 +36,8 @@ export function collectBundleFiles(
     let entries;
     try {
       entries = readdirSync(current, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      observeCaught('skills-library', 'visit', error);
       return;
     }
     for (const entry of entries) {
@@ -44,7 +46,8 @@ export function collectBundleFiles(
       let st;
       try {
         st = lstatSync(full);
-      } catch {
+      } catch (error) {
+        observeCaught('skills-library', 'visit', error);
         continue;
       }
       if (st.isSymbolicLink()) continue;
@@ -137,7 +140,8 @@ function frontmatterOf(content: string): {
           : {},
       end: end + 4,
     };
-  } catch {
+  } catch (error) {
+    observeCaught('skills-library', 'frontmatterOf', error);
     return { data: {}, end: end + 4 };
   }
 }
@@ -146,7 +150,8 @@ function walkFiles(dir: string, root: string, out: string[]): void {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    observeCaught('skills-library', 'walkFiles', error);
     return;
   }
   for (const entry of entries) {
@@ -168,7 +173,8 @@ function walkSkillFiles(root: string): string[] {
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      observeCaught('skills-library', 'visit', error);
       return;
     }
     for (const entry of entries) {
@@ -201,7 +207,8 @@ function treeOf(
       hash.update(`\n${file}:${info.size}`);
       if (files.length < MAX_LISTED_FILES)
         files.push({ path: file.split(sep).join('/'), size: info.size });
-    } catch {
+    } catch (error) {
+      observeCaught('skills-library', 'treeOf', error);
       // Fichier disparu pendant le scan : le hash reste stable pour les autres.
     }
   }
@@ -215,7 +222,8 @@ function readSkill(
   let content: string;
   try {
     content = readFileSync(file, 'utf8');
-  } catch {
+  } catch (error) {
+    observeCaught('skills-library', 'readSkill', error);
     return undefined;
   }
   if (content.length > MAX_SKILL_MD_CHARS)
@@ -392,14 +400,16 @@ export class SkillLibrary {
     let info;
     try {
       info = lstatSync(full);
-    } catch {
+    } catch (error) {
+      observeCaught('skills-library', 'readFile', error);
       return undefined;
     }
     if (!info.isFile() || info.isSymbolicLink()) return undefined;
     let raw: Buffer;
     try {
       raw = readFileSync(full);
-    } catch {
+    } catch (error) {
+      observeCaught('skills-library', 'readFile', error);
       return undefined;
     }
     const binary = raw.subarray(0, 4096).includes(0);

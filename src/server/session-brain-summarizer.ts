@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { completionOutput, usageFromCompletion } from './reasoning.js';
 import type { SessionBrainScope, SessionBrainStore } from './session-brain.js';
 
@@ -133,7 +134,8 @@ export class SessionBrainSummarizer {
     this.controllers.add(controller);
     try {
       return await this.summarize(request, controller);
-    } catch {
+    } catch (error) {
+      observeCaught('session-brain-summarizer', 'run', error);
       return false;
     } finally {
       this.controllers.delete(controller);

@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 import { ZodError } from 'zod';
+import { observeError } from './observability.js';
 
 /**
  * An error whose message is deliberately safe to return to the client.
@@ -45,6 +46,12 @@ export function errorResponse(
   if (message && mapping.isSafe(message))
     return json(message, mapping.statusFor?.(message) ?? 400);
   const name = error instanceof Error ? error.name : typeof error;
+  const requestId = (c as unknown as { get?: (key: string) => unknown }).get?.(
+    'requestId',
+  );
+  observeError(mapping.logLabel, 'unhandled_error', error, {
+    requestId: typeof requestId === 'string' ? requestId : undefined,
+  });
   console.error(
     `[${mapping.logLabel}] unhandled ${name}: ${message.slice(0, 300)}`,
   );

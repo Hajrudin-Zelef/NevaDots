@@ -45,6 +45,9 @@ L'API répond alors sur http://127.0.0.1:4310. Gardez le serveur lancé pour les
 | `FOLLOWUPS_ENABLED`              | `1` par défaut ; `0`/`false`/`off` coupe les questions de suivi                                                               |
 | `MEMORY_EXTRACTION_ENABLED`      | `1` par défaut ; interrupteur administrateur : `0`/`false`/`off` rend l'extraction mémoire indisponible pour tous les comptes |
 | `COPILOTKIT_TELEMETRY_DISABLED`  | `true` recommandé : coupe la télémétrie du SDK (voir TELEMETRY.md)                                                            |
+| `NEVAEYE_TOKEN`                  | Jeton Bearer lecture seule pour l'API machine d'observabilité (absent = routes 404 fail-closed)                               |
+| `NEVAEYE_ALLOWED_IPS`            | Liste d'IP exactes autorisées pour l'API NevaEye (optionnel ; vide = toutes)                                                  |
+| `OBSERVABILITY_RETENTION_DAYS`   | Rétention des événements/erreurs SQLite (défaut `7`)                                                                          |
 
 Robustesse et coûts des tours (optionnels, défauts raisonnables) :
 

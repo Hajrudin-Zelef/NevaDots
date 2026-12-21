@@ -176,24 +176,39 @@ Le débit affiché exclut volontairement le temps de pré-remplissage : sinon un
 
 ---
 
-## Observabilité minimale
+## Observabilité complète
 
-- **`GET /health`** : sonde non authentifiée, volontairement bon marché. Elle touche la base (`setupTelemetryState`) ; succès → `{ status: "ok" }`, échec → `503`. C'est le test « le process et SQLite répondent ».
-- **Logs** : le serveur écrit sur `stdout`/`stderr`, récupérés par systemd/journald en déploiement systemd. Messages utiles :
-  - `[agent] turn cost limit reached ($… > $…) for dot …` ;
-  - `[model] premier token > … ms — bascule vers …` ;
-  - `[model] HTTP <statut> — relance n/2 dans <délai> ms` (erreur passagère du provider relancée) ;
-  - `[model] appels annexes : <modèle> (<provider>), effort …` au démarrage, si un modèle annexe est réglé par l'env ;
-  - `[followups] activé` / `[followups] désactivé` et `[memory] extraction automatique activée|désactivée` au démarrage, et `[followups] <Dot>: N suggestion(s)|aucune`, `[memory] <Dot>: N fait(s) extrait(s)`, `[memory-project] <Dot> (space|dot): N fait(s) extrait(s)` — jamais le contenu des questions ou des mémoires ;
-  - `SqliteAgentRunner: persistance du thread … échouée (réessayée au prochain run).` ;
-  - `[corpus] … extrait(s) injecté(s)` (avec `version` et `bm25=`), `[corpus] prefetch hit`, `[corpus] prefetch: N question(s) planifiée(s)` sans texte ;
-  - `[agent]` et erreurs API génériques.
-- **Journald** : `journalctl -u <service> -f` (le nom de l'unité dépend de votre déploiement ; voir [23 — Déploiement systemd](23-deploiement-systemd.md)).
-- **Métriques système** : `GET /api/metrics` expose des mesures d'hôte best-effort (CPU, mémoire, réseau, disque) lues dans `/proc` (`src/server/metrics.ts`). Ce n'est pas un backend de métriques applicatives.
+- **`GET /health`** : sonde non authentifiée, volontairement bon marché. Elle touche la base (`setupTelemetryState`) ; succès → `{ status: "ok" }`, échec → `503`. Chaque contrôle met à jour `health_checks_total`/`health_status` et trace l’échec.
+- **Logs structurés** : `src/server/logger.ts` écrit des lignes **JSON** sur `stdout`/`stderr`, récupérées par systemd/journald en déploiement systemd. Champs : `ts`, `service`, `level`, `component`, `event`, `outcome`, `requestId`, identifiants opaques (`userId`, `dotId`, `threadId`, `taskId`, `runId`), `durationMs`, `error` (nom/code/message expurgé), `meta`. **Jamais de prompts, contenu de message, corps de requête, arguments d’outil, clé API, Bearer, cookie ni secret.** `redactLogText`/`sanitizeLogValue` expurgent les motifs `sk-`, `fai_`, `ws_`, `Bearer`, query tokens, affectations de secrets et retours ligne.
+- **Aucune erreur silencieuse** : les `catch` de `src/server` appellent `observeCaught`/`observeError`/`recordEvent` ou propagent l’erreur ; `tests/observability-guard.test.ts` échoue si un `catch` ou `.catch(() => {})` muet réapparaît. `onError` HTTP, `/health`, `error-response.ts`, `metrics.ts`, `runner.ts` et les erreurs process sont tracés et comptés.
+- **Tracing HTTP** : chaque requête `/api/*` reçoit ou transmet `x-request-id`, puis produit un événement `http_request` + compteurs/histogrammes (`http_requests_total`, `http_request_errors_total`, `http_request_duration_seconds`) avec route normalisée (identifiants remplacés par `:id`).
+- **Métriques applicatives** : compteurs/gauges/histogrammes pour HTTP, tours agent (`agent_runs_total`), providers (`provider_requests_total`, retries, fallback TTFT), corpus (`rag_requests_total`, cache, retries/timeouts, extraits injectés, outil `search_corpus`), tâches (`task_runs_total`, `tasks_active`), santé, événements et erreurs. Également exposés : uptime, PID, version Node, commit éventuel (`NEVADOTS_COMMIT`/`GIT_COMMIT`), mémoire process, métriques système hôte (`/proc`, disque).
+- **Événements/erreurs** : ring mémoire borné (1 000 événements) + table SQLite `observability_events` persistée (même base, purge par `OBSERVABILITY_RETENTION_DAYS`, défaut 7 jours, plafond `OBSERVABILITY_MAX_EVENTS`, défaut 5 000). Le journald garde l’historique complet des lignes structurées ; l’API machine sert les événements/erreurs récents expurgés.
+- **Ancien `GET /api/metrics`** : conservé pour l’UI avec session ; il expose les mesures d’hôte best-effort (CPU, mémoire, réseau, disque). Son échec `/proc` est désormais tracé (`metrics`), pas silencieux.
 
+### API machine NevaEye
+
+Routes en **lecture seule**, sans session ni cookie :
+
+| Route                            | Contenu                                                                                                         |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/observability/metrics` | JSON stable : `generatedAt`, `uptimeSeconds`, `runtime`, `health`, `counters`, `gauges`, `histograms`, `system` |
+| `GET /api/observability/errors`  | erreurs/événements portant une erreur, filtres `since`, `component`, `limit`                                    |
+| `GET /api/observability/events`  | événements récents, filtres `since`, `level`, `component`, `limit` (max 500)                                    |
+| `GET /metrics`                   | mêmes compteurs/gauges/histogrammes au format **Prometheus/OpenMetrics** texte                                  |
+
+Sécurité : `Authorization: Bearer <NEVAEYE_TOKEN>` obligatoire, comparaison à temps constant, **fail-closed** (sans jeton configuré : `404`), allowlist IP optionnelle `NEVAEYE_ALLOWED_IPS`, rate-limit dédié `NEVAEYE_RATE_LIMIT_PER_MIN` (défaut 240/min), aucune écriture, aucune donnée sensible (pas de secret, prompt, message, argument d’outil ni chemin privé). Les labels Prometheus sont bornés (routes normalisées, pas d’identifiants utilisateur/thread).
+
+```dotenv
+NEVAEYE_TOKEN=<jeton aléatoire long>
+NEVAEYE_ALLOWED_IPS=203.0.113.7
+NEVAEYE_RATE_LIMIT_PER_MIN=240
+OBSERVABILITY_RETENTION_DAYS=7
+OBSERVABILITY_MAX_EVENTS=5000
+```
+
+- **Journald** : `journalctl -u <service> -f` (le nom de l’unité dépend de votre déploiement ; voir [23 — Déploiement systemd](23-deploiement-systemd.md)).
 - **Service navigateur** : son `GET /health` renvoie aussi `running` (Chromium en cours) et `queued` (requêtes en attente), utile pour dimensionner `BROWSER_CONCURRENCY`.
-
-Il n'y a **pas** d'endpoint Prometheus/OpenTelemetry dans le code. L'observabilité se limite à SQLite (`usage`), `/health`, `/api/metrics` (hôte) et les logs.
 
 > **Télémétrie CopilotKit ≠ observabilité.** Le SDK CopilotKit envoie par défaut une télémétrie d'usage vers son éditeur (`[CopilotKit Runtime] telemetry enabled` au démarrage). Elle ne vous sert à rien sur une instance privée : coupez-la avec `COPILOTKIT_TELEMETRY_DISABLED=true` (voir [20 — Sécurité](20-securite.md)).
 
@@ -220,6 +235,7 @@ Pour éviter les fausses conclusions :
 - Une ligne `usage` par appel modèle, en best-effort ; TTS et traduction écrivent aussi, avec des coûts souvent `null` ou approximés ; les résumés (notes, compaction), les questions de suivi et l'extraction de mémoire (compte et projet) sont comptés, au prix du modèle annexe s'il y en a un ; les résumés tronqués rejetés restent comptés.
 - `FOLLOWUPS_ENABLED=0` supprime l'appel annexe de questions de suivi et `MEMORY_EXTRACTION_ENABLED=0` celui d'extraction de mémoire compte et projet (un appel de moins par tour éligible et par scope).
 - Préfixe stable, `x-session-id` OpenRouter, résumés réutilisés et captures bornées augmentent la part relue en cache.
+- Observabilité : logs JSON expurgés + `requestId`, aucun `catch` muet, métriques JSON et Prometheus pour NevaEye derrière `NEVAEYE_TOKEN` (fail-closed, lecture seule, sans contenu sensible).
 - Plafond par tour : **1 $** par défaut (`AGENT_MAX_TURN_COST_USD`) ; un modèle non tarifé échappe au plafond.
 - Limite mensuelle par compte : contrôle dur au démarrage du tour, aussi appliqué à la voix et à la traduction.
 - `/health` prouve la base ; le panneau Usage et la barre de tokens affichent `~` dès que le coût est inconnu.

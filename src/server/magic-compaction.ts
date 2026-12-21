@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { createHash } from 'node:crypto';
 import { archiveResult } from './tool-archive.js';
 import { completionOutput, usageFromCompletion } from './reasoning.js';
@@ -224,7 +225,8 @@ export async function magicCompactMessages(
         rememberTurn(turnKey(deps.threadId, turn.text), summary);
       });
     }
-  } catch {
+  } catch (error) {
+    observeCaught('magic-compaction', 'magicCompactMessages', error);
     return {
       messages,
       compacted: false,

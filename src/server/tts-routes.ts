@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Platform } from './platform.js';
@@ -44,7 +45,8 @@ async function fetchJson(url: string, key: string, timeoutMs: number) {
         architecture?: { output_modalities?: unknown };
       }>;
     } | null;
-  } catch {
+  } catch (error) {
+    observeCaught('tts-routes', 'fetchJson', error);
     return null;
   } finally {
     clearTimeout(timer);
@@ -72,7 +74,8 @@ function extractProviderMessage(detail: string): string {
               ? parsed.detail
               : detail;
     return String(message).slice(0, 300);
-  } catch {
+  } catch (error) {
+    observeCaught('tts-routes', 'extractProviderMessage', error);
     return detail.slice(0, 300);
   }
 }
@@ -288,7 +291,8 @@ export function ttsRoutes(platform: Platform) {
           cachedTokens: null,
           costUsd: null,
         });
-      } catch {
+      } catch (error) {
+        observeCaught('tts-routes', 'ttsRoutes', error);
         // Usage best-effort : ne jamais casser la synthèse.
       }
       return new Response(audio, {
@@ -300,6 +304,7 @@ export function ttsRoutes(platform: Platform) {
         },
       });
     } catch (error) {
+      observeCaught('tts-routes', 'ttsRoutes', error);
       const timeout =
         error instanceof DOMException && error.name === 'AbortError';
       return c.json(

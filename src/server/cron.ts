@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 /**
  * Cron minimal 5 champs + fuseau IANA (planification Dots-V4, esprit Nod).
  *
@@ -129,6 +130,7 @@ export function validateCron(expr: string): string | null {
     parseCron(expr);
     return null;
   } catch (cause) {
+    observeCaught('cron', 'validateCron', cause);
     return cause instanceof Error ? cause.message : 'cron invalide';
   }
 }
@@ -137,7 +139,8 @@ export function isValidTimeZone(timeZone: string): boolean {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone });
     return true;
-  } catch {
+  } catch (error) {
+    observeCaught('cron', 'isValidTimeZone', error);
     return false;
   }
 }

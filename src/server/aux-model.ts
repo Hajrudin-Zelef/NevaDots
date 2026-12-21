@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import {
   retargetChatCompletions,
   sameChatTarget,
@@ -185,7 +186,9 @@ export function createAuxFetch(
       return fallBack(init, error instanceof Error ? error.message : 'réseau');
     }
     if (response.ok) return response;
-    await response.body?.cancel().catch(() => {});
+    await response.body
+      ?.cancel()
+      .catch((error) => observeCaught('aux-model', 'promise_cleanup', error));
     return fallBack(init, `HTTP ${response.status}`);
   }) as typeof fetch;
   return { fetch: wrapped, servedModel: () => served };

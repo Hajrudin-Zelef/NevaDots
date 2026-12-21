@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 export function resolveAppOrigins(
   appOrigin: string | undefined,
   nodeEnv: string | undefined,
@@ -28,7 +29,8 @@ export function avatarRefererAllowed(
     return new Set([...configuredOrigins, requestOrigin]).has(
       new URL(referer).origin,
     );
-  } catch {
+  } catch (error) {
+    observeCaught('app-origin', 'avatarRefererAllowed', error);
     return false;
   }
 }

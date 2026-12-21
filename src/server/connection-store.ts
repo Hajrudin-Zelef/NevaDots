@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { decryptSecret, encryptSecret, isLegacySecret } from './secrets.js';
@@ -28,7 +29,8 @@ export function regateLegacyMcpTools(db: DatabaseSync): number {
     let tools: ConnectionTool[];
     try {
       tools = JSON.parse(row.tools) as ConnectionTool[];
-    } catch {
+    } catch (error) {
+      observeCaught('connection-store', 'regateLegacyMcpTools', error);
       continue;
     }
     if (!Array.isArray(tools)) continue;
@@ -104,7 +106,8 @@ export class ConnectionStore {
           )
           .run(REGATE_MARKER, '1');
       }
-    } catch {
+    } catch (error) {
+      observeCaught('connection-store', 'caught', error);
       /* bare DatabaseSync without app_config (unit scope): skip */
     }
     this.migrateTokens();
@@ -151,14 +154,16 @@ export class ConnectionStore {
   private secret(): string | undefined {
     try {
       return this.secretProvider?.();
-    } catch {
+    } catch (error) {
+      observeCaught('connection-store', 'secret', error);
       return undefined;
     }
   }
   private legacySecret(): string {
     try {
       return this.legacySecretProvider?.() ?? '';
-    } catch {
+    } catch (error) {
+      observeCaught('connection-store', 'legacySecret', error);
       return '';
     }
   }

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { randomUUID } from 'node:crypto';
 import { EventType } from '@ag-ui/core';
 import { z } from 'zod';
@@ -135,7 +136,8 @@ export class SetupTelemetry {
         this.capture({ kind: 'setup_abandoned', step: last });
       }
       this.persist();
-    } catch {
+    } catch (error) {
+      observeCaught('setup-telemetry', 'caught', error);
       this.report('storage_failed');
     }
   }
@@ -157,7 +159,8 @@ export class SetupTelemetry {
       this.state = undefined;
       try {
         this.store.clearSetupTelemetry();
-      } catch {
+      } catch (error) {
+        observeCaught('setup-telemetry', 'enabled', error);
         this.report('storage_failed');
       }
     }
@@ -168,7 +171,8 @@ export class SetupTelemetry {
     try {
       this.store.saveSetupTelemetryState(JSON.stringify(this.state));
       return true;
-    } catch {
+    } catch (error) {
+      observeCaught('setup-telemetry', 'persist', error);
       this.report('storage_failed');
       return false;
     }
@@ -237,7 +241,8 @@ export class SetupTelemetry {
           package: { name: 'opendots', version: '0.1.0' },
           ts: entry.occurredAt,
         });
-      } catch {
+      } catch (error) {
+        observeCaught('setup-telemetry', 'deliver', error);
         this.report('delivery_failed');
         return;
       }

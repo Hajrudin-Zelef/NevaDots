@@ -143,7 +143,9 @@ Le prompt système déclare aussi le bloc `[TURN CONTEXT]` (notes, page, corpus,
 ## 7. Rate limiting, santé, quarantaine
 
 - **Rate-limit API** : fenêtre fixe de 60 s par IP, `RATE_LIMIT_PER_MIN` (défaut 1000, `0` désactive). Purge des buckets expirés au-delà de 10 000 entrées (`app.ts:234-248`).
-- **`/health`** : non authentifié, 200 si la base répond, 503 sinon (`app.ts:1131-1138`). Utilisé par le `HEALTHCHECK` Docker.
+- **`/health`** : non authentifié, 200 si la base répond, 503 sinon (`app.ts`). Chaque échec est journalisé et compté (`health_checks_total`, `health_status`), jamais silencieux.
+- **API observabilité machine** : `GET /api/observability/{metrics,errors,events}` et `GET /metrics` (Prometheus) sont hors session et exigent `Authorization: Bearer <NEVAEYE_TOKEN>`, comparé à temps constant. Sans `NEVAEYE_TOKEN`, réponse `404` fail-closed ; mauvais jeton → `401` ; allowlist `NEVAEYE_ALLOWED_IPS` optionnelle → `403` ; rate-limit dédié ; lecture seule. Les réponses sont expurgées : aucun prompt, message, clé, token, cookie, argument d’outil ni chemin privé.
+- **Logs et erreurs** : lignes JSON structurées sur stdout/stderr (journald), `requestId` propagé, erreurs expurgées (`src/server/logger.ts`), `catch` muets interdits par test de garde (`tests/observability-guard.test.ts`). Voir `specs/observability.md` et [19 — Coûts et observabilité](19-couts-observabilite.md).
 - **Quarantaine SQLite** : une valeur `settings` illisible n'est pas perdue — elle est copiée dans `settings_quarantine` (append-only, avec date et raison) puis les réglages repartent des défauts (`store.ts:302-360`). Le runner ignore au boot les lignes JSON corrompues sans les supprimer (`sqlite-runner.ts:113-193`).
 - **Shutdown propre** : `SIGTERM`/`SIGINT` → arrêt du runner, fermeture du serveur, fermeture des stores, délai de 8 s (`shutdown.ts`). `unhandledRejection` est journalisé sans tuer le process ; `uncaughtException` déclenche un arrêt propre (`index.ts:332-338`).
 
@@ -199,6 +201,7 @@ En Docker, `compose.yml` transmet `COPILOTKIT_TELEMETRY_DISABLED` et `DO_NOT_TRA
 13. **Sauvegardes** chiffrées et testées (voir [21](21-sauvegarde.md)) — une base non sauvegardée est la panne la plus probable.
 14. **`/health`** supervisé par votre outil de monitoring ; alerter sur 503.
 15. **Journaux** : vérifier qu'aucun secret n'y apparaît (`journalctl -u <service> | grep -i "secret\|token"` doit être vide hors messages d'erreur génériques).
+16. **Observabilité machine** : si NevaEye consomme les métriques, définir un `NEVAEYE_TOKEN` aléatoire long (jamais dans le navigateur), restreindre éventuellement `NEVAEYE_ALLOWED_IPS`, vérifier que `/metrics` et `/api/observability/metrics` répondent `404` sans jeton puis `200` avec le Bearer, et que `/metrics` ne contient aucun secret ni contenu de conversation.
 
 ### Pièges de configuration constatés dans le dépôt
 

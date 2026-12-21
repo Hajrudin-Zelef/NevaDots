@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
@@ -39,7 +40,8 @@ function isAllowedOrigin(origin: string, origins: string[]): boolean {
   let parsed: URL;
   try {
     parsed = new URL(origin);
-  } catch {
+  } catch (error) {
+    observeCaught('computer-stream', 'isAllowedOrigin', error);
     return false;
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
@@ -69,7 +71,8 @@ export function checkStreamUpgrade(
   let pathDot: string;
   try {
     pathDot = decodeURIComponent(match[1]);
-  } catch {
+  } catch (error) {
+    observeCaught('computer-stream', 'checkStreamUpgrade', error);
     return { status: 'bad-ticket' };
   }
   const bound = consumeTicket(ticket);
@@ -101,7 +104,8 @@ export function attachComputerStream(
       let url: URL;
       try {
         url = new URL(request.url ?? '', 'http://localhost');
-      } catch {
+      } catch (error) {
+        observeCaught('computer-stream', 'attachComputerStream', error);
         socket.destroy();
         return;
       }
@@ -150,12 +154,14 @@ function bridge(client: WebSocket, dotId: string, computers: ComputerService) {
     closed = true;
     try {
       if (upstream && upstream.readyState < WebSocket.CLOSING) upstream.close();
-    } catch {
+    } catch (error) {
+      observeCaught('computer-stream', 'shutdown', error);
       /* already closing */
     }
     try {
       if (client.readyState < WebSocket.CLOSING) client.close();
-    } catch {
+    } catch (error) {
+      observeCaught('computer-stream', 'shutdown', error);
       /* already closing */
     }
   };
@@ -173,7 +179,8 @@ function bridge(client: WebSocket, dotId: string, computers: ComputerService) {
         // Flood avant ouverture upstream : fermeture propre, message générique.
         try {
           client.close(1011, 'Computer stream failed.');
-        } catch {
+        } catch (error) {
+          observeCaught('computer-stream', 'bridge', error);
           /* already closing */
         }
         shutdown();

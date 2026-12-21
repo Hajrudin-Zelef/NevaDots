@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { setupInputSchema } from './setup-telemetry.js';
 import { pageRoutes } from './page-routes.js';
 import { Hono } from 'hono';
@@ -180,7 +181,8 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         provider: typeof parsed.provider === 'string' ? parsed.provider : '',
         model: typeof parsed.model === 'string' ? parsed.model : '',
       };
-    } catch {
+    } catch (error) {
+      observeCaught('workspace-routes', 'readDeepThink', error);
       return deepThinkDefaults();
     }
   };
@@ -371,11 +373,13 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
           cachedTokens: null,
           costUsd: estimateCostUsd(model, promptTokens, completionTokens, null),
         });
-      } catch {
+      } catch (error) {
+        observeCaught('workspace-routes', 'workspaceRoutes', error);
         // Usage best-effort : jamais de 500 sur une métrique.
       }
       return c.json({ translation, model });
-    } catch {
+    } catch (error) {
+      observeCaught('workspace-routes', 'workspaceRoutes', error);
       return c.json({ error: 'Translation request failed.' }, 502);
     }
   });
@@ -436,6 +440,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         data.data.skillDeliveryEnabled ?? false,
       );
     } catch (error) {
+      observeCaught('workspace-routes', 'workspaceRoutes', error);
       return c.json(
         {
           error:
@@ -480,6 +485,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         data.data.skillDeliveryEnabled ?? current.skillDeliveryEnabled ?? false,
       );
     } catch (error) {
+      observeCaught('workspace-routes', 'workspaceRoutes', error);
       return c.json(
         {
           error:
@@ -896,7 +902,8 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
     const workspace = c.get('workspace');
     try {
       workspace.requireThread(params.data.id);
-    } catch {
+    } catch (error) {
+      observeCaught('workspace-routes', 'workspaceRoutes', error);
       return c.json({ error: 'Conversation not found.' }, 404);
     }
     const enabled =
@@ -922,7 +929,8 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
       return c.json(
         c.get('workspace').renameThread(c.req.param('id'), data.data.title),
       );
-    } catch {
+    } catch (error) {
+      observeCaught('workspace-routes', 'workspaceRoutes', error);
       return c.json({ error: 'Conversation not found.' }, 404);
     }
   });
@@ -944,7 +952,8 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
           activity: data.data.activity ?? [],
         }),
       );
-    } catch {
+    } catch (error) {
+      observeCaught('workspace-routes', 'workspaceRoutes', error);
       return c.json({ error: 'Conversation not found.' }, 404);
     }
   });
@@ -953,7 +962,8 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
       return c.json({
         events: c.get('workspace').threadActivity(c.req.param('id')) ?? [],
       });
-    } catch {
+    } catch (error) {
+      observeCaught('workspace-routes', 'workspaceRoutes', error);
       return c.json({ error: 'Conversation not found.' }, 404);
     }
   });

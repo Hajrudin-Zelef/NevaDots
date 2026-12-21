@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { clipHeadTail } from './prompt-cache.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { RE2 } from 're2';
@@ -282,7 +283,8 @@ export class ComputerService {
         let payload: unknown;
         try {
           payload = JSON.parse(await response.text());
-        } catch {
+        } catch (error) {
+          observeCaught('computer-service', 'json', error);
           payload = undefined;
         }
         let detail =
@@ -443,7 +445,8 @@ export class ComputerService {
         ),
       );
       return { ...base, state: 'running', control };
-    } catch {
+    } catch (error) {
+      observeCaught('computer-service', 'status', error);
       return {
         ...base,
         state: 'unavailable',
@@ -508,7 +511,8 @@ export class ComputerService {
     for (const event of this.activityHistory.get(dotId) ?? []) {
       try {
         listener(event);
-      } catch {
+      } catch (error) {
+        observeCaught('computer-service', 'subscribeActivity', error);
         // Un abonné ne casse jamais l'action en cours.
       }
     }
@@ -531,7 +535,8 @@ export class ComputerService {
     for (const listener of [...set]) {
       try {
         listener(event);
-      } catch {
+      } catch (error) {
+        observeCaught('computer-service', 'emitActivity', error);
         // Un abonné ne casse jamais l'action en cours.
       }
     }
@@ -822,7 +827,8 @@ export class ComputerService {
           signal,
           id,
         )) as { text?: unknown };
-      } catch {
+      } catch (error) {
+        observeCaught('computer-service', 'searchFiles', error);
         skipped += 1;
         continue;
       }
@@ -1194,7 +1200,9 @@ export class ComputerService {
     const killRemote = (pid: number) =>
       rpc(
         `kill -9 ${pid} 2>/dev/null; rm -f ${files.out} ${files.err} ${files.code}`,
-      ).catch(() => {});
+      ).catch((error) =>
+        observeCaught('computer-service', 'promise_cleanup', error),
+      );
     let pid = NaN;
     try {
       const launched = await rpc(
@@ -1550,7 +1558,8 @@ export class ComputerService {
       const watcher = setInterval(() => {
         try {
           this.allowed(id, kind, actor);
-        } catch {
+        } catch (error) {
+          observeCaught('computer-service', 'action', error);
           cancellation.abort();
         }
       }, 50);

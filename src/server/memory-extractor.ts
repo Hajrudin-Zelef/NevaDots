@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import {
   completionOutput,
   usageFromCompletion,
@@ -129,7 +130,8 @@ export function parseMemoryExtraction(
         (item): item is string => typeof item === 'string',
       );
     else candidates = cleaned.split(/\r?\n/);
-  } catch {
+  } catch (error) {
+    observeCaught('memory-extractor', 'parseMemoryExtraction', error);
     candidates = cleaned.split(/\r?\n/);
   }
 
@@ -175,14 +177,16 @@ export async function generateMemoryFacts(
         }),
       },
     );
-  } catch {
+  } catch (error) {
+    observeCaught('memory-extractor', 'generateMemoryFacts', error);
     return [];
   }
   if (!response.ok) return [];
   let data: unknown;
   try {
     data = await response.json();
-  } catch {
+  } catch (error) {
+    observeCaught('memory-extractor', 'generateMemoryFacts', error);
     return [];
   }
   const usage = usageFromCompletion(data);
@@ -299,13 +303,15 @@ export class MemoryExtractor {
         signal,
         onUsage: request.onUsage,
       });
-    } catch {
+    } catch (error) {
+      observeCaught('memory-extractor', 'run', error);
       facts = [];
     }
     if (!controller.signal.aborted) {
       try {
         request.onResult(facts);
-      } catch {
+      } catch (error) {
+        observeCaught('memory-extractor', 'run', error);
         // L'extraction ne casse jamais un tour.
       }
     }

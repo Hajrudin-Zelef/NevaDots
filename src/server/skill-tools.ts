@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { defineTool } from '@copilotkit/runtime/v2';
 import { z } from 'zod';
 import type { ComputerService } from './computer-service.js';
@@ -116,6 +117,7 @@ export function skillTools(
                 signal,
               );
             } catch (cause) {
+              observeCaught('skill-tools', 'execute', cause);
               note = `Skill content loaded, files not materialized: ${
                 cause instanceof Error
                   ? cause.message.slice(0, 200)

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { ComputerService } from './computer-service.js';
 import { ConnectionService } from './connections.js';
 import { PageService } from './page-service.js';
@@ -155,6 +156,7 @@ export class Platform {
         threadId,
       });
     } catch (error) {
+      observeCaught('platform', 'deleteConversation', error);
       this.reportSessionBrain('delete', error);
     }
     this.toolGroups.clear(threadId);
@@ -175,6 +177,7 @@ export class Platform {
           threadId: conversation.id,
         });
       } catch (error) {
+        observeCaught('platform', 'deleteAllConversations', error);
         this.reportSessionBrain('delete', error);
       }
       this.toolGroups.clear(conversation.id);
@@ -200,6 +203,7 @@ export class Platform {
     try {
       await this.sessionBrains.purgeUser(userId);
     } catch (error) {
+      observeCaught('platform', 'deleteUserData', error);
       this.reportSessionBrain('purge', error);
     }
     this.toolGroups.clearAll();
@@ -253,6 +257,7 @@ export class Platform {
     try {
       validateRuntimeScope(request, this.workspace.forUser(userId), body);
     } catch (error) {
+      observeCaught('platform', 'handle', error);
       return Response.json(
         {
           error:
@@ -384,7 +389,8 @@ export class Platform {
           summary: text.replace(/\s+/g, ' ').slice(0, 240) || null,
           activity: deriveActivity(finalMessages).slice(-60),
         });
-      } catch {
+      } catch (error) {
+        observeCaught('platform', 'turn', error);
         /* best-effort: activity persistence must not fail the turn */
       }
       return text;

@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 /**
  * Bascule à chaud de modèle.
  *
@@ -67,7 +68,8 @@ export function retargetChatCompletions(
   let parsed: unknown;
   try {
     parsed = JSON.parse(init.body);
-  } catch {
+  } catch (error) {
+    observeCaught('model-failover', 'retargetChatCompletions', error);
     return null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))

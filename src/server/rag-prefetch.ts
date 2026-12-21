@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import {
   prefersRecentHits,
   searchRag,
@@ -90,7 +91,10 @@ async function runEntry(
     const created = searchRag(entry.query, config, undefined, {
       quiet: true,
       limit: 6,
-    }).catch(() => undefined);
+    }).catch((error) => {
+      observeCaught('rag-prefetch', 'promise_cleanup', error);
+      return undefined;
+    });
     inflight.set(fetchKey, created);
     void created.finally(() => {
       if (inflight.get(fetchKey) === created) inflight.delete(fetchKey);

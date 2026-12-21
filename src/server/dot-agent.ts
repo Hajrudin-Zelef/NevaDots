@@ -1,3 +1,10 @@
+import {
+  incrementCounter,
+  observeCaught,
+  observeError,
+  observeHistogram,
+  recordEvent,
+} from './observability.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { parallelSources } from './parallel.js';
 import { pageReviewTool } from '../shared/page-review.js';
@@ -273,6 +280,34 @@ export class DotAgent extends AbstractAgent {
       // sans contenu (avant des appels d'outils) ne doit pas servir d'ancre.
       let lastTextAssistantId: string | undefined;
       const turnStartedAt = Date.now();
+      const runId = (input as { runId?: string }).runId;
+      let runTraceClosed = false;
+      const finishRunTrace = (outcome: string, error?: unknown) => {
+        if (runTraceClosed) return;
+        runTraceClosed = true;
+        incrementCounter('agent_runs_total', { outcome });
+        if (error) {
+          observeError('agent', 'run_failed', error, {
+            runId,
+            threadId: input.threadId,
+            dotId: this.dotId,
+            durationMs: Date.now() - turnStartedAt,
+          });
+        } else {
+          recordEvent('info', 'agent', 'run_finished', {
+            outcome,
+            runId,
+            threadId: input.threadId,
+            dotId: this.dotId,
+            durationMs: Date.now() - turnStartedAt,
+          });
+        }
+      };
+      recordEvent('info', 'agent', 'run_started', {
+        runId,
+        threadId: input.threadId,
+        dotId: this.dotId,
+      });
       const turnUsage = {
         promptTokens: 0,
         completionTokens: 0,
@@ -444,7 +479,8 @@ export class DotAgent extends AbstractAgent {
         watcher = setInterval(() => {
           try {
             check();
-          } catch {
+          } catch (error) {
+            observeCaught('dot-agent', 'run', error);
             this.abortRun();
           }
         }, 100);
@@ -806,7 +842,8 @@ export class DotAgent extends AbstractAgent {
           if (finished || reasoningClosed) return;
           try {
             subscriber.next(event);
-          } catch {
+          } catch (error) {
+            observeCaught('dot-agent', 'emitReasoning', error);
             // Subscriber gone; the teardown below closes the phase.
           }
         };
@@ -883,7 +920,8 @@ export class DotAgent extends AbstractAgent {
                   info.cachedTokens,
                 ),
               });
-            } catch {
+            } catch (error) {
+              observeCaught('dot-agent', 'onUsage', error);
               // Usage is best-effort; never break a run on a metrics write.
             }
             const turnCostUsd = estimateCostUsd(
@@ -937,7 +975,8 @@ export class DotAgent extends AbstractAgent {
                   dot.id,
                   turnStartedAt,
                 );
-              } catch {
+              } catch (error) {
+                observeCaught('dot-agent', 'onEnd', error);
                 // Best-effort.
               }
             closeReasoning();
@@ -1075,7 +1114,8 @@ export class DotAgent extends AbstractAgent {
             return (
               host === 'localhost' || host === '127.0.0.1' || host === '::1'
             );
-          } catch {
+          } catch (error) {
+            observeCaught('dot-agent', 'isLoopbackTarget', error);
             return false;
           }
         };
@@ -1153,10 +1193,25 @@ export class DotAgent extends AbstractAgent {
               attempt,
             );
             if (delay === null) return response;
-            await response.body?.cancel().catch(() => {});
+            await response.body
+              ?.cancel()
+              .catch((error) =>
+                observeCaught('dot-agent', 'promise_cleanup', error),
+              );
             console.warn(
               `[model] HTTP ${response.status} — relance ${attempt + 1}/${MODEL_TRANSIENT_RETRIES} dans ${delay} ms`,
             );
+            incrementCounter('provider_retries_total', {
+              status: response.status,
+            });
+            recordEvent('warn', 'provider', 'http_retry', {
+              outcome: 'retry',
+              meta: {
+                status: response.status,
+                attempt: attempt + 1,
+                delayMs: delay,
+              },
+            });
             await sleep(delay, init?.signal);
           }
         };
@@ -1239,6 +1294,11 @@ export class DotAgent extends AbstractAgent {
                   console.warn(
                     `[model] premier token > ${ttftTimeoutMs} ms — bascule vers ${fallback.model}`,
                   );
+                  incrementCounter('provider_ttft_fallbacks_total');
+                  recordEvent('warn', 'provider', 'ttft_fallback', {
+                    outcome: 'fallback',
+                    meta: { timeoutMs: ttftTimeoutMs },
+                  });
                   const moved = retargetChatCompletions(requestInit, fallback);
                   if (moved) {
                     effectiveTarget = fallback;
@@ -1294,18 +1354,70 @@ export class DotAgent extends AbstractAgent {
           input: RequestInfo | URL,
           init?: RequestInit,
         ) => {
-          const response = await baseFetch(input, init);
           const url =
             typeof input === 'string'
               ? input
               : input instanceof URL
                 ? input.href
                 : input.url;
-          return response.ok &&
-            streamIdleTimeoutMs > 0 &&
-            isChatCompletions(url)
-            ? withIdleTimeout(response, streamIdleTimeoutMs)
-            : response;
+          const isModel = isChatCompletions(url);
+          const startedAt = Date.now();
+          try {
+            const response = await baseFetch(input, init);
+            if (isModel) {
+              const provider = effectiveTarget.providerId ?? 'unknown';
+              const model = effectiveTarget.model || 'unknown';
+              const outcome = response.ok ? 'ok' : `http_${response.status}`;
+              incrementCounter('provider_requests_total', {
+                provider,
+                model,
+                outcome,
+              });
+              observeHistogram(
+                'provider_request_duration_seconds',
+                (Date.now() - startedAt) / 1000,
+                { provider, model },
+              );
+              recordEvent(
+                response.ok ? 'info' : 'warn',
+                'provider',
+                'model_request',
+                {
+                  outcome,
+                  durationMs: Date.now() - startedAt,
+                  meta: { provider, model, status: response.status },
+                },
+              );
+            }
+            return response.ok && streamIdleTimeoutMs > 0 && isModel
+              ? withIdleTimeout(response, streamIdleTimeoutMs)
+              : response;
+          } catch (error) {
+            if (isModel) {
+              const provider = effectiveTarget.providerId ?? 'unknown';
+              const model = effectiveTarget.model || 'unknown';
+              const aborted =
+                Boolean(init?.signal?.aborted) ||
+                (error instanceof Error && error.name === 'AbortError');
+              incrementCounter('provider_requests_total', {
+                provider,
+                model,
+                outcome: aborted ? 'aborted' : 'error',
+              });
+              if (aborted)
+                recordEvent('info', 'provider', 'model_request_aborted', {
+                  outcome: 'aborted',
+                  durationMs: Date.now() - startedAt,
+                  meta: { provider, model },
+                });
+              else
+                observeError('provider', 'model_request_failed', error, {
+                  durationMs: Date.now() - startedAt,
+                  meta: { provider, model },
+                });
+            }
+            throw error;
+          }
         }) as typeof fetch;
         // Le répartiteur global reste en place (stable entre les runs) : la
         // restauration par run est devenue inutile — le contexte meurt seul.
@@ -1501,7 +1613,8 @@ export class DotAgent extends AbstractAgent {
                 sessionNotesBefore = await this.sessionBrains.read(scope);
                 sessionNotes = (await this.sessionBrains.promptNotes(scope))
                   .text;
-              } catch {
+              } catch (error) {
+                observeCaught('dot-agent', 'factory', error);
                 // Le cerveau de session ne doit jamais casser un tour.
                 sessionNotesBefore = '';
                 sessionNotes = '';
@@ -1618,7 +1731,12 @@ export class DotAgent extends AbstractAgent {
                                         usage.cachedTokens ?? 0,
                                       ),
                                     });
-                                  } catch {
+                                  } catch (error) {
+                                    observeCaught(
+                                      'dot-agent',
+                                      'onUsage',
+                                      error,
+                                    );
                                     // Usage best-effort.
                                   }
                                 },
@@ -1634,7 +1752,8 @@ export class DotAgent extends AbstractAgent {
                                 { limit: 6, quiet: true },
                               );
                             }
-                          } catch {
+                          } catch (error) {
+                            observeCaught('dot-agent', 'factory', error);
                             // La réécriture ne casse jamais le tour.
                           }
                         }
@@ -1674,6 +1793,15 @@ export class DotAgent extends AbstractAgent {
                   }
                   if (rag) ragCorpusVersion = rag.corpusVersion;
                   if (rag?.quality) {
+                    incrementCounter(
+                      'corpus_extracts_injected_total',
+                      {},
+                      rag.hits.length,
+                    );
+                    recordEvent('info', 'corpus', 'extracts_injected', {
+                      outcome: prefetchHit ? 'prefetch' : 'search',
+                      meta: { hits: rag.hits.length },
+                    });
                     rememberTurnFacts(input.threadId, rag.hits);
                     ragDocuments = rag.hits;
                     ragDocumentsFreshness = {
@@ -1848,7 +1976,8 @@ export class DotAgent extends AbstractAgent {
                         usage.cachedTokens,
                       ),
                     });
-                  } catch {
+                  } catch (error) {
+                    observeCaught('dot-agent', 'onUsage', error);
                     // Usage best-effort.
                   }
                 },
@@ -2059,7 +2188,8 @@ export class DotAgent extends AbstractAgent {
                           dot.id,
                           turnStartedAt,
                         );
-                      } catch {
+                      } catch (error) {
+                        observeCaught('dot-agent', 'next', error);
                         // Best-effort.
                       }
                   }
@@ -2115,7 +2245,8 @@ export class DotAgent extends AbstractAgent {
                                     usage.cachedTokens ?? 0,
                                   ),
                                 });
-                              } catch {
+                              } catch (error) {
+                                observeCaught('dot-agent', 'onUsage', error);
                                 // Usage best-effort.
                               }
                             },
@@ -2174,7 +2305,8 @@ export class DotAgent extends AbstractAgent {
                                   usage.cachedTokens ?? 0,
                                 ),
                               });
-                            } catch {
+                            } catch (error) {
+                              observeCaught('dot-agent', 'onUsage', error);
                               // Usage best-effort.
                             }
                           },
@@ -2189,7 +2321,8 @@ export class DotAgent extends AbstractAgent {
                                   false
                               )
                                 return;
-                            } catch {
+                            } catch (error) {
+                              observeCaught('dot-agent', 'onResult', error);
                               return;
                             }
                             let stored = 0;
@@ -2202,7 +2335,8 @@ export class DotAgent extends AbstractAgent {
                                   source: 'extracted',
                                 });
                                 if (saved) stored += 1;
-                              } catch {
+                              } catch (error) {
+                                observeCaught('dot-agent', 'onResult', error);
                                 // Une extraction ne casse jamais le tour.
                               }
                             }
@@ -2210,12 +2344,14 @@ export class DotAgent extends AbstractAgent {
                               console.info(
                                 `[memory] ${dot.name}: ${stored} fait(s) extrait(s)`,
                               );
-                            } catch {
+                            } catch (error) {
+                              observeCaught('dot-agent', 'onResult', error);
                               // Log best-effort.
                             }
                           },
                         });
-                      } catch {
+                      } catch (error) {
+                        observeCaught('dot-agent', 'next', error);
                         // L'extracteur est optionnel.
                       }
                     }
@@ -2303,7 +2439,8 @@ export class DotAgent extends AbstractAgent {
                                     usage.cachedTokens ?? 0,
                                   ),
                                 });
-                              } catch {
+                              } catch (error) {
+                                observeCaught('dot-agent', 'onUsage', error);
                                 // Usage best-effort.
                               }
                             },
@@ -2315,7 +2452,8 @@ export class DotAgent extends AbstractAgent {
                                   target.scopeId,
                                 );
                                 if (!now.enabled || !now.autoExtract) return;
-                              } catch {
+                              } catch (error) {
+                                observeCaught('dot-agent', 'onResult', error);
                                 return;
                               }
                               let stored = 0;
@@ -2330,7 +2468,8 @@ export class DotAgent extends AbstractAgent {
                                     source: 'extracted',
                                   });
                                   if (saved) stored += 1;
-                                } catch {
+                                } catch (error) {
+                                  observeCaught('dot-agent', 'onResult', error);
                                   // Une extraction ne casse jamais le tour.
                                 }
                               }
@@ -2338,12 +2477,14 @@ export class DotAgent extends AbstractAgent {
                                 console.info(
                                   `[memory-project] ${dot.name} (${target.scopeType}): ${stored} fait(s) extrait(s)`,
                                 );
-                              } catch {
+                              } catch (error) {
+                                observeCaught('dot-agent', 'onResult', error);
                                 // Log best-effort.
                               }
                             },
                           });
-                        } catch {
+                        } catch (error) {
+                          observeCaught('dot-agent', 'next', error);
                           // L'extracteur est optionnel.
                         }
                       }
@@ -2394,7 +2535,8 @@ export class DotAgent extends AbstractAgent {
                                 usage.cachedTokens ?? 0,
                               ),
                             });
-                          } catch {
+                          } catch (error) {
+                            observeCaught('dot-agent', 'onUsage', error);
                             // Usage best-effort.
                           }
                         },
@@ -2409,7 +2551,8 @@ export class DotAgent extends AbstractAgent {
                               );
                               stored = true;
                             }
-                          } catch {
+                          } catch (error) {
+                            observeCaught('dot-agent', 'onResult', error);
                             // Conversation supprimée entre-temps : rien à préchauffer.
                           }
                           if (
@@ -2425,7 +2568,8 @@ export class DotAgent extends AbstractAgent {
                                 topicHint(input.messages, sessionNotes ?? ''),
                                 this.config,
                               );
-                            } catch {
+                            } catch (error) {
+                              observeCaught('dot-agent', 'onResult', error);
                               // Le préchauffage est best-effort.
                             }
                           }
@@ -2437,12 +2581,14 @@ export class DotAgent extends AbstractAgent {
                                   : 'aucune'
                               }`,
                             );
-                          } catch {
+                          } catch (error) {
+                            observeCaught('dot-agent', 'onResult', error);
                             // Log best-effort.
                           }
                         },
                       });
-                    } catch {
+                    } catch (error) {
+                      observeCaught('dot-agent', 'next', error);
                       // Le scheduler est optionnel.
                     }
                   }
@@ -2512,6 +2658,24 @@ export class DotAgent extends AbstractAgent {
                 );
               },
               error: (error: unknown) => {
+                if (
+                  controller.signal.aborted ||
+                  timedOut ||
+                  costExceeded ||
+                  iterationsExhausted
+                ) {
+                  finishRunTrace(
+                    controller.signal.aborted
+                      ? 'aborted'
+                      : timedOut
+                        ? 'time_limit'
+                        : costExceeded
+                          ? 'cost_limit'
+                          : 'iterations_limit',
+                  );
+                } else {
+                  finishRunTrace('error', error);
+                }
                 observe({ type: EventType.RUN_ERROR });
                 if (this.channel) {
                   subscriber.next(channelError());
@@ -2548,7 +2712,8 @@ export class DotAgent extends AbstractAgent {
                   if (!runErrorShown) {
                     try {
                       subscriber.next({ type: EventType.RUN_ERROR, message });
-                    } catch {
+                    } catch (error) {
+                      observeCaught('dot-agent', 'error', error);
                       // L'abonné est déjà parti : rien à signaler.
                     }
                   }
@@ -2556,6 +2721,17 @@ export class DotAgent extends AbstractAgent {
                 }
               },
               complete: () => {
+                finishRunTrace(
+                  controller.signal.aborted
+                    ? 'aborted'
+                    : timedOut
+                      ? 'time_limit'
+                      : costExceeded
+                        ? 'cost_limit'
+                        : iterationsExhausted
+                          ? 'iterations_limit'
+                          : 'ok',
+                );
                 if (controller.signal.aborted && !finished)
                   observe({ type: EventType.RUN_ERROR });
                 if (timedOut && !finished) {
@@ -2582,6 +2758,7 @@ export class DotAgent extends AbstractAgent {
             }),
         );
       } catch (error) {
+        finishRunTrace('error', error);
         if (!configurationFailure) observe({ type: EventType.RUN_ERROR });
         subscriber.next(
           this.channel
@@ -2597,6 +2774,7 @@ export class DotAgent extends AbstractAgent {
         subscriber.complete();
       }
       return () => {
+        finishRunTrace(controller.signal.aborted ? 'aborted' : 'cancelled');
         clearTimeout(timeout);
         clearInterval(watcher);
         closeReasoning();

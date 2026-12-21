@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { defineTool } from '@copilotkit/runtime/v2';
 import { z } from 'zod';
 import type { ExternalAccounts } from './external-accounts.js';
@@ -80,7 +81,11 @@ async function readResult(response: Response): Promise<string> {
     }
   } finally {
     // Libère le flux sans attendre la fin (annule la lecture résiduelle).
-    await reader.cancel().catch(() => {});
+    await reader
+      .cancel()
+      .catch((error) =>
+        observeCaught('external-tools', 'promise_cleanup', error),
+      );
   }
   let text = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
   const contentType = response.headers.get('content-type') ?? '';
@@ -88,7 +93,8 @@ async function readResult(response: Response): Promise<string> {
     // Compat : un JSON malformé rend 'null' (comme l'ancien .json().catch).
     try {
       text = JSON.stringify(JSON.parse(text) as unknown);
-    } catch {
+    } catch (error) {
+      observeCaught('external-tools', 'readResult', error);
       text = 'null';
     }
   }
@@ -106,7 +112,8 @@ async function isRateLimited(response: Response): Promise<boolean> {
     return /rate.?limit|quota|too many requests|exceeded/i.test(
       text.slice(0, 2000),
     );
-  } catch {
+  } catch (error) {
+    observeCaught('external-tools', 'isRateLimited', error);
     return false;
   }
 }
@@ -266,7 +273,8 @@ export async function callExternalService(
     if (rotated) {
       try {
         values = await accounts.validCredentials(service);
-      } catch {
+      } catch (error) {
+        observeCaught('external-tools', 'callExternalService', error);
         // Le refresh a tourné mais les champs restent illisibles.
       }
       response = await callOnce(values);
@@ -393,6 +401,7 @@ export async function runApprovedExternalCall(
       text: `${UNTRUSTED_PREFIX}${text || '(no content)'}`,
     };
   } catch (error) {
+    observeCaught('external-tools', 'runApprovedExternalCall', error);
     // Messages construits ici, sans corps amont ni identifiant.
     return {
       isError: true,

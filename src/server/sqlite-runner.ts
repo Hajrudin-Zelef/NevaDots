@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -99,7 +100,8 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
   close() {
     try {
       this.db.close();
-    } catch {
+    } catch (error) {
+      observeCaught('sqlite-runner', 'close', error);
       /* déjà fermé */
     }
   }
@@ -136,7 +138,8 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
     let messages: unknown[];
     try {
       messages = JSON.parse(String(rawMessages)) as unknown[];
-    } catch {
+    } catch (error) {
+      observeCaught('sqlite-runner', 'loadThread', error);
       return 1;
     }
     let skipped = 0;
@@ -157,7 +160,8 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
           messages: [],
           createdAt: Number(run.created_at),
         });
-      } catch {
+      } catch (error) {
+        observeCaught('sqlite-runner', 'loadThread', error);
         skipped += 1;
       }
     }
@@ -206,7 +210,8 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
         .prepare('SELECT ownerId FROM thread_bindings WHERE id=?')
         .get(threadId) as { ownerId?: unknown } | undefined;
       return typeof row?.ownerId === 'string' ? row.ownerId : null;
-    } catch {
+    } catch (error) {
+      observeCaught('sqlite-runner', 'ownerOfThread', error);
       return null;
     }
   }
@@ -280,7 +285,8 @@ export class SqliteAgentRunner extends InMemoryAgentRunner {
       } catch (error) {
         try {
           this.db.exec('ROLLBACK');
-        } catch {
+        } catch (error) {
+          observeCaught('sqlite-runner', 'persist', error);
           /* transaction déjà annulée */
         }
         throw error;

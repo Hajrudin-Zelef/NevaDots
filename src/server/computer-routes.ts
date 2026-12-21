@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { Hono } from 'hono';
 import type { AppVariables } from './request-context.js';
 import { stream } from 'hono/streaming';
@@ -68,10 +69,16 @@ export function computerRoutes() {
         .subscribeActivity(dotId, (event) => {
           void writer
             .write(`${JSON.stringify(event satisfies ComputerActivityEvent)}\n`)
-            .catch(() => {});
+            .catch((error) =>
+              observeCaught('computer-routes', 'promise_cleanup', error),
+            );
         });
       const heartbeat = setInterval(() => {
-        void writer.write('\n').catch(() => {});
+        void writer
+          .write('\n')
+          .catch((error) =>
+            observeCaught('computer-routes', 'promise_cleanup', error),
+          );
       }, 20000);
       try {
         await new Promise<void>((resolve) => {

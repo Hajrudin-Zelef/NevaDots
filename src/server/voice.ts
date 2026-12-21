@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import type { Platform } from './platform.js';
 export class VoiceService {
   private jobs = new Map<
@@ -39,7 +40,8 @@ export class VoiceService {
     if (!owner) return;
     try {
       this.platform.workspace.forUser(owner).setCallError(id, error);
-    } catch {
+    } catch (error) {
+      observeCaught('voice', 'setCallErrorScoped', error);
       /* best-effort */
     }
   }
@@ -260,7 +262,8 @@ export class VoiceService {
         AbortSignal.timeout(45_000),
         { opendotsSource: 'voice_receipt' },
       );
-    } catch {
+    } catch (error) {
+      observeCaught('voice', 'syncReceipt', error);
       workspace.setCallError(
         id,
         'Call ended; its local receipt is saved, but the receipt sync failed.',
@@ -295,6 +298,7 @@ export class VoiceService {
           `The local call stopped, but provider hangup returned HTTP ${response.status}.`,
         );
     } catch (error) {
+      observeCaught('voice', 'hangup', error);
       const name = error instanceof Error ? error.name : '';
       const reason =
         name === 'TimeoutError'
@@ -332,7 +336,8 @@ export class VoiceService {
             id,
             'Call stopped because the workspace was paused.',
           );
-      } catch {
+      } catch (error) {
+        observeCaught('voice', 'abortUser', error);
         /* best-effort */
       }
     }

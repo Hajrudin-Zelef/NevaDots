@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 export function createShutdown(options: {
   stopRunner: () => void;
   stopPlatform: () => Promise<void>;
@@ -19,6 +20,7 @@ export function createShutdown(options: {
       try {
         options.stopRunner();
       } catch (error) {
+        observeCaught('shutdown', 'createShutdown', error);
         report('Stopping scheduler failed', error);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -32,6 +34,7 @@ export function createShutdown(options: {
         try {
           await action();
         } catch (error) {
+          observeCaught('shutdown', 'settle', error);
           report(operation, error);
         }
       };
@@ -50,6 +53,7 @@ export function createShutdown(options: {
         try {
           options.closeStores();
         } catch (error) {
+          observeCaught('shutdown', 'createShutdown', error);
           report('Closing stores failed', error);
         }
       }

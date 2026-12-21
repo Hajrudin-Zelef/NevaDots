@@ -1,3 +1,4 @@
+import { observeCaught } from './observability.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
@@ -145,7 +146,11 @@ export function guardedMcpFetch(
       if (!REDIRECT_STATUSES.has(response.status)) return response;
       const location = response.headers.get('location');
       if (!location) return response;
-      await response.body?.cancel().catch(() => {});
+      await response.body
+        ?.cancel()
+        .catch((error) =>
+          observeCaught('net-security', 'promise_cleanup', error),
+        );
       if (hop >= MAX_MCP_REDIRECTS)
         throw new Error('Too many redirects from the connected service.');
       const next = new URL(location, url);
