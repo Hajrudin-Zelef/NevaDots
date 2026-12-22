@@ -40,6 +40,8 @@ export interface RagResult extends RagFreshness {
   bm25Top?: number;
   corpusVersion: string;
   hits: RagHit[];
+  /** Échec technique (timeout/erreur/annulation), distinct d'un non couvert. */
+  failure?: 'timeout' | 'error' | 'aborted';
 }
 
 /** Résultat neutre : corpus non consulté ou question non couverte. */
@@ -49,6 +51,10 @@ export const EMPTY_RAG: RagResult = {
   corpusVersion: 'unknown',
   hits: [],
 };
+
+function failedRag(failure: NonNullable<RagResult['failure']>): RagResult {
+  return { ...EMPTY_RAG, failure };
+}
 
 /** Cache court : évite de marteler le service sur une même question. */
 const CACHE_TTL_MS = 30_000;
@@ -214,7 +220,7 @@ export async function searchRag(
     recordEvent('debug', 'rag', 'search_skipped', {
       outcome: 'aborted',
     });
-    return EMPTY_RAG;
+    return failedRag('aborted');
   }
 
   const key = cacheKey(trimmed, limit);
@@ -286,7 +292,7 @@ export async function searchRag(
           durationMs: elapsed,
           meta: { limit },
         });
-        return EMPTY_RAG;
+        return failedRag('error');
       }
       break;
     } catch (error) {
@@ -299,7 +305,7 @@ export async function searchRag(
         recordEvent('debug', 'rag', 'search_aborted', {
           durationMs: elapsed,
         });
-        return EMPTY_RAG;
+        return failedRag('aborted');
       }
       if (timedOut && attempt === 1) {
         log.warn(
@@ -333,7 +339,7 @@ export async function searchRag(
         });
       }
       // Fail-open : timeout, réseau, JSON invalide — jamais d'erreur au Dot.
-      return EMPTY_RAG;
+      return failedRag(timedOut ? 'timeout' : 'error');
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', forwardAbort);
@@ -341,7 +347,7 @@ export async function searchRag(
   }
   if (!response) {
     incrementCounter('rag_requests_total', { outcome: 'empty' });
-    return EMPTY_RAG;
+    return failedRag('error');
   }
   const elapsed = Date.now() - startedAt;
   if (!response.ok) {
@@ -353,11 +359,11 @@ export async function searchRag(
       durationMs: elapsed,
       meta: { status: response.status, limit },
     });
-    return EMPTY_RAG;
+    return failedRag('error');
   }
   if (!data) {
     incrementCounter('rag_requests_total', { outcome: 'invalid_payload' });
-    return EMPTY_RAG;
+    return failedRag('error');
   }
   const corpusVersion = String(data.corpusVersion ?? 'unknown');
   // `quality` prime ; sans lui (service non mis à jour), la couverture fait
@@ -416,7 +422,7 @@ export async function searchRag(
       new Error('Unexpected RAG response shape'),
       { durationMs: elapsed, meta: { version: corpusVersion, limit } },
     );
-    return EMPTY_RAG;
+    return failedRag('error');
   }
   const hits = (data.hits as Array<Partial<RagHit>>)
     .filter((hit) => hit && typeof hit.snippet === 'string')
@@ -439,6 +445,7 @@ export async function searchRag(
       corpusVersion,
       ...freshness,
       hits: [],
+      failure: 'error',
     };
     writeCache(key, result);
     incrementCounter('rag_requests_total', { outcome: 'no_usable_extract' });

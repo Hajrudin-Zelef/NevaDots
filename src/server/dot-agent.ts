@@ -1846,12 +1846,18 @@ export class DotAgent extends AbstractAgent {
                       );
                     }
                   } else if (rag) {
+                    const reason =
+                      rag.failure === 'timeout'
+                        ? 'délai dépassé'
+                        : rag.failure === 'error'
+                          ? 'erreur RAG'
+                          : rag.failure === 'aborted'
+                            ? 'annulé'
+                            : rag.covered
+                              ? `couvert mais bruit BM25, bm25=${rag.bm25Top ?? '?'}`
+                              : 'non couvert';
                     console.debug(
-                      `[corpus] ${dot.name}: pas d'injection (${
-                        rag.covered
-                          ? `couvert mais bruit BM25, bm25=${rag.bm25Top ?? '?'}`
-                          : 'non couvert'
-                      })`,
+                      `[corpus] ${dot.name}: pas d'injection (${reason})`,
                     );
                   }
                 }

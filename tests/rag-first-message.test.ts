@@ -21,7 +21,7 @@ afterEach(() => {
   clearRagCache();
 });
 
-function fixture(query: string) {
+function fixture(query: string, configOverrides: Partial<PlatformConfig> = {}) {
   dir = mkdtempSync(join(tmpdir(), 'rag-first-'));
   const store = new Store(':memory:').forUser('owner');
   const workspace = new WorkspaceStore(':memory:', 'owner');
@@ -47,6 +47,7 @@ function fixture(query: string) {
     slackUsers: [],
     ragUrl: 'https://rag.invalid',
     ragKey: 'test-key',
+    ...configOverrides,
   };
   const agent = new DotAgent(
     store,
@@ -353,5 +354,52 @@ describe('RAG premier message (Dots-V4)', () => {
     expect(String(modelCalls[0][1]?.body)).not.toContain(
       'Extrait sans rapport avec la question.',
     );
+  });
+
+  it('log [corpus] distingue délai dépassé, erreur RAG et non couvert', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+
+    const run = async (
+      mode: 'timeout' | 'network' | 'uncovered',
+    ): Promise<string> => {
+      debug.mockClear();
+      const f = fixture(`Question RAG ${mode} ${Date.now()}`, {
+        ragTimeoutMs: 10,
+      });
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (String(input).endsWith('/rag/search')) {
+          if (mode === 'network') throw new Error('ECONNREFUSED');
+          if (mode === 'uncovered')
+            return Response.json({
+              corpusVersion: 'v-test',
+              covered: false,
+              quality: false,
+              hits: [],
+            });
+          const signal = (init as RequestInit | undefined)?.signal;
+          return new Promise<Response>((_resolve, reject) => {
+            if (signal?.aborted) {
+              reject(new DOMException('aborted', 'AbortError'));
+              return;
+            }
+            signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          });
+        }
+        return completion({ role: 'assistant', content: 'Réponse.' });
+      });
+      await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+      return debug.mock.calls.map((args) => args.join(' ')).join('\n');
+    };
+
+    expect(await run('timeout')).toContain("pas d'injection (délai dépassé)");
+    expect(await run('network')).toContain("pas d'injection (erreur RAG)");
+    const uncovered = await run('uncovered');
+    expect(uncovered).toContain("pas d'injection (non couvert)");
+    expect(uncovered).not.toContain('délai dépassé');
+    expect(uncovered).not.toContain('erreur RAG');
   });
 });

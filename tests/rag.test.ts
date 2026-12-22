@@ -68,6 +68,7 @@ describe('rag client (fail-open)', () => {
     );
     const result = await searchRag('hors sujet', config);
     expect(result.covered).toBe(false);
+    expect(result.failure).toBeUndefined();
     expect(result.hits).toEqual([]);
   });
 
@@ -136,6 +137,7 @@ describe('rag client (fail-open)', () => {
     const result = await searchRag('question', config);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.covered).toBe(false);
+    expect(result.failure).toBe('error');
     expect(result.hits).toEqual([]);
   });
 
@@ -147,6 +149,7 @@ describe('rag client (fail-open)', () => {
     const result = await searchRag('question', config);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.covered).toBe(false);
+    expect(result.failure).toBe('error');
   });
 
   it('échoue en silence sur un timeout après deux tentatives', async () => {
@@ -165,6 +168,7 @@ describe('rag client (fail-open)', () => {
     const result = await pending;
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(result.covered).toBe(false);
+    expect(result.failure).toBe('timeout');
     expect(result.hits).toEqual([]);
   });
 
