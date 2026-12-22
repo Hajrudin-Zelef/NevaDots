@@ -51,7 +51,9 @@ export function applyCaptureResult(
   result: { ok: true } | PollFailure,
 ): Notices {
   if (result.ok) return current.capture ? { ...current, capture: '' } : current;
-  if (result.status === 401) return current;
+  // 404 : conversation inconnue (onglet restauré avant le premier refresh,
+  // ou supprimée) ; l'élagage des onglets la retire, aucun bandeau.
+  if (result.status === 401 || result.status === 404) return current;
   if (isTransportFailure(result)) {
     if (current.capture === result.message) return current;
     return { ...current, capture: result.message };
