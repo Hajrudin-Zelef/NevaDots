@@ -1,25 +1,32 @@
 /**
- * Envoi explicite au clavier : Ctrl+Entrée (ou ⌘+Entrée sur Mac).
- * Entrée seule insère un saut de ligne (jamais d'envoi accidentel) ;
- * Maj+Entrée aussi (comportement natif du textarea, non intercepté).
+ * Envoi au clavier : sur ordinateur, Entrée envoie et Maj+Entrée insère un
+ * saut de ligne ; sur mobile/tactile, Entrée reste un saut de ligne.
+ * Ctrl/⌘+Entrée envoie toujours.
  */
-export function shouldSubmitComposerOnKeyDown(event: {
-  key: string;
-  shiftKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  nativeEvent: {
-    isComposing?: boolean;
-    keyCode?: number;
-  };
-}) {
-  return (
-    event.key === 'Enter' &&
-    (event.ctrlKey || event.metaKey) &&
-    !event.shiftKey &&
-    !event.nativeEvent.isComposing &&
-    event.nativeEvent.keyCode !== 229
-  );
+export function shouldSubmitComposerOnKeyDown(
+  event: {
+    key: string;
+    shiftKey: boolean;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    altKey?: boolean;
+    nativeEvent: {
+      isComposing?: boolean;
+      keyCode?: number;
+    };
+  },
+  options: { touch?: boolean } = {},
+) {
+  if (
+    event.key !== 'Enter' ||
+    event.shiftKey ||
+    event.altKey ||
+    event.nativeEvent.isComposing ||
+    event.nativeEvent.keyCode === 229
+  )
+    return false;
+  if (event.ctrlKey || event.metaKey) return true;
+  return options.touch !== true;
 }
 
 export function submitComposerOnEnter(
@@ -28,18 +35,19 @@ export function submitComposerOnEnter(
     currentTarget: { form?: { requestSubmit(): void } | null };
   },
   canSubmit: boolean,
+  options: { touch?: boolean } = {},
 ) {
-  if (!shouldSubmitComposerOnKeyDown(event)) return;
+  if (!shouldSubmitComposerOnKeyDown(event, options)) return;
   event.preventDefault();
   if (canSubmit) event.currentTarget.form?.requestSubmit();
 }
 
 // ---------------------------------------------------------------------------
 // Routeur de raccourcis du composer (Lot 5, étape 4).
-// `shouldSubmitComposerOnKeyDown` reste la règle d'envoi, inchangée :
-// Ctrl+Entrée envoie toujours, Entrée seule = saut de ligne. Le routeur
-// ne fait que classer les autres frappes ; ↑/↓ (historique) et Maj+↑
-// (liste) sont gérés côté Composer, qui connaît la position du curseur.
+// Bureau : Entrée ou Ctrl/⌘+Entrée envoient ; Maj+Entrée = saut de ligne.
+// Mobile/tactile : Entrée seule = saut de ligne ; Ctrl/⌘+Entrée envoie.
+// ↑/↓ (historique) et Maj+↑ (liste) sont gérés côté Composer, qui connaît
+// la position du curseur.
 // ---------------------------------------------------------------------------
 
 export type ComposerShortcutAction =
@@ -69,7 +77,8 @@ export interface ComposerKeyEvent {
  * navigation, IME) : le textarea la gère nativement. Pendant la
  * composition IME (ou keyCode 229 legacy) rien n'est routé.
  *
- * - Ctrl/⌘+Entrée → `submit` (règle verrouillée, voir ci-dessus)
+ * - Entrée (bureau) ou Ctrl/⌘+Entrée → `submit` ; Entrée seule sur mobile
+ *   → null (saut de ligne natif) ; Maj+Entrée → null (saut de ligne)
  * - Alt+Entrée → `queue-front` (tête de file ; `steer` hors périmètre)
  * - Mod+U → `open-attachments` (sélecteur de fichiers)
  * - Mod+' → `toggle-source` (champ page web)
@@ -79,6 +88,7 @@ export interface ComposerKeyEvent {
  */
 export function routeComposerKeyDown(
   event: ComposerKeyEvent,
+  options: { touch?: boolean } = {},
 ): ComposerShortcutAction | null {
   if (event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229)
     return null;
@@ -86,6 +96,14 @@ export function routeComposerKeyDown(
   if (event.key === 'Enter') {
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey) return 'submit';
     if (event.altKey && !event.shiftKey) return 'queue-front';
+    if (
+      !options.touch &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    )
+      return 'submit';
     return null;
   }
   if (event.key === 'Escape' && !mod && !event.altKey) return 'cancel';

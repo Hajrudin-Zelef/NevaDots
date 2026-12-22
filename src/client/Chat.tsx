@@ -1866,7 +1866,9 @@ export function Chat({
           paused
         }
         submitTitle={
-          running ? 'Mettre en file (Ctrl+Entrée)' : 'Envoyer (Ctrl+Entrée)'
+          running
+            ? 'Mettre en file (Entrée ; Maj+Entrée = nouvelle ligne)'
+            : 'Envoyer (Entrée ; Maj+Entrée = nouvelle ligne)'
         }
         submitAriaLabel={running ? 'Mettre en file' : 'Envoyer'}
         sourceOpen={sourceOpen}

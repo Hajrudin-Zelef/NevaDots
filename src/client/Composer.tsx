@@ -11,6 +11,7 @@ import {
   type PromptHistoryEntry,
 } from './prompt-history';
 import { reasoningEffortLabel } from './useDotModelControls';
+import { isTouchPrimary } from './viewport';
 import { type ModelsResponse } from '../shared/models';
 import { ModelSelector } from './ModelSelector';
 
@@ -269,6 +270,7 @@ export function Composer(props: ComposerProps) {
             // Historique ↑/↓ : seulement quand le curseur est sur la
             // première / dernière ligne (sinon le curseur se déplace
             // normalement dans le texte). Maj+↑ ouvre la liste.
+            const touch = isTouchPrimary();
             if (e.key === 'ArrowUp' && e.shiftKey) {
               e.preventDefault();
               setHistoryOpen(true);
@@ -304,13 +306,13 @@ export function Composer(props: ComposerProps) {
               onHistoryNext();
               return;
             }
-            const action = routeComposerKeyDown(e);
+            const action = routeComposerKeyDown(e, { touch });
             if (!action) return;
             switch (action) {
               case 'submit':
-                // Règle verrouillée : Ctrl+Entrée envoie, Entrée seule =
-                // saut de ligne (voir `shouldSubmitComposerOnKeyDown`).
-                if (shouldSubmitComposerOnKeyDown(e)) {
+                // Bureau : Entrée envoie ; Maj+Entrée = saut de ligne natif.
+                // Mobile/tactile : Entrée seule = saut de ligne natif.
+                if (shouldSubmitComposerOnKeyDown(e, { touch })) {
                   e.preventDefault();
                   if (canSubmitOnEnter) e.currentTarget.form?.requestSubmit();
                 }

@@ -679,7 +679,7 @@ export function App() {
       startingGuard.current.release();
     }
   };
-  /** Envoi du composer d'accueil (Ctrl+Entrée ou Alt+Entrée : pas de
+  /** Envoi du composer d'accueil (Entrée ou Alt+Entrée : pas de
    *  tour en cours ici, les deux démarrent la conversation). L'historique
    *  n'est poussé qu'après création réussie ; en cas d'échec le brouillon
    *  est conservé tel quel. */
@@ -1647,7 +1647,7 @@ export function App() {
                       attachments.uploading ||
                       (!prompt.trim() && !attachments.items.length)
                     }
-                    submitTitle="Démarrer la conversation (Ctrl+Entrée)"
+                    submitTitle="Démarrer la conversation (Entrée ; Maj+Entrée = nouvelle ligne)"
                     submitAriaLabel="Démarrer la conversation"
                     hideSource
                     toolsOn={homeCodingTools}

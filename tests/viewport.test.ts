@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import {
   MOBILE_VIEWPORT_QUERY,
+  TOUCH_PRIMARY_QUERY,
   isMobileViewport,
+  isTouchPrimary,
   panelsMayAutoOpen,
 } from '../src/client/viewport';
 
@@ -51,4 +53,15 @@ it('sans `window` (rendu serveur, tests) : comportement bureau', () => {
   // dépendre d'un DOM absent sans changer le rendu.
   expect(isMobileViewport()).toBe(false);
   expect(panelsMayAutoOpen()).toBe(true);
+  expect(isTouchPrimary()).toBe(false);
+});
+
+it('reconnaît un appareil tactile principal (mobile/tablette)', () => {
+  const seen = stubMatchMedia(true);
+  try {
+    expect(isTouchPrimary()).toBe(true);
+    expect(seen).toContain(TOUCH_PRIMARY_QUERY);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

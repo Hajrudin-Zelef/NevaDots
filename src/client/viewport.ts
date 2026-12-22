@@ -22,3 +22,13 @@ export function isMobileViewport(): boolean {
 export function panelsMayAutoOpen(): boolean {
   return !isMobileViewport();
 }
+
+/** Appareil tactile principal (téléphone/tablette) : Entrée reste un saut
+ *  de ligne dans le composer ; sur ordinateur, Entrée envoie. */
+export const TOUCH_PRIMARY_QUERY = '(hover: none), (pointer: coarse)';
+
+export function isTouchPrimary(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia(TOUCH_PRIMARY_QUERY).matches;
+}

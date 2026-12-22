@@ -15,17 +15,23 @@ function renderComposer(
     levels?: string[] | null;
   },
   extras?: { agentChip?: ReactNode; quoteCard?: ReactNode },
+  keyboard?: {
+    text?: string;
+    canSubmitOnEnter?: boolean;
+    onHistoryPrev?: () => void;
+    onHistoryNext?: () => void;
+  },
 ) {
   const nothing: ReactNode = null;
   let renderer: ReactTestRenderer;
   act(() => {
     renderer = create(
       createElement(Composer, {
-        text: 'Bonjour',
+        text: keyboard?.text ?? 'Bonjour',
         onTextChange: () => {},
         placeholder: 'Écrire',
         inputAriaLabel: 'Composer',
-        canSubmitOnEnter: true,
+        canSubmitOnEnter: keyboard?.canSubmitOnEnter ?? true,
         onSubmit: () => {},
         submitDisabled: false,
         submitTitle: 'Envoyer',
@@ -54,6 +60,8 @@ function renderComposer(
         note: nothing,
         agentChip: extras?.agentChip,
         quoteCard: extras?.quoteCard,
+        onHistoryPrev: keyboard?.onHistoryPrev,
+        onHistoryNext: keyboard?.onHistoryNext,
       }),
     );
   });
@@ -221,4 +229,123 @@ it('carte de citation rendue au-dessus du textarea quand fournie', () => {
   });
   const card = renderer.root.findByProps({ className: 'quote-card' });
   expect(card.findByType('blockquote').children).toContain('texte cité');
+});
+
+function composerKeyEvent(init: {
+  key?: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  value?: string;
+  selectionStart?: number;
+}) {
+  const preventDefault = vi.fn();
+  const requestSubmit = vi.fn();
+  return {
+    preventDefault,
+    requestSubmit,
+    event: {
+      key: init.key ?? 'Enter',
+      shiftKey: init.shiftKey ?? false,
+      ctrlKey: init.ctrlKey ?? false,
+      metaKey: init.metaKey ?? false,
+      altKey: false,
+      nativeEvent: { isComposing: false, keyCode: 13 },
+      preventDefault,
+      currentTarget: {
+        value: init.value ?? 'Bonjour',
+        selectionStart: init.selectionStart ?? 0,
+        form: { requestSubmit },
+      },
+    },
+  };
+}
+
+it('bureau : Entrée envoie, Maj+Entrée laisse le saut de ligne natif', () => {
+  const renderer = renderComposer();
+  const textarea = renderer.root.findByType('textarea');
+  const send = composerKeyEvent({ key: 'Enter' });
+  act(() => {
+    textarea.props.onKeyDown(send.event);
+  });
+  expect(send.preventDefault).toHaveBeenCalledTimes(1);
+  expect(send.requestSubmit).toHaveBeenCalledTimes(1);
+  const newline = composerKeyEvent({ key: 'Enter', shiftKey: true });
+  act(() => {
+    textarea.props.onKeyDown(newline.event);
+  });
+  expect(newline.preventDefault).not.toHaveBeenCalled();
+  expect(newline.requestSubmit).not.toHaveBeenCalled();
+});
+
+it('mobile tactile : Entrée reste un saut de ligne, Ctrl+Entrée envoie', () => {
+  vi.stubGlobal('window', {
+    matchMedia: () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+  });
+  try {
+    const renderer = renderComposer();
+    const textarea = renderer.root.findByType('textarea');
+    const enter = composerKeyEvent({ key: 'Enter' });
+    act(() => {
+      textarea.props.onKeyDown(enter.event);
+    });
+    expect(enter.preventDefault).not.toHaveBeenCalled();
+    expect(enter.requestSubmit).not.toHaveBeenCalled();
+    const ctrl = composerKeyEvent({ key: 'Enter', ctrlKey: true });
+    act(() => {
+      textarea.props.onKeyDown(ctrl.event);
+    });
+    expect(ctrl.preventDefault).toHaveBeenCalledTimes(1);
+    expect(ctrl.requestSubmit).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('flèches ↑/↓ : naviguent dans l’historique en bord de texte seulement', () => {
+  const onHistoryPrev = vi.fn();
+  const onHistoryNext = vi.fn();
+  const value = 'ligne 1\nligne 2';
+  const renderer = renderComposer(
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    { text: value, onHistoryPrev, onHistoryNext },
+  );
+  const textarea = renderer.root.findByType('textarea');
+  const up = composerKeyEvent({
+    key: 'ArrowUp',
+    value,
+    selectionStart: 0,
+  });
+  act(() => {
+    textarea.props.onKeyDown(up.event);
+  });
+  expect(up.preventDefault).toHaveBeenCalledTimes(1);
+  expect(onHistoryPrev).toHaveBeenCalledTimes(1);
+  const down = composerKeyEvent({
+    key: 'ArrowDown',
+    value,
+    selectionStart: value.length,
+  });
+  act(() => {
+    textarea.props.onKeyDown(down.event);
+  });
+  expect(down.preventDefault).toHaveBeenCalledTimes(1);
+  expect(onHistoryNext).toHaveBeenCalledTimes(1);
+  const middle = composerKeyEvent({
+    key: 'ArrowUp',
+    value,
+    selectionStart: 10,
+  });
+  act(() => {
+    textarea.props.onKeyDown(middle.event);
+  });
+  expect(onHistoryPrev).toHaveBeenCalledTimes(1);
 });

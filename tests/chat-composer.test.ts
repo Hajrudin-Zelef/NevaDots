@@ -10,7 +10,8 @@ import {
   submitComposerOnEnter,
 } from '../src/client/chat-composer';
 
-// Entrée seule = saut de ligne (jamais d'envoi) ; Ctrl/⌘+Entrée = envoi.
+// Bureau : Entrée envoie, Maj+Entrée = saut de ligne, Ctrl/⌘+Entrée = envoi.
+// Mobile/tactile : Entrée reste un saut de ligne.
 function keyEvent({
   key = 'Enter',
   shiftKey = false,
@@ -38,14 +39,25 @@ function keyEvent({
   };
 }
 
-it('Entrée seule insère un saut de ligne, sans envoi', () => {
-  expect(shouldSubmitComposerOnKeyDown(keyEvent())).toBe(false);
+it('Entrée seule envoie sur ordinateur', () => {
+  expect(shouldSubmitComposerOnKeyDown(keyEvent())).toBe(true);
 });
 
-it('Maj+Entrée insère aussi un saut de ligne', () => {
+it('Entrée seule reste un saut de ligne sur mobile/tactile', () => {
+  expect(shouldSubmitComposerOnKeyDown(keyEvent(), { touch: true })).toBe(
+    false,
+  );
+});
+
+it('Maj+Entrée insère un saut de ligne (bureau et mobile)', () => {
   expect(shouldSubmitComposerOnKeyDown(keyEvent({ shiftKey: true }))).toBe(
     false,
   );
+  expect(
+    shouldSubmitComposerOnKeyDown(keyEvent({ shiftKey: true }), {
+      touch: true,
+    }),
+  ).toBe(false);
   expect(
     shouldSubmitComposerOnKeyDown(keyEvent({ shiftKey: true, ctrlKey: true })),
   ).toBe(false);
@@ -54,6 +66,9 @@ it('Maj+Entrée insère aussi un saut de ligne', () => {
 it('Ctrl+Entrée et ⌘+Entrée envoient', () => {
   expect(shouldSubmitComposerOnKeyDown(keyEvent({ ctrlKey: true }))).toBe(true);
   expect(shouldSubmitComposerOnKeyDown(keyEvent({ metaKey: true }))).toBe(true);
+  expect(
+    shouldSubmitComposerOnKeyDown(keyEvent({ ctrlKey: true }), { touch: true }),
+  ).toBe(true);
 });
 
 it('pas d’envoi pendant la composition IME', () => {
@@ -84,6 +99,13 @@ function enterEvent(init: Parameters<typeof keyEvent>[0] = {}) {
   };
 }
 
+it('soumet le formulaire sur Entrée seule (bureau)', () => {
+  const { event, requestSubmit, preventDefault } = enterEvent();
+  submitComposerOnEnter(event, true);
+  expect(preventDefault).toHaveBeenCalled();
+  expect(requestSubmit).toHaveBeenCalledTimes(1);
+});
+
 it('soumet le formulaire sur Ctrl+Entrée (composer d’accueil)', () => {
   const { event, requestSubmit, preventDefault } = enterEvent({
     ctrlKey: true,
@@ -93,24 +115,22 @@ it('soumet le formulaire sur Ctrl+Entrée (composer d’accueil)', () => {
   expect(requestSubmit).toHaveBeenCalledTimes(1);
 });
 
-it('n’envoie pas sur Entrée seule (le textarea gère le saut de ligne)', () => {
+it('n’envoie pas sur Entrée seule sur mobile (saut de ligne natif)', () => {
   const { event, requestSubmit, preventDefault } = enterEvent();
-  submitComposerOnEnter(event, true);
+  submitComposerOnEnter(event, true, { touch: true });
   expect(preventDefault).not.toHaveBeenCalled();
   expect(requestSubmit).not.toHaveBeenCalled();
 });
 
 it('n’envoie pas si le composer est vide ou occupé', () => {
-  const { event, requestSubmit, preventDefault } = enterEvent({
-    ctrlKey: true,
-  });
+  const { event, requestSubmit, preventDefault } = enterEvent();
   submitComposerOnEnter(event, false);
   expect(preventDefault).toHaveBeenCalled();
   expect(requestSubmit).not.toHaveBeenCalled();
 });
 
-// --- Routeur de raccourcis (Lot 5, étape 4) : la règle d'envoi reste
-// verrouillée (Ctrl+Entrée envoie, Entrée seule = saut de ligne). ---
+// --- Routeur de raccourcis (Lot 5, étape 4) : bureau = Entrée envoie,
+// mobile = Entrée saut de ligne ; Ctrl/⌘+Entrée envoie toujours. ---
 function routeEvent(
   init: {
     key?: string;
@@ -135,11 +155,15 @@ function routeEvent(
   };
 }
 
-it('routeur : Ctrl+Entrée → submit, Entrée seule → null', () => {
+it('routeur : Entrée seule → submit sur bureau, null sur mobile', () => {
   expect(routeComposerKeyDown(routeEvent({ ctrlKey: true }))).toBe('submit');
   expect(routeComposerKeyDown(routeEvent({ metaKey: true }))).toBe('submit');
-  expect(routeComposerKeyDown(routeEvent())).toBeNull();
+  expect(routeComposerKeyDown(routeEvent())).toBe('submit');
   expect(routeComposerKeyDown(routeEvent({ shiftKey: true }))).toBeNull();
+  expect(routeComposerKeyDown(routeEvent(), { touch: true })).toBeNull();
+  expect(
+    routeComposerKeyDown(routeEvent({ ctrlKey: true }), { touch: true }),
+  ).toBe('submit');
 });
 
 it('routeur : Alt+Entrée → queue-front (tête de file)', () => {

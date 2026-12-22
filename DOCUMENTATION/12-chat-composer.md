@@ -190,19 +190,22 @@ Règles de vie : chargé au montage et au changement de contexte, vidé seulemen
 
 Le routage est centralisé dans `routeComposerKeyDown` (`src/client/chat-composer.ts`).
 
-| Raccourci                  | Action                                         |
-| -------------------------- | ---------------------------------------------- |
-| `Ctrl+Entrée` / `⌘+Entrée` | Envoyer                                        |
-| `Entrée`                   | Saut de ligne (jamais d'envoi accidentel)      |
-| `Alt+Entrée`               | Envoyer en tête de file                        |
-| `Mod+U`                    | Ouvrir le sélecteur de fichiers                |
-| `Mod+'`                    | Ouvrir le champ « page web »                   |
-| `Mod+.`                    | Dot suivant                                    |
-| `Maj+Mod+.`                | Dot précédent                                  |
-| `Ctrl+G`                   | Ouvrir/fermer le menu « + »                    |
-| `Échap`                    | Annuler la file, fermer le menu ou la citation |
+| Raccourci                  | Action                                                          |
+| -------------------------- | --------------------------------------------------------------- |
+| `Entrée`                   | Envoyer sur ordinateur ; saut de ligne sur mobile/tactile       |
+| `Maj+Entrée`               | Saut de ligne (ordinateur et mobile)                            |
+| `Ctrl+Entrée` / `⌘+Entrée` | Envoyer (ordinateur et mobile)                                  |
+| `↑` / `↓`                  | Prompt précédent / suivant (curseur en première/dernière ligne) |
+| `Maj+↑`                    | Ouvrir la liste des prompts                                     |
+| `Alt+Entrée`               | Envoyer en tête de file                                         |
+| `Mod+U`                    | Ouvrir le sélecteur de fichiers                                 |
+| `Mod+'`                    | Ouvrir le champ « page web »                                    |
+| `Mod+.`                    | Dot suivant                                                     |
+| `Maj+Mod+.`                | Dot précédent                                                   |
+| `Ctrl+G`                   | Ouvrir/fermer le menu « + »                                     |
+| `Échap`                    | Annuler la file, fermer le menu ou la citation                  |
 
-`Entrée` seule n'envoie jamais : c'est une règle verrouillée, testée. Pendant une composition IME (ou `keyCode 229`), rien n'est routé — la saisie asiatique fonctionne normalement.
+Sur ordinateur, `Entrée` envoie et `Maj+Entrée` insère un saut de ligne. Sur mobile/tactile (`(hover: none)` / `(pointer: coarse)`), `Entrée` reste un saut de ligne ; `Ctrl/⌘+Entrée` envoie dans les deux cas. Pendant une composition IME (ou `keyCode 229`), rien n'est routé — la saisie asiatique fonctionne normalement.
 
 ## La notice de pré-remplissage local
 
@@ -230,7 +233,7 @@ Un seul libellé d'état à la fois, dérivé des messages et non d'un compteur 
 
 - Le composer est unique (accueil + session) et persiste ses réglages sur le Dot, pas sur la conversation.
 - Le Wrench coupe réellement les outils : schémas retirés, prompt allégé — c'est le mode chat général.
-- `Entrée` fait un saut de ligne ; `Ctrl/⌘+Entrée` envoie ; `Alt+Entrée` double la file par la tête.
+- `Entrée` envoie sur ordinateur (`Maj+Entrée` = nouvelle ligne) ; sur mobile/tactile, `Entrée` fait un saut de ligne ; `Ctrl/⌘+Entrée` envoie toujours ; `Alt+Entrée` double la file par la tête.
 - Pièces jointes : upload immédiat, 20 fichiers, 50 Mo chacun, aperçu ≤5 Mo, type vérifié par magic bytes.
 - Brouillon (LRU 20) et historique (200 entrées) vivent en `localStorage` et survivent au rechargement.
 - La notice « pré-remplissage local » n'apparaît qu'après 8 s sur un provider local, jamais sur un backend distant.
