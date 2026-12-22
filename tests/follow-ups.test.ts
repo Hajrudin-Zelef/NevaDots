@@ -34,6 +34,28 @@ const input: FollowUpInput = {
 };
 
 describe('parseFollowUps', () => {
+  it('récupère les questions d\u2019un objet JSON mal formé (nemotron)', () => {
+    const raw =
+      'questions": [Quelles sont les principales différences entre Claude Opus 5.6 et Sonnet 5.6 ?",Est-ce que la nouvelle version supporte des langues autres que l\'anglais ?",';
+    expect(parseFollowUps(raw)).toEqual([
+      'Quelles sont les principales différences entre Claude Opus 5.6 et Sonnet 5.6 ?',
+      "Est-ce que la nouvelle version supporte des langues autres que l'anglais ?",
+    ]);
+  });
+
+  it('lit un objet {"questions": [...]} valide', () => {
+    expect(
+      parseFollowUps('{"questions": ["Comment ça marche ?", "Et le prix ?"]}'),
+    ).toEqual(['Comment ça marche ?', 'Et le prix ?']);
+  });
+
+  it('n\u2019affiche jamais de reste de JSON', () => {
+    expect(parseFollowUps('{"questions": {"a": 1}}')).toEqual([]);
+    expect(
+      parseFollowUps('"questions": {broken\n"key": "valeur longue"'),
+    ).toEqual([]);
+  });
+
   it('accepte un tableau JSON brut', () => {
     expect(parseFollowUps(VALID_JSON)).toEqual([
       'Combien de GPU faut-il ?',

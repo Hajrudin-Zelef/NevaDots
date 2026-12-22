@@ -79,6 +79,24 @@ function sanitizeSuggestion(raw: string): string {
   );
 }
 
+/** Reste de syntaxe JSON (clé, crochet, accolade) : jamais affiché. */
+function looksLikeJson(text: string): boolean {
+  return /[[\]{}]/.test(text) || /"\s*:/.test(text);
+}
+
+/**
+ * JSON invalide (guillemets ouvrants manquants, liste coupée) : on récupère
+ * les éléments entre le premier `[` et le dernier `]`, séparés par `",`.
+ * Sans `[`, repli ligne par ligne ; le filtre final écarte le reste.
+ */
+function salvageList(text: string): string[] {
+  const start = text.indexOf('[');
+  if (start < 0) return text.split(/\r?\n/);
+  const end = text.lastIndexOf(']');
+  const body = text.slice(start + 1, end > start ? end : undefined);
+  return body.split(/"\s*,|\r?\n/);
+}
+
 /** Parse la réponse du modèle (JSON, bloc ```json, ou lignes). */
 export function parseFollowUps(raw: string | null | undefined): string[] {
   if (typeof raw !== 'string') return [];
@@ -91,16 +109,18 @@ export function parseFollowUps(raw: string | null | undefined): string[] {
   let candidates: string[];
   try {
     const parsed = JSON.parse(cleaned) as unknown;
-    if (Array.isArray(parsed)) {
-      candidates = parsed.filter(
-        (item): item is string => typeof item === 'string',
-      );
-    } else {
-      candidates = cleaned.split(/\r?\n/);
-    }
+    // Certains modèles renvoient {"questions": [...]} au lieu du tableau.
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object'
+        ? Object.values(parsed).find(Array.isArray)
+        : undefined;
+    candidates = list
+      ? list.filter((item): item is string => typeof item === 'string')
+      : cleaned.split(/\r?\n/);
   } catch (error) {
     observeCaught('follow-ups', 'parseFollowUps', error);
-    candidates = cleaned.split(/\r?\n/);
+    candidates = salvageList(cleaned);
   }
 
   const seen = new Set<string>();
@@ -108,7 +128,7 @@ export function parseFollowUps(raw: string | null | undefined): string[] {
   for (const candidate of candidates) {
     const text = sanitizeSuggestion(candidate);
     if (text.length < MIN_LENGTH || text.length > MAX_LENGTH) continue;
-    if (!isSafeFollowUp(text)) continue;
+    if (!isSafeFollowUp(text) || looksLikeJson(text)) continue;
     const key = text.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
