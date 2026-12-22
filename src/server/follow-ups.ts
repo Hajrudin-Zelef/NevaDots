@@ -32,6 +32,19 @@ function clip(text: string, max: number): string {
   return text.length > max ? text.slice(0, max) : text;
 }
 
+const FRENCH_HINT =
+  /[àâçéèêëîïôûùüÿœ]|\b(?:je|tu|il|nous|vous|est|les|des|une|pour|avec|pas|que|qui|quoi|comment|pourquoi|salut|bonjour|merci)\b/i;
+
+/**
+ * Langue imposée en clair : les petits modèles ignorent « the user's
+ * language » d'un prompt anglais et répondent en anglais.
+ */
+export function followUpLanguage(userText: string): string {
+  return FRENCH_HINT.test(userText)
+    ? 'French'
+    : 'the same language as the last user message';
+}
+
 /** Construit le prompt (système + utilisateur) des questions de suivi. */
 export function buildFollowUpPrompt(input: FollowUpInput): {
   system: string;
@@ -44,6 +57,8 @@ export function buildFollowUpPrompt(input: FollowUpInput): {
     `Session notes:\n${clip(input.sessionNotes ?? '', NOTES_MAX) || 'none'}`,
     `Last user message:\n${clip(input.userText, USER_TEXT_MAX)}`,
     `Assistant answer:\n${clip(input.assistantText, ASSISTANT_TEXT_MAX)}`,
+    // En dernier : position la mieux suivie par les petits modèles.
+    `Write the 3 questions in ${followUpLanguage(input.userText)}. Output only the JSON array.`,
   ].join('\n\n');
   return { system, user };
 }
@@ -66,8 +81,12 @@ export function isSafeFollowUp(text: string): boolean {
   return true;
 }
 
+// Virgules incluses : une ligne `Question ?",` d'une liste sans `[` garde
+// sinon son `",` final.
 function trimQuotes(text: string): string {
-  return text.replace(/^["'\u201c\u201d]+|["'\u201c\u201d]+$/g, '').trim();
+  return text
+    .replace(/^[\s"'\u201c\u201d,]+|[\s"'\u201c\u201d,]+$/g, '')
+    .trim();
 }
 
 function sanitizeSuggestion(raw: string): string {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FollowUpScheduler,
   buildFollowUpPrompt,
+  followUpLanguage,
   generateFollowUps,
   isSafeFollowUp,
   parseFollowUps,
@@ -397,5 +398,35 @@ describe('FollowUpScheduler', () => {
     await scheduler.waitForIdle();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(onResult).not.toHaveBeenCalled();
+  });
+});
+
+describe('follow-ups : virgules et langue', () => {
+  it('retire le `",` final des lignes sans crochet (capture nemotron)', () => {
+    const raw =
+      'What are the main differences between Opus 5.5 and 5.6?",\n' +
+      "How does the 'low' effort mode compare to 'medium' in practical use cases?\",\n" +
+      'Can you explain the significance of the October 2026 knowledge cutoff for current projects?"';
+    const out = parseFollowUps(raw);
+    expect(out).toHaveLength(3);
+    for (const q of out) expect(q).not.toMatch(/[",]$/);
+    expect(out[0]).toBe(
+      'What are the main differences between Opus 5.5 and 5.6?',
+    );
+  });
+
+  it('impose le français quand l’utilisateur écrit en français', () => {
+    const prompt = buildFollowUpPrompt({
+      dotName: 'LEO',
+      userText: 'bien merci on ma dit que claude opus 5.6 est sortir',
+      assistantText: 'Effectivement, Opus 5.6 est sorti.',
+    });
+    expect(prompt.user.trimEnd().split('\n').at(-1)).toContain('in French');
+  });
+
+  it('sinon demande la langue du dernier message', () => {
+    expect(followUpLanguage('What changed in the new release?')).toBe(
+      'the same language as the last user message',
+    );
   });
 });
