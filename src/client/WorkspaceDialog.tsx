@@ -74,6 +74,28 @@ export type Dialog =
   | { type: 'profile' }
   | { type: 'faq' };
 
+/**
+ * Clé de montage : les champs sont initialisés par useState au montage ;
+ * passer d'un dialogue à un autre (ex. Paramètres → Personnaliser ce Dot)
+ * sans remonter garderait les valeurs du précédent (nom et rôle vides).
+ */
+export function dialogKey(dialog: Dialog): string {
+  switch (dialog.type) {
+    case 'dot':
+      return `dot:${dialog.dot?.id ?? `new:${dialog.spaceId}`}`;
+    case 'space':
+      return `space:${dialog.space?.id ?? 'new'}`;
+    case 'memory':
+      return `memory:${dialog.memory?.id ?? 'new'}`;
+    case 'project-memory':
+      return `project-memory:${dialog.scopeType}:${dialog.scopeId}:${dialog.memory?.id ?? 'new'}`;
+    case 'schedule':
+      return `schedule:${dialog.threadId}`;
+    default:
+      return dialog.type;
+  }
+}
+
 interface SystemMetrics {
   cpu: number | null;
   mem: number | null;

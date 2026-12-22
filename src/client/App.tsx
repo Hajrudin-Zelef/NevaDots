@@ -76,7 +76,7 @@ import {
   parseConversationHash,
   useTabs,
 } from './useTabs';
-import { WorkspaceDialog, type Dialog } from './WorkspaceDialog';
+import { WorkspaceDialog, dialogKey, type Dialog } from './WorkspaceDialog';
 import { MemoryModule } from './MemoryModule';
 import type { MemorySettingPatch } from './MemorySettingsPanel';
 import {
@@ -2028,6 +2028,7 @@ export function App() {
       </div>
       {dialog && (
         <WorkspaceDialog
+          key={dialogKey(dialog)}
           dialog={dialog}
           state={state}
           workspace={workspace}
