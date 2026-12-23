@@ -24,7 +24,7 @@ export const PROJECT_MEMORY_BUDGET = 2000;
 /** Budget caractères pour le contenu de page injecté dans le system prompt. */
 export const PAGE_BUDGET = 3000;
 /** Budget caractères pour les extraits du corpus (5 extraits bornés). */
-export const DOCUMENTS_BUDGET = 3600;
+export const DOCUMENTS_BUDGET = 6000;
 
 /**
  * Réduit les memories à un budget borné (phase 5 : anti-gonflement).
@@ -120,7 +120,8 @@ export function formatCorpusFact(hit: RagHit): string {
 
 /**
  * Rend les extraits du corpus pour le contexte du tour : seulement les faits
- * (et la date de fraîcheur), du plus récent au plus ancien. Les règles
+ * (et la date de fraîcheur), dans l'ordre prioritaire fourni (le 1er extrait
+ * reste en tête et reçoit le budget avant les suivants). Les règles
  * d'usage vivent dans corpusRules (prompt système).
  */
 export function slimDocuments(
@@ -133,12 +134,12 @@ export function slimDocuments(
   );
   const asOf = asOfDate ? ` Your knowledge is current as of ${asOfDate}.` : '';
   const header = `REFERENCE DATA — facts, most recent first.${asOf}`;
-  const ordered = [...hits].sort((a, b) =>
-    (b.dates ?? '').localeCompare(a.dates ?? ''),
-  );
+  // L'ordre d'entrée fait foi : les callers ont déjà appliqué la préférence
+  // de récence (selectHits) ; le 1er extrait reste en tête et reçoit le
+  // budget avant les suivants (jamais coupé plus que les autres).
   let remaining = DOCUMENTS_BUDGET - header.length - 1;
   const lines: string[] = [];
-  for (const hit of ordered) {
+  for (const hit of hits) {
     if (remaining <= 0) break;
     const full = formatCorpusFact(hit);
     if (!full) continue;

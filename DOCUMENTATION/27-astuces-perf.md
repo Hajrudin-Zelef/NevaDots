@@ -138,7 +138,7 @@ Relevé : le prompt d'un chat général sans outils est **environ deux fois plus
 | Mémoires du compte             | 2 000 caractères                                    |
 | Mémoires de projet (par scope) | 2 000 caractères par bloc (`PROJECT_MEMORY_BUDGET`) |
 | Contenu de page                | 3 000 caractères                                    |
-| Extraits de corpus             | 3 600 caractères (5 extraits max)                   |
+| Extraits de corpus             | 6 000 caractères (5 extraits max)                   |
 | Notes de session               | ~2 KiB (`SESSION_BRAIN_PROMPT_BYTES`)               |
 
 Ce ne sont pas des détails : sans bornes, un `JSON.stringify` de mémoires ou une page entière font exploser l'entrée. Le contenu complet reste accessible par outil (`read_space_page`, `session_brain_read`).

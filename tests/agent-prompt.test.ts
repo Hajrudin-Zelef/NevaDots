@@ -3,8 +3,10 @@ import {
   buildPromptParts,
   buildSystemPrompt,
   corpusRules,
+  DOCUMENTS_BUDGET,
   MEMORY_BUDGET,
   PAGE_BUDGET,
+  slimDocuments,
   slimMemories,
   slimPageContext,
 } from '../src/server/agent-prompt';
@@ -388,7 +390,7 @@ describe('agent-prompt (corpus documents)', () => {
     expect(prompt).toContain('do not repeat that it does not exist');
   });
 
-  it('injecte les faits sans titre ni source, avec date, du plus récent au plus ancien', () => {
+  it('injecte les faits sans titre ni source, dans l’ordre prioritaire fourni', () => {
     const prompt = buildSystemPrompt({
       ...base,
       documentsFreshness: { corpusUpdatedAt: '2026-11-21' },
@@ -419,10 +421,29 @@ describe('agent-prompt (corpus documents)', () => {
     // Aucune fuite de provenance : ni titre, ni nom de site.
     expect(prompt).not.toContain('AlphaCorp');
     expect(prompt).not.toContain('dev.to');
-    // Le plus récent est en tête.
-    expect(prompt.indexOf('$8/$40')).toBeLessThan(
-      prompt.indexOf('still GPT-6 Astra'),
+    // Le 1er extrait garde la priorité (pas de retri par date derrière lui).
+    expect(prompt.indexOf('still GPT-6 Astra')).toBeLessThan(
+      prompt.indexOf('$8/$40'),
     );
+  });
+
+  it('budget 6000 et priorité au 1er extrait (jamais coupé plus que les autres)', () => {
+    expect(DOCUMENTS_BUDGET).toBe(6000);
+    const first = `PREMIER ${'a'.repeat(3100)}`;
+    const second = `DEUXIEME ${'b'.repeat(3100)}`;
+    const third = `TROISIEME ${'c'.repeat(3100)}`;
+    const block = slimDocuments([
+      { title: '1', path: '1.md', snippet: first, dates: '2026-01-01' },
+      { title: '2', path: '2.md', snippet: second, dates: '2026-12-23' },
+      { title: '3', path: '3.md', snippet: third, dates: '2026-12-22' },
+    ]);
+    expect(block.length).toBeLessThanOrEqual(DOCUMENTS_BUDGET);
+    expect(block.indexOf('PREMIER')).toBeLessThan(block.indexOf('DEUXIEME'));
+    // Le 1er est complet ; le 2e est coupé ; le 3e est omis.
+    expect(block).toContain(first);
+    expect(block).not.toContain(second);
+    expect(block).toContain('DEUXIEME');
+    expect(block).not.toContain('TROISIEME');
   });
 
   it('utilise la fraîcheur NWS au lieu de corpusVersion dans le prompt', () => {
@@ -628,7 +649,7 @@ describe('agent-prompt (corpus documents)', () => {
     // Les règles vivent dans le prompt système ; seul le bloc du tour porte
     // les extraits, borné par DOCUMENTS_BUDGET (+ balises du bloc).
     const { turnContext } = buildPromptParts({ ...base, documents: [huge] });
-    expect(turnContext.length).toBeLessThan(3600 + 100);
+    expect(turnContext.length).toBeLessThan(DOCUMENTS_BUDGET + 100);
   });
 });
 

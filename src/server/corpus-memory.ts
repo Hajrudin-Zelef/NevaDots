@@ -56,8 +56,8 @@ export function recallTurnFacts(threadId: string): RagHit[] {
 /**
  * Fusion pour une relance courte : les faits du tour courant passent
  * d'abord (ils répondent à la question posée), puis les faits mémorisés,
- * du plus récent au plus ancien, jusqu'à `max`. L'affichage les retrie
- * ensuite par date (slimDocuments).
+ * du plus récent au plus ancien, jusqu'à `max`. `slimDocuments` conserve
+ * cet ordre de priorité (le tour courant et son 1er extrait d'abord).
  */
 export function mergeTurnFacts(
   current: RagHit[],

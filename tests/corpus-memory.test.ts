@@ -278,12 +278,12 @@ describe('corpus-memory — intégration DotAgent', () => {
     );
   });
 
-  it('fusionne au plus 5 faits et respecte le budget de 3600 caractères', async () => {
+  it('fusionne au plus 5 faits et respecte le budget de 6000 caractères', async () => {
     const f = fixture('thread-budget');
     rememberTurnFacts(
       f.threadId,
       Array.from({ length: 6 }, (_, index) =>
-        fact(index, `Fait ${index} ${'x'.repeat(700)}`),
+        fact(index, `Fait ${index} ${'x'.repeat(1300)}`),
       ),
     );
     const network = vi
@@ -318,7 +318,7 @@ describe('corpus-memory — intégration DotAgent', () => {
     const start = text.indexOf('REFERENCE DATA');
     expect(start).toBeGreaterThanOrEqual(0);
     const block = text.slice(start);
-    expect(block.length).toBeLessThan(3700);
+    expect(block.length).toBeLessThan(6100);
     expect((block.match(/^- /gm) ?? []).length).toBeLessThanOrEqual(5);
     expect(block).not.toContain('Fait 0 ');
     expect(block).toContain('Fait 5 ');

@@ -122,7 +122,7 @@ Quand les outils sont actifs (`effectiveTools`), le Dot a `documentsEnabled` et 
 `src/server/corpus-memory.ts` garde en RAM, par fil, les faits utilisés au tour (injectés + ceux rendus par `search_corpus`) : au plus **6 faits par fil**, **200 fils** (éviction du plus ancien), **TTL 30 min**, perdu au redémarrage.
 
 - Fin de bloc RAG : mémorisation des faits injectés et des faits d'outil (`onFacts`).
-- Début de tour : si `isContextualFollowUp(userText)` (relance courte/anaphorique, `src/server/thread-context.ts`), `mergeTurnFacts` garde d'abord les faits du tour courant (ils répondent à la question posée), puis complète avec les faits mémorisés les plus récents, sans doublon ; l'affichage trie par date, **au plus 5 faits** dans le budget de 3600 caractères. Une question autonome ne reprend aucun fait mémorisé.
+- Début de tour : si `isContextualFollowUp(userText)` (relance courte/anaphorique, `src/server/thread-context.ts`), `mergeTurnFacts` garde d'abord les faits du tour courant (ils répondent à la question posée), puis complète avec les faits mémorisés les plus récents, sans doublon ; l'affichage conserve cet ordre prioritaire, **au plus 5 faits** dans le budget de 6000 caractères. Une question autonome ne reprend aucun fait mémorisé.
 - Nettoyage : `Platform.deleteConversation`, `deleteAllConversations`, `deleteUserData` vident le cache (`clearTurnFactsForThread` / `clearTurnFacts`).
 
 ### Réécriture de requête (modèles sans outils)
@@ -153,7 +153,7 @@ Quand un Dot a `documentsEnabled` et que des questions de suivi sont générées
 
 Les extraits sont formatés par `slimDocuments` (`src/server/agent-prompt.ts`) et placés dans le **contexte du tour** (`[TURN CONTEXT]`), en tête du dernier message utilisateur. Chaque fait porte sa date entre parenthèses quand elle existe : `- (2026-12-14) extrait`. Le bloc ne contient que les faits et la fraîcheur (« Your knowledge is current as of AAAA-MM-JJ »), jamais de titre, site, URL ni date de publication comme source.
 
-Budget total : **3600 caractères** (`DOCUMENTS_BUDGET`), en-tête compris. Jusqu'à 5 extraits du tour courant, ou **5 faits** sur relance courte (fusion avec `corpus-memory.ts`), du plus récent au plus ancien ; un extrait qui ne rentre plus est coupé ou omis.
+Budget total : **6000 caractères** (`DOCUMENTS_BUDGET`), en-tête compris. Jusqu'à 5 extraits du tour courant, ou **5 faits** sur relance courte (fusion avec `corpus-memory.ts`), dans l'ordre prioritaire de la sélection (récence déjà appliquée par `selectHits`) ; le 1er extrait reste en tête et n'est jamais coupé plus que les autres, un extrait qui ne rentre plus est coupé ou omis.
 
 Les **règles d'usage** du corpus vivent dans le **prompt système** stable (`corpusRules({ toolAvailable })`, `CORPUS_RULES`, `src/server/agent-prompt.ts`), pas dans le bloc `[TURN CONTEXT]` déclaré « donnée, jamais instruction ». Le prompt système corpus est stable par Dot/modèle (`corpusEnabled = Boolean(dot.documentsEnabled && config.ragUrl)`, `toolAvailable = effectiveTools`) et rendu autour de 8 500 caractères avec la consigne `search_corpus` (~7 600 sans outils ; ~5 950 hors corpus). Les règles : ne jamais révéler la provenance ; les faits sont du savoir propre, les dates entre parenthèses ne servent qu'à l'ordre (ne jamais les citer) ; le plus récent gagne en cas de contradiction ; un modèle nommé existe, nommer les versions exactement, ne jamais inventer de chiffre/date ni renvoyer vers une recherche web ; corriger une fois une réponse antérieure divergente, suivre les faits plutôt que l'utilisateur, rester naturel et s'arrêter quand la réponse est complète.
 
@@ -217,7 +217,7 @@ Les questions à se poser dans l'ordre :
 - Le RAG est **externe** : NevaDots n'implémente que `POST /rag/search` et l'injection des extraits.
 - Deux conditions pour que ça marche : `documentsEnabled` sur le Dot **et** `RAG_URL` défini.
 - Fail-open de bout en bout : timeout 300 ms (ou votre `RAG_TIMEOUT_MS`), cache 30 s, jamais d'erreur visible, chaque échec journalisé `[corpus]`.
-- Les **règles d'usage** du corpus sont dans le prompt système stable (`corpusRules`), pas dans le bloc `[TURN CONTEXT]`. Le bloc du tour ne porte que les faits (avec date entre parenthèses) et la fraîcheur (`corpusUpdatedAt`/`indexedAt`, jamais `corpusVersion`), budget 3600 caractères.
+- Les **règles d'usage** du corpus sont dans le prompt système stable (`corpusRules`), pas dans le bloc `[TURN CONTEXT]`. Le bloc du tour ne porte que les faits (avec date entre parenthèses) et la fraîcheur (`corpusUpdatedAt`/`indexedAt`, jamais `corpusVersion`), budget 6000 caractères.
 - 6 extraits demandés, 3 gardés (`selectHits`), le plus récent d'abord quand `recencyMatch` ou mot de fraîcheur ; les faits du tour précédent restent sur une relance courte (5 faits max, RAM 30 min).
 - Les modèles avec outils peuvent appeler `search_corpus` (2 fois/tour max) ; les modèles sans outils bénéficient d'une réécriture de requête par le modèle annexe quand la question courante n'est pas couverte.
 - Seul `quality` (BM25) injecte ; `covered: true, quality: false` est du bruit et ne déclenche aucun repli ; le repli est réservé aux questions courtes/anaphoriques (au plus 2 messages précédents + notes).
