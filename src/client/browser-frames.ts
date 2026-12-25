@@ -1,5 +1,11 @@
+import {
+  readScreencastFrameHeader,
+  screencastJpegBytes,
+} from '../shared/browser-stream';
+
 /**
- * Décodage des images de l'écran navigateur (flux CDP en JSON + base64).
+ * Décodage des images de l'écran navigateur (flux CDP en JSON + base64 ou
+ * trame binaire dimensions + JPEG).
  * Lot 3 : décodage hors fil principal (worker) quand c'est possible, une
  * seule image en cours de décodage, et seulement la plus récente ensuite :
  * quand le navigateur bouge vite, les images en retard sont jetées au lieu
@@ -66,6 +72,8 @@ export interface DecodedFrame {
   height: number;
 }
 
+export type FrameInput = string | ArrayBuffer;
+
 /** Texte d'un message WebSocket → image décodée (`null` si ce n'est pas une image). */
 export async function decodeFrameText(
   text: string,
@@ -91,9 +99,27 @@ export async function decodeFrameText(
   };
 }
 
+/** Trame binaire (dimensions + JPEG) ou legacy JSON+base64 → image décodée. */
+export async function decodeFrameData(
+  data: FrameInput,
+): Promise<DecodedFrame | null> {
+  if (typeof data === 'string') return decodeFrameText(data);
+  const header = readScreencastFrameHeader(data);
+  if (!header) return null;
+  const jpeg = screencastJpegBytes(data);
+  const bitmap = await createImageBitmap(
+    new Blob([jpeg], { type: 'image/jpeg' }),
+  );
+  return {
+    bitmap,
+    width: header.width || bitmap.width,
+    height: header.height || bitmap.height,
+  };
+}
+
 /** Décodeur : dans un worker si le navigateur le permet, sinon sur place. */
 export function createFrameDecoder(): {
-  decode(text: string): Promise<DecodedFrame | null>;
+  decode(data: FrameInput): Promise<DecodedFrame | null>;
   dispose(): void;
 } {
   let worker: Worker | null = null;
@@ -106,7 +132,7 @@ export function createFrameDecoder(): {
   } catch {
     worker = null;
   }
-  if (!worker) return { decode: decodeFrameText, dispose: () => {} };
+  if (!worker) return { decode: decodeFrameData, dispose: () => {} };
   const active = worker;
   // La file garantit un seul décodage à la fois : une seule réponse attendue.
   let waiting: ((frame: DecodedFrame | null) => void) | null = null;
@@ -121,10 +147,10 @@ export function createFrameDecoder(): {
     resolve?.(null);
   };
   return {
-    decode(text) {
+    decode(data) {
       return new Promise((resolve) => {
         waiting = resolve;
-        active.postMessage(text);
+        active.postMessage(data, typeof data === 'string' ? [] : [data]);
       });
     },
     dispose() {

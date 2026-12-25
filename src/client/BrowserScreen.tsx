@@ -4,7 +4,9 @@ import {
   createFrameDecoder,
   createLatestOnlyQueue,
   reconnectDelay,
+  type FrameInput,
 } from './browser-frames';
+import { screencastStreamPath, screenProfile } from '../shared/browser-stream';
 
 const modifiers = (event: {
   altKey: boolean;
@@ -36,9 +38,20 @@ export function BrowserScreen({
   const sizeRef = useRef({ width: 0, height: 0 });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const [pageVisible, setPageVisible] = useState(() =>
+    typeof document === 'undefined' ? true : !document.hidden,
+  );
 
   useEffect(() => {
-    if (!active) {
+    if (typeof document === 'undefined') return;
+    const onVisibility = () => setPageVisible(!document.hidden);
+    document.addEventListener?.('visibilitychange', onVisibility);
+    return () =>
+      document.removeEventListener?.('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!active || !pageVisible) {
       setReady(false);
       return;
     }
@@ -54,21 +67,31 @@ export function BrowserScreen({
       attempt += 1;
     };
     const decoder = createFrameDecoder();
-    const frames = createLatestOnlyQueue<string>(async (text) => {
-      const frame = await decoder.decode(text);
-      if (!frame) return;
-      const canvas = canvasRef.current;
-      if (closed || !canvas) {
+    const ackFrame = () => {
+      const socket = socketRef.current;
+      if (!closed && socket?.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: 'frame-ack' }));
+    };
+    const frames = createLatestOnlyQueue<FrameInput>(async (payload) => {
+      try {
+        const frame = await decoder.decode(payload);
+        if (!frame) return;
+        const canvas = canvasRef.current;
+        if (closed || !canvas) {
+          frame.bitmap.close();
+          return;
+        }
+        sizeRef.current = { width: frame.width, height: frame.height };
+        if (canvas.width !== frame.width) canvas.width = frame.width;
+        if (canvas.height !== frame.height) canvas.height = frame.height;
+        canvas.getContext('2d')?.drawImage(frame.bitmap, 0, 0);
         frame.bitmap.close();
-        return;
+        attempt = 0;
+        setReady(true);
+      } finally {
+        // Même illisible : le serveur ne reste pas bloqué en attente d'ack.
+        ackFrame();
       }
-      sizeRef.current = { width: frame.width, height: frame.height };
-      if (canvas.width !== frame.width) canvas.width = frame.width;
-      if (canvas.height !== frame.height) canvas.height = frame.height;
-      canvas.getContext('2d')?.drawImage(frame.bitmap, 0, 0);
-      frame.bitmap.close();
-      attempt = 0;
-      setReady(true);
     });
     const connect = async () => {
       // Ticket à usage unique (30 s) via l'API authentifiée : le token
@@ -91,13 +114,27 @@ export function BrowserScreen({
       }
       if (closed) return;
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+      const nav =
+        typeof navigator === 'undefined'
+          ? undefined
+          : (navigator as Navigator & {
+              connection?: { saveData?: boolean; effectiveType?: string };
+            });
+      const profile = screenProfile({
+        saveData: nav?.connection?.saveData,
+        effectiveType: nav?.connection?.effectiveType,
+        viewportWidth:
+          typeof window !== 'undefined' ? window.innerWidth : undefined,
+      });
       socket = new WebSocket(
-        `${scheme}://${location.host}/api/dots/${encodeURIComponent(dotId)}/computer/stream?ticket=${encodeURIComponent(ticket)}`,
+        `${scheme}://${location.host}${screencastStreamPath(dotId, ticket, profile)}`,
       );
+      socket.binaryType = 'arraybuffer';
       socketRef.current = socket;
       socket.onopen = () => setError('');
       socket.onmessage = (event) => {
-        if (typeof event.data === 'string') frames.push(event.data);
+        if (typeof event.data === 'string' || event.data instanceof ArrayBuffer)
+          frames.push(event.data);
       };
       socket.onclose = (event) => {
         if (closed) return;
@@ -132,7 +169,7 @@ export function BrowserScreen({
       }
       socketRef.current = null;
     };
-  }, [dotId, active]);
+  }, [dotId, active, pageVisible]);
 
   const send = (message: unknown) => {
     const socket = socketRef.current;

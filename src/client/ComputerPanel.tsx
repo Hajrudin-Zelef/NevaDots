@@ -87,6 +87,7 @@ export function ComputerPanel({
   // True while the user edits the address bar, so the screenshot poll does not
   // overwrite what they are typing.
   const urlDirty = useRef(false);
+  const screenLoaded = useRef(false);
   const lifecycle = useRef({
     active: false,
     revision: 0,
@@ -96,27 +97,37 @@ export function ComputerPanel({
   });
   const controller = useRef<AbortController | null>(null);
   const base = `/dots/${encodeURIComponent(dot.id)}/computer`;
-  const refresh = useCallback(async () => {
-    const revision = lifecycle.current.revision;
-    const current = () =>
-      lifecycle.current.active && revision === lifecycle.current.revision;
-    try {
-      const next = await api<ComputerStatus>(
-        base,
-        'GET',
-        undefined,
-        controller.current?.signal,
-      );
-      if (!current()) return;
-      setStatus(next);
-      lifecycle.current.loaded = true;
-      lifecycle.current.running = next.state === 'running';
-      setError('');
-      if (
-        next.state === 'running' &&
-        next.permissions.browser &&
-        next.permissions.enabled
-      ) {
+  const refresh = useCallback(
+    async (includeScreen = false) => {
+      const revision = lifecycle.current.revision;
+      const current = () =>
+        lifecycle.current.active && revision === lifecycle.current.revision;
+      try {
+        const next = await api<ComputerStatus>(
+          base,
+          'GET',
+          undefined,
+          controller.current?.signal,
+        );
+        if (!current()) return;
+        setStatus(next);
+        lifecycle.current.loaded = true;
+        lifecycle.current.running = next.state === 'running';
+        setError('');
+        const browserReady =
+          next.state === 'running' &&
+          next.permissions.browser &&
+          next.permissions.enabled;
+        if (!browserReady) {
+          screenLoaded.current = false;
+          setScreen(undefined);
+          setScreenError('');
+          return;
+        }
+        // La capture PNG complète (OpenBot /screenshot) est lourde : une seule
+        // fois à l'ouverture (ou après une action owner), pas à chaque poll.
+        // Le flux live WebSocket fournit les images suivantes.
+        if (!includeScreen && screenLoaded.current) return;
         try {
           const capture = await api<Screen>(
             `${base}/actions`,
@@ -125,12 +136,14 @@ export function ComputerPanel({
             controller.current?.signal,
           );
           if (current()) {
+            screenLoaded.current = true;
             setScreen(capture);
             setScreenError('');
             if (!urlDirty.current && capture.url) setUrl(capture.url);
           }
         } catch (cause) {
           if (current()) {
+            screenLoaded.current = false;
             setScreen(undefined);
             setScreenError(
               cause instanceof Error
@@ -139,21 +152,20 @@ export function ComputerPanel({
             );
           }
         }
-      } else {
-        setScreen(undefined);
-        setScreenError('');
+      } catch (cause) {
+        if (current()) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Impossible de charger l’ordinateur.',
+          );
+          screenLoaded.current = false;
+          setScreen(undefined);
+        }
       }
-    } catch (cause) {
-      if (current()) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Impossible de charger l’ordinateur.',
-        );
-        setScreen(undefined);
-      }
-    }
-  }, [base]);
+    },
+    [base],
+  );
   useEffect(() => {
     lifecycle.current.active = true;
     controller.current = new AbortController();
@@ -192,7 +204,7 @@ export function ComputerPanel({
         controller.current?.signal,
       );
       if (!lifecycle.current.active) return;
-      await refresh();
+      await refresh(true);
       return result;
     } catch (cause) {
       if (!lifecycle.current.active) return;

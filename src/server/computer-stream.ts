@@ -2,7 +2,19 @@ import { observeCaught } from './observability.js';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
+import {
+  encodeScreencastFrame,
+  normalizeScreencastProfile,
+  screencastPolicy,
+  type ScreencastProfile,
+} from '../shared/browser-stream.js';
 import type { ComputerService } from './computer-service.js';
+import {
+  FramePacer,
+  isFrameAck,
+  parseUpstreamFrame,
+  type ParsedUpstreamFrame,
+} from './computer-stream-frames.js';
 
 /**
  * Proxies the browser's same-origin WebSocket to a Dot's computer `/stream`
@@ -126,8 +138,16 @@ export function attachComputerStream(
         return;
       }
       const { dotId, userId } = checked;
+      const profile = normalizeScreencastProfile(
+        url.searchParams.get('profile'),
+      );
+      const options: BridgeOptions = {
+        profile,
+        requireAck: url.searchParams.get('ack') === '1',
+        binaryFrames: url.searchParams.get('frames') === 'binary',
+      };
       wss.handleUpgrade(request, socket, head, (client) => {
-        bridge(client, dotId, resolveService(userId));
+        bridge(client, dotId, resolveService(userId), options);
       });
     },
   );
@@ -143,15 +163,53 @@ function rawDataBytes(data: RawData): number {
   return data.byteLength;
 }
 
-function bridge(client: WebSocket, dotId: string, computers: ComputerService) {
+interface BridgeOptions {
+  profile: ScreencastProfile;
+  requireAck: boolean;
+  binaryFrames: boolean;
+}
+
+function bridge(
+  client: WebSocket,
+  dotId: string,
+  computers: ComputerService,
+  options: BridgeOptions,
+) {
   let upstream: WebSocket | undefined;
   let upstreamOpen = false;
   let closed = false;
   const pending: { data: RawData; binary: boolean }[] = [];
   let pendingBytes = 0;
+  const pacer = new FramePacer<ParsedUpstreamFrame>(
+    (frame) => {
+      if (client.readyState !== WebSocket.OPEN) return;
+      try {
+        if (options.binaryFrames) {
+          const jpeg = Buffer.from(frame.base64, 'base64');
+          const payload = encodeScreencastFrame(
+            frame.width,
+            frame.height,
+            jpeg,
+          );
+          client.send(payload, { binary: true });
+        } else {
+          client.send(frame.raw, { binary: false });
+        }
+      } catch (error) {
+        observeCaught('computer-stream', 'sendFrame', error);
+      }
+    },
+    {
+      policy: screencastPolicy(options.profile),
+      requireAck: options.requireAck,
+      isOpen: () => client.readyState === WebSocket.OPEN,
+      bufferedBytes: () => client.bufferedAmount,
+    },
+  );
   const shutdown = () => {
     if (closed) return;
     closed = true;
+    pacer.stop();
     try {
       if (upstream && upstream.readyState < WebSocket.CLOSING) upstream.close();
     } catch (error) {
@@ -168,6 +226,10 @@ function bridge(client: WebSocket, dotId: string, computers: ComputerService) {
 
   // Attach the client listener before awaiting so early input is buffered.
   client.on('message', (data: RawData, binary: boolean) => {
+    if (isFrameAck(data, binary)) {
+      pacer.ack();
+      return;
+    }
     if (upstream && upstreamOpen) upstream.send(data, { binary });
     else {
       pendingBytes += rawDataBytes(data);
@@ -210,6 +272,11 @@ function bridge(client: WebSocket, dotId: string, computers: ComputerService) {
           });
       });
       socket.on('message', (data: RawData, binary: boolean) => {
+        const frame = parseUpstreamFrame(data, binary);
+        if (frame) {
+          pacer.push(frame);
+          return;
+        }
         if (client.readyState === WebSocket.OPEN) client.send(data, { binary });
       });
       socket.on('close', (code: number, reason: Buffer) => {

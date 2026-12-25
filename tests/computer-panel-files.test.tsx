@@ -321,6 +321,61 @@ it('append → append:true, écrasement confirmé puis rafraîchi', async () => 
   expect(calls.filter((c) => c.action === 'files_write').length).toBe(writes);
 });
 
+it('ne rejoue pas la capture PNG complète à chaque polling (données mobiles)', async () => {
+  vi.useFakeTimers();
+  let statusCalls = 0;
+  let screenshots = 0;
+  api.mockImplementation(
+    async (url: string, method = 'GET', body?: unknown) => {
+      if (url.endsWith('/computer') && method === 'GET') {
+        statusCalls += 1;
+        return {
+          ...STATUS,
+          permissions: { ...STATUS.permissions, browser: true },
+        };
+      }
+      if (url.endsWith('/actions') && body && typeof body === 'object') {
+        const { action } = body as { action: string };
+        if (action === 'screenshot') {
+          screenshots += 1;
+          return {
+            base64: 'png-complet',
+            width: 1280,
+            height: 800,
+            url: 'https://example.com/',
+            capturedAt: 1,
+          };
+        }
+      }
+      return {};
+    },
+  );
+  try {
+    const dot = { id: 'd1', name: 'Test' } as unknown as Dot;
+    await act(async () => {
+      roots.push(create(createElement(ComputerPanel, { dot })));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screenshots).toBe(1);
+    expect(statusCalls).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(statusCalls).toBeGreaterThanOrEqual(3);
+    expect(screenshots).toBe(1);
+  } finally {
+    act(() => {
+      while (roots.length) roots.pop()?.unmount();
+    });
+    vi.useRealTimers();
+  }
+});
+
 it('le journal terminal affiche la commande live puis sa sortie', async () => {
   const encoder = new TextEncoder();
   const start = {
