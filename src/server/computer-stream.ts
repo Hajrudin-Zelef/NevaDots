@@ -4,14 +4,19 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import {
   encodeScreencastFrame,
+  initialTierLevel,
   normalizeScreencastProfile,
   screencastPolicy,
+  screencastTiers,
+  type ConnectionHints,
   type ScreencastProfile,
 } from '../shared/browser-stream.js';
 import type { ComputerService } from './computer-service.js';
+import { encodeScreencastJpeg } from './computer-stream-compress.js';
 import {
   FramePacer,
-  isFrameAck,
+  TierController,
+  parseFrameAck,
   parseUpstreamFrame,
   type ParsedUpstreamFrame,
 } from './computer-stream-frames.js';
@@ -141,16 +146,37 @@ export function attachComputerStream(
       const profile = normalizeScreencastProfile(
         url.searchParams.get('profile'),
       );
+      const framesParam = url.searchParams.get('frames');
+      const frames: BridgeOptions['frames'] =
+        framesParam === 'binary'
+          ? url.searchParams.get('v') === '2'
+            ? 'binary-v2'
+            : 'binary'
+          : 'text';
       const options: BridgeOptions = {
         profile,
+        hints: {
+          downlink: queryNumber(url.searchParams, 'downlink'),
+          rtt: queryNumber(url.searchParams, 'rtt'),
+        },
         requireAck: url.searchParams.get('ack') === '1',
-        binaryFrames: url.searchParams.get('frames') === 'binary',
+        frames,
       };
       wss.handleUpgrade(request, socket, head, (client) => {
         bridge(client, dotId, resolveService(userId), options);
       });
     },
   );
+}
+
+function queryNumber(
+  params: URLSearchParams,
+  name: string,
+): number | undefined {
+  const raw = params.get(name);
+  if (!raw) return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 /** Plafonds du tampon pré-upstream : un client qui inonde avant l'ouverture upstream ne fait pas gonfler la mémoire sans limite. */
@@ -165,8 +191,9 @@ function rawDataBytes(data: RawData): number {
 
 interface BridgeOptions {
   profile: ScreencastProfile;
+  hints: Pick<ConnectionHints, 'downlink' | 'rtt'>;
   requireAck: boolean;
-  binaryFrames: boolean;
+  frames: 'text' | 'binary' | 'binary-v2';
 }
 
 function bridge(
@@ -180,26 +207,36 @@ function bridge(
   let closed = false;
   const pending: { data: RawData; binary: boolean }[] = [];
   let pendingBytes = 0;
+  const controller = new TierController({
+    levels: screencastTiers(options.profile),
+    initialLevel: initialTierLevel(options.profile, options.hints),
+  });
   const pacer = new FramePacer<ParsedUpstreamFrame>(
-    (frame) => {
+    async (frame, meta) => {
       if (client.readyState !== WebSocket.OPEN) return;
-      try {
-        if (options.binaryFrames) {
-          const jpeg = Buffer.from(frame.base64, 'base64');
-          const payload = encodeScreencastFrame(
-            frame.width,
-            frame.height,
-            jpeg,
-          );
-          client.send(payload, { binary: true });
-        } else {
-          client.send(frame.raw, { binary: false });
-        }
-      } catch (error) {
-        observeCaught('computer-stream', 'sendFrame', error);
+      if (options.frames === 'text') {
+        client.send(frame.raw, { binary: false });
+        return;
       }
+      let jpeg: Buffer = Buffer.from(frame.base64, 'base64');
+      if (meta.tier.maxWidth !== null) {
+        try {
+          jpeg = await encodeScreencastJpeg(jpeg, meta.tier);
+        } catch (error) {
+          observeCaught('computer-stream', 'compressFrame', error);
+        }
+      }
+      if (client.readyState !== WebSocket.OPEN) return;
+      const payload = encodeScreencastFrame(
+        frame.width,
+        frame.height,
+        jpeg,
+        options.frames === 'binary-v2' ? meta.seq : undefined,
+      );
+      client.send(payload, { binary: true });
     },
     {
+      controller,
       policy: screencastPolicy(options.profile),
       requireAck: options.requireAck,
       isOpen: () => client.readyState === WebSocket.OPEN,
@@ -226,8 +263,9 @@ function bridge(
 
   // Attach the client listener before awaiting so early input is buffered.
   client.on('message', (data: RawData, binary: boolean) => {
-    if (isFrameAck(data, binary)) {
-      pacer.ack();
+    const ack = parseFrameAck(data, binary);
+    if (ack) {
+      pacer.ack(ack.seq);
       return;
     }
     if (upstream && upstreamOpen) upstream.send(data, { binary });

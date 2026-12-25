@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { attachComputerStream } from '../src/server/computer-stream.js';
@@ -21,7 +22,17 @@ async function waitFor(check: () => boolean, timeoutMs = 1500): Promise<void> {
 }
 
 describe('pont screencast (profil mobile, ack, binaire)', () => {
-  it('convertit en binaire, attend l’ack et ne garde que la dernière trame', async () => {
+  it('compresse en binaire, attend l’ack séquencé et ne garde que la dernière trame', async () => {
+    const source = await sharp({
+      create: {
+        width: 1280,
+        height: 800,
+        channels: 3,
+        background: '#225588',
+      },
+    })
+      .jpeg({ quality: 70 })
+      .toBuffer();
     const upstream = createServer();
     const upstreamWss = new WebSocketServer({ noServer: true });
     let upstreamSocket: WebSocket | null = null;
@@ -52,7 +63,7 @@ describe('pont screencast (profil mobile, ack, binaire)', () => {
     );
     const bridgePort = await listen(bridge);
     const ws = new WebSocket(
-      `ws://127.0.0.1:${bridgePort}/api/dots/dot-1/computer/stream?ticket=t&profile=mobile&ack=1&frames=binary`,
+      `ws://127.0.0.1:${bridgePort}/api/dots/dot-1/computer/stream?ticket=t&profile=mobile&ack=1&frames=binary&v=2&downlink=3&rtt=80`,
       { headers: { Origin: `http://127.0.0.1:${bridgePort}` } },
     );
     ws.binaryType = 'nodebuffer';
@@ -66,29 +77,38 @@ describe('pont screencast (profil mobile, ack, binaire)', () => {
         ws.once('error', reject);
       });
       const up = await upstreamOpened;
-      const sendFrame = (id: number) =>
+      const sendFrame = () =>
         up.send(
           JSON.stringify({
             type: 'frame',
-            data: Buffer.from([0xff, 0xd8, id]).toString('base64'),
-            width: 640,
-            height: 480,
+            data: source.toString('base64'),
+            width: 1280,
+            height: 800,
           }),
         );
-      sendFrame(1);
+      sendFrame();
       await waitFor(() => received.length === 1);
-      expect(received[0].readUInt32BE(0)).toBe(640);
-      expect(received[0].readUInt32BE(4)).toBe(480);
-      expect([...received[0].subarray(8)]).toEqual([0xff, 0xd8, 1]);
+      const first = received[0];
+      expect(first.readUInt32BE(0)).toBe(1280);
+      expect(first.readUInt32BE(4)).toBe(800);
+      expect(first.readUInt32BE(8)).toBe(1);
+      const meta = await sharp(first.subarray(12)).metadata();
+      expect(meta.format).toBe('jpeg');
+      expect(meta.width).toBe(640);
+      expect(meta.height).toBe(400);
       // Deux trames arrivent pendant l'attente d'ack : une seule repartira,
       // la plus récente (la 2 est écrasée par la 3).
-      sendFrame(2);
-      sendFrame(3);
+      sendFrame();
+      sendFrame();
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(received).toHaveLength(1);
-      ws.send(JSON.stringify({ type: 'frame-ack' }));
+      // Un ack avec une mauvaise séquence est ignoré.
+      ws.send(JSON.stringify({ type: 'frame-ack', seq: 99 }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(received).toHaveLength(1);
+      ws.send(JSON.stringify({ type: 'frame-ack', seq: 1 }));
       await waitFor(() => received.length === 2);
-      expect([...received[1].subarray(8)]).toEqual([0xff, 0xd8, 3]);
+      expect(received[1].readUInt32BE(8)).toBe(2);
       expect(upstreamSocket).not.toBeNull();
     } finally {
       ws.close();

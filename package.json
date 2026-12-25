@@ -58,6 +58,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "rxjs": "^7.8.1",
+    "sharp": "^0.35.6",
     "thinking-orbs": "^0.3.2",
     "ws": "^8.22.0",
     "yaml": "^2.9.1",

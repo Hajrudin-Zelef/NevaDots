@@ -6,7 +6,11 @@ import {
   reconnectDelay,
   type FrameInput,
 } from './browser-frames';
-import { screencastStreamPath, screenProfile } from '../shared/browser-stream';
+import {
+  readScreencastFrameHeader,
+  screencastStreamPath,
+  screenProfile,
+} from '../shared/browser-stream';
 
 const modifiers = (event: {
   altKey: boolean;
@@ -67,12 +71,22 @@ export function BrowserScreen({
       attempt += 1;
     };
     const decoder = createFrameDecoder();
-    const ackFrame = () => {
+    const ackFrame = (seq?: number) => {
       const socket = socketRef.current;
       if (!closed && socket?.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({ type: 'frame-ack' }));
+        socket.send(
+          JSON.stringify(
+            seq === undefined
+              ? { type: 'frame-ack' }
+              : { type: 'frame-ack', seq },
+          ),
+        );
     };
     const frames = createLatestOnlyQueue<FrameInput>(async (payload) => {
+      const seq =
+        typeof payload === 'string'
+          ? undefined
+          : readScreencastFrameHeader(payload)?.seq;
       try {
         const frame = await decoder.decode(payload);
         if (!frame) return;
@@ -90,7 +104,7 @@ export function BrowserScreen({
         setReady(true);
       } finally {
         // Même illisible : le serveur ne reste pas bloqué en attente d'ack.
-        ackFrame();
+        ackFrame(seq);
       }
     });
     const connect = async () => {
@@ -118,16 +132,32 @@ export function BrowserScreen({
         typeof navigator === 'undefined'
           ? undefined
           : (navigator as Navigator & {
-              connection?: { saveData?: boolean; effectiveType?: string };
+              connection?: {
+                saveData?: boolean;
+                effectiveType?: string;
+                downlink?: number;
+                rtt?: number;
+              };
             });
+      const downlink =
+        typeof nav?.connection?.downlink === 'number' &&
+        Number.isFinite(nav.connection.downlink)
+          ? nav.connection.downlink
+          : undefined;
+      const rtt =
+        typeof nav?.connection?.rtt === 'number' &&
+        Number.isFinite(nav.connection.rtt)
+          ? nav.connection.rtt
+          : undefined;
       const profile = screenProfile({
         saveData: nav?.connection?.saveData,
         effectiveType: nav?.connection?.effectiveType,
         viewportWidth:
           typeof window !== 'undefined' ? window.innerWidth : undefined,
+        downlink,
       });
       socket = new WebSocket(
-        `${scheme}://${location.host}${screencastStreamPath(dotId, ticket, profile)}`,
+        `${scheme}://${location.host}${screencastStreamPath(dotId, ticket, profile, { downlink, rtt })}`,
       );
       socket.binaryType = 'arraybuffer';
       socketRef.current = socket;
