@@ -2597,13 +2597,14 @@ textarea::placeholder {
   z-index: 2;
   border: 0;
   background: transparent;
-  color: var(--nd-muted, #6b7280);
+  color: var(--nd-text-muted, #6b7280);
   cursor: pointer;
   padding: 6px;
   border-radius: 8px;
 }
 .muse-close:hover {
-  background: color-mix(in oklab, var(--nd-ink, #1f2937) 8%, transparent);
+  background: var(--nd-overlay-hover, rgba(0, 0, 0, 0.06));
+  color: var(--nd-text-base, #1f2937);
 }
 .muse-head {
   display: flex;
@@ -3286,13 +3287,11 @@ textarea::placeholder {
 }
 
 /* Rail d'activités permanent (tablette/bureau, dès que le rail est docké :
-   cf. responsive.css ≥701px). Le bouton fermer disparaît, et le panneau de
-   raisonnement se pose à gauche du rail au lieu de l'écraser. Sur téléphone
-   (≤700px, rail plein écran) rien ne change. */
+   cf. responsive.css ≥701px). Le bouton fermer reste visible (X en haut à
+   droite) : un clic replie le rail en bulle avatar, comme à l'ouverture du
+   terminal. Le panneau de raisonnement se pose à gauche du rail au lieu de
+   l'écraser. Sur téléphone (≤700px, rail plein écran) rien ne change. */
 @media (min-width: 701px) {
-  .muse-close {
-    display: none;
-  }
   .reasoning-overlay.docked {
     right: var(--nd-rail-w, 420px);
     border-right: 1px solid var(--line);

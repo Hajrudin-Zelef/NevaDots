@@ -2101,6 +2101,71 @@ h3 {
   max-height: none;
   flex: 1 1 auto;
 }
+
+/* Thème clair : carte de code gris clair pour suivre le thème. Le rendu
+   sombre ci-dessus reste appliqué sous `:root[data-theme='dark']`. */
+:root:not([data-theme='dark']) .code-card {
+  background: #f6f7f9;
+  border-color: #d8dde4;
+}
+:root:not([data-theme='dark']) .code-card-header {
+  background: #eef1f4;
+  border-bottom-color: #d8dde4;
+}
+:root:not([data-theme='dark']) .code-card-lang,
+:root:not([data-theme='dark']) .code-card-button,
+:root:not([data-theme='dark']) .code-card .hljs-tag,
+:root:not([data-theme='dark']) .code-card .hljs-punctuation {
+  color: #57606a;
+}
+:root:not([data-theme='dark']) .code-card-button:hover {
+  background: #dfe4ea;
+  color: #1f2937;
+}
+:root:not([data-theme='dark']) .chat-bubble.assistant pre.code-card-body,
+:root:not([data-theme='dark']) .brief pre.code-card-body,
+:root:not([data-theme='dark']) .code-card-body {
+  background: #f6f7f9;
+  color: #24292f;
+}
+:root:not([data-theme='dark']) .code-card .hljs-keyword,
+:root:not([data-theme='dark']) .code-card .hljs-selector-tag,
+:root:not([data-theme='dark']) .code-card .hljs-doctag,
+:root:not([data-theme='dark']) .code-card .hljs-meta {
+  color: #8250df;
+}
+:root:not([data-theme='dark']) .code-card .hljs-string,
+:root:not([data-theme='dark']) .code-card .hljs-regexp {
+  color: #116329;
+}
+:root:not([data-theme='dark']) .code-card .hljs-number,
+:root:not([data-theme='dark']) .code-card .hljs-literal {
+  color: #953800;
+}
+:root:not([data-theme='dark']) .code-card .hljs-comment,
+:root:not([data-theme='dark']) .code-card .hljs-quote {
+  color: #6e7781;
+}
+:root:not([data-theme='dark']) .code-card .hljs-name,
+:root:not([data-theme='dark']) .code-card .hljs-variable,
+:root:not([data-theme='dark']) .code-card .hljs-template-variable {
+  color: #cf222e;
+}
+:root:not([data-theme='dark']) .code-card .hljs-attr,
+:root:not([data-theme='dark']) .code-card .hljs-attribute,
+:root:not([data-theme='dark']) .code-card .hljs-selector-class,
+:root:not([data-theme='dark']) .code-card .hljs-selector-id {
+  color: #953800;
+}
+:root:not([data-theme='dark']) .code-card .hljs-title,
+:root:not([data-theme='dark']) .code-card .hljs-title.function_,
+:root:not([data-theme='dark']) .code-card .hljs-section,
+:root:not([data-theme='dark']) .code-card .hljs-built_in,
+:root:not([data-theme='dark']) .code-card .hljs-type,
+:root:not([data-theme='dark']) .code-card .hljs-operator,
+:root:not([data-theme='dark']) .code-card .hljs-property {
+  color: #0550ae;
+}
 /* theme: end */
 
 /* A Dot's persistent computer shares the findings panel. */

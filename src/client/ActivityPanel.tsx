@@ -159,7 +159,8 @@ export function ActivityPanel({
           <button
             type="button"
             className="muse-close"
-            aria-label="Fermer"
+            aria-label="Fermer le panneau d’activité"
+            title="Fermer le panneau d’activité"
             onClick={onClose}
           >
             <X size={16} />
