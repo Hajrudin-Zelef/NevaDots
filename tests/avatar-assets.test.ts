@@ -5,12 +5,14 @@ import {
   AVATAR_FILES,
   AVATAR_QUALITY_FPS,
   AVATAR_STATE_FILES,
+  avatarPoster,
 } from '../src/shared/avatars.js';
 
 /**
  * Garde-fou des assets d'avatar : le manifeste partagé ne doit référencer que
- * des fichiers réellement présents, à chaque palier. Un clip renommé ou un
- * palier oublié casserait la mascotte silencieusement (404 sur un WebP).
+ * des fichiers réellement présents (MP4 servis tels quels, paliers WebP).
+ * Un clip renommé ou un palier oublié casserait la mascotte silencieusement
+ * (404 sur le média).
  */
 const DOTS = join(__dirname, '..', 'public', 'dots');
 
@@ -43,15 +45,16 @@ describe('assets d’avatar', () => {
     expect(missing).toEqual([]);
   });
 
-  it('les posters animés sont légers', () => {
+  it('les posters animés existent (avatar.webp fourni tel quel)', () => {
     for (const id of Object.keys(AVATAR_STATE_FILES)) {
-      const dir = (AVATAR_FILES[id as keyof typeof AVATAR_FILES] ?? '').replace(
-        /\/[^/]+$/,
-        '',
-      );
-      const poster = join(DOTS, dir, 'poster.webp');
+      const url = avatarPoster(id);
+      expect(url, id).toBeTruthy();
+      const rel = url!.replace(/^\/dots\//, '').replace(/\?.*$/, '');
+      const poster = join(DOTS, rel);
       expect(existsSync(poster), poster).toBe(true);
-      expect(statSync(poster).size, poster).toBeLessThanOrEqual(25 * 1024);
+      expect(statSync(poster).size, poster).toBeLessThanOrEqual(
+        2 * 1024 * 1024,
+      );
     }
   });
 

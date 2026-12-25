@@ -15,6 +15,7 @@ import {
   avatarStateFiles,
   avatarStateSrc,
   hasValidateOverlay,
+  isAvatarVideo,
   isProtectedAvatar,
 } from '../src/shared/avatars';
 
@@ -58,17 +59,24 @@ it('maps every id to a cache-busted file in /dots (default tier)', () => {
   }
 });
 
-it('groups assets under a per-family folder and tiers the animated ones', () => {
+it('groups assets under a per-family folder, tiers the animated WebP only', () => {
   expect(avatarSrc('mint')).toBe(u('classic/mint.png'));
-  expect(avatarSrc('sam')).toBe(u('sam/idle.15.webp'));
-  expect(avatarSrc('leo')).toBe(u('leo/idle-6.15.webp'));
-  expect(avatarSrc('aline')).toBe(u('aline/idle.png'));
-  // explicit tiers (high keeps the bare name; stills ignore the tier)
-  expect(avatarSrc('leo', 'high')).toBe(u('leo/idle-6.webp'));
-  expect(avatarSrc('leo', 'low')).toBe(u('leo/idle-6.12.webp'));
-  expect(avatarSrc('leo', 'standard')).toBe(u('leo/idle-6.15.webp'));
+  expect(avatarSrc('sam')).toBe(u('raven-2026/sam/idle.mp4'));
+  expect(avatarSrc('leo')).toBe(u('raven-2026/leo/idle.mp4'));
+  expect(avatarSrc('aline')).toBe(u('raven-2026/aline/idle.mp4'));
+  // MP4 clips are served as-is for every quality tier.
+  expect(avatarSrc('leo', 'high')).toBe(u('raven-2026/leo/idle.mp4'));
+  expect(avatarSrc('leo', 'low')).toBe(u('raven-2026/leo/idle.mp4'));
+  expect(avatarSrc('leo', 'standard')).toBe(u('raven-2026/leo/idle.mp4'));
   expect(avatarSrc('mint', 'low')).toBe(u('classic/mint.png'));
   expect(avatarSrc('mint', 'high')).toBe(u('classic/mint.png'));
+});
+
+it('recognises MP4 avatar clips', () => {
+  expect(isAvatarVideo(avatarSrc('leo'))).toBe(true);
+  expect(isAvatarVideo(avatarPoster('leo'))).toBe(false);
+  expect(isAvatarVideo('classic/mint.png')).toBe(false);
+  expect(isAvatarVideo(null)).toBe(false);
 });
 
 it('returns null for null, unknown and retired ids', () => {
@@ -79,72 +87,83 @@ it('returns null for null, unknown and retired ids', () => {
   expect(avatarSrc('robot')).toBeNull();
 });
 
-it('offers a tiny still poster for animated avatars, else the avatar itself', () => {
-  expect(avatarPoster('leo')).toBe(u('leo/poster.webp'));
-  expect(avatarPoster('sam')).toBe(u('sam/poster.webp'));
+it('offers the still poster avatar.webp for animated avatars, else the avatar', () => {
+  expect(avatarPoster('leo')).toBe(u('raven-2026/leo/avatar.webp'));
+  expect(avatarPoster('sam')).toBe(u('raven-2026/sam/avatar.webp'));
+  expect(avatarPoster('aline')).toBe(u('raven-2026/aline/avatar.webp'));
   // still avatars have no poster → the still file
   expect(avatarPoster('mint')).toBe(u('classic/mint.png'));
-  expect(avatarPoster('aline')).toBe(u('aline/idle.png'));
   expect(avatarPoster(null)).toBeNull();
   expect(avatarPoster('nope')).toBeNull();
 });
 
-it('aliases the NevaDots Dot "sam" states to its four shipped clips', () => {
-  // shipped clips (standard tier)
-  expect(avatarStateSrc('sam', 'listening')).toBe(u('sam/listening.15.webp'));
-  expect(avatarStateSrc('sam', 'thinking')).toBe(u('sam/thinking.15.webp'));
-  expect(avatarStateSrc('sam', 'writing')).toBe(u('sam/writing.15.webp'));
-  // aliases reuse the nearest clip
-  expect(avatarStateSrc('sam', 'analyzing')).toBe(u('sam/thinking.15.webp'));
-  expect(avatarStateSrc('sam', 'searching')).toBe(u('sam/thinking.15.webp'));
-  expect(avatarStateSrc('sam', 'working')).toBe(u('sam/writing.15.webp'));
-  // complete reuses the idle pose (the client overlays a "Valider" badge)
-  expect(avatarStateSrc('sam', 'complete')).toBe(u('sam/idle.15.webp'));
-  // high tier keeps the bare names
-  expect(avatarStateSrc('sam', 'listening', 'high')).toBe(
-    u('sam/listening.webp'),
+it('maps the Raven clips to the app mascot states (sam)', () => {
+  expect(avatarStateSrc('sam', 'idle')).toBe(u('raven-2026/sam/idle.mp4'));
+  expect(avatarStateSrc('sam', 'listening')).toBe(
+    u('raven-2026/sam/waking.mp4'),
   );
-  // deliberately absent → base fallback
+  expect(avatarStateSrc('sam', 'thinking')).toBe(
+    u('raven-2026/sam/connecting.mp4'),
+  );
+  expect(avatarStateSrc('sam', 'writing')).toBe(
+    u('raven-2026/sam/making_something.mp4'),
+  );
+  expect(avatarStateSrc('sam', 'analyzing')).toBe(
+    u('raven-2026/sam/waiting_for_subagents.mp4'),
+  );
+  expect(avatarStateSrc('sam', 'searching')).toBe(
+    u('raven-2026/sam/working.mp4'),
+  );
+  expect(avatarStateSrc('sam', 'working')).toBe(
+    u('raven-2026/sam/working.mp4'),
+  );
+  expect(avatarStateSrc('sam', 'complete')).toBe(
+    u('raven-2026/sam/milestone_level_up.mp4'),
+  );
+  // MP4 clips ignore the tier suffix.
+  expect(avatarStateSrc('sam', 'listening', 'high')).toBe(
+    u('raven-2026/sam/waking.mp4'),
+  );
   expect(avatarStateSrc('sam', 'paused')).toBeNull();
   expect(avatarStateSrc('sam', 'error')).toBeNull();
-  expect(avatarStateSrc('sam', 'idle')).toBeNull();
 });
 
-it('gives "leo" several interchangeable variants per animated state', () => {
-  // MP4 generation (white discs): idle ×1, listening ×2, thinking ×3,
-  // writing ×1 — old clips stay on disk, disconnected from the manifest.
+it('gives "leo" its Raven state clips', () => {
   expect(avatarStateCandidates('leo', 'idle')).toEqual([
-    u('leo/idle-6.15.webp'),
+    u('raven-2026/leo/idle.mp4'),
   ]);
   expect(avatarStateCandidates('leo', 'listening')).toEqual([
-    u('leo/listening-4.15.webp'),
-    u('leo/listening-5.15.webp'),
+    u('raven-2026/leo/waking.mp4'),
   ]);
   expect(avatarStateCandidates('leo', 'listening', 'low')).toEqual([
-    u('leo/listening-4.12.webp'),
-    u('leo/listening-5.12.webp'),
+    u('raven-2026/leo/waking.mp4'),
   ]);
-  // aliases share the thinking/writing variants
-  expect(avatarStateCandidates('leo', 'analyzing')).toEqual(
-    avatarStateCandidates('leo', 'thinking'),
-  );
-  expect(avatarStateCandidates('leo', 'working')).toEqual(
-    avatarStateCandidates('leo', 'writing'),
-  );
-  // complete reuses the first idle pose; absent states fall back
+  expect(avatarStateCandidates('leo', 'analyzing')).toEqual([
+    u('raven-2026/leo/waiting_for_subagents.mp4'),
+  ]);
+  expect(avatarStateCandidates('leo', 'writing')).toEqual([
+    u('raven-2026/leo/making_something.mp4'),
+  ]);
+  expect(avatarStateCandidates('leo', 'working')).toEqual([
+    u('raven-2026/leo/working.mp4'),
+  ]);
   expect(avatarStateCandidates('leo', 'complete')).toEqual([
-    u('leo/idle-6.15.webp'),
+    u('raven-2026/leo/milestone_level_up.mp4'),
   ]);
   expect(avatarStateCandidates('leo', 'paused')).toEqual([]);
-  // avatarStateSrc is the deterministic first candidate
-  expect(avatarStateSrc('leo', 'listening')).toBe(u('leo/listening-4.15.webp'));
+  expect(avatarStateSrc('leo', 'listening')).toBe(
+    u('raven-2026/leo/waking.mp4'),
+  );
 });
 
-it('has no state clips for still avatars', () => {
+it('has no state clips for still avatars, and animates aline', () => {
   expect(avatarStateSrc('mint', 'listening')).toBeNull();
-  expect(avatarStateSrc('aline', 'working')).toBeNull();
+  expect(avatarStateSrc('mint', 'working')).toBeNull();
   expect(avatarStateCandidates('mint', 'listening')).toEqual([]);
   expect(avatarStateSrc(null, 'listening')).toBeNull();
+  expect(avatarStateSrc('aline', 'working')).toBe(
+    u('raven-2026/aline/working.mp4'),
+  );
 });
 
 it('flags which avatars draw the completion "Valider" badge', () => {
@@ -169,12 +188,17 @@ it('protects only the NevaDots avatars against right-click / drag', () => {
 });
 
 it('lists every state clip of an avatar for preloading', () => {
-  expect(avatarStateFiles('sam')).toContain(u('sam/listening.15.webp'));
-  // leo exposes every variant of every animated state
-  expect(avatarStateFiles('leo')).toContain(u('leo/listening-4.15.webp'));
-  expect(avatarStateFiles('leo')).toContain(u('leo/listening-5.15.webp'));
-  expect(avatarStateFiles('leo')).toContain(u('leo/idle-6.15.webp'));
-  expect(avatarStateFiles('leo', 'high')).toContain(u('leo/thinking-4.webp'));
+  expect(avatarStateFiles('sam')).toContain(u('raven-2026/sam/waking.mp4'));
+  expect(avatarStateFiles('sam')).toContain(u('raven-2026/sam/working.mp4'));
+  expect(avatarStateFiles('leo')).toContain(
+    u('raven-2026/leo/making_something.mp4'),
+  );
+  expect(avatarStateFiles('leo', 'high')).toContain(
+    u('raven-2026/leo/connecting.mp4'),
+  );
+  expect(avatarStateFiles('aline')).toContain(
+    u('raven-2026/aline/milestone_level_up.mp4'),
+  );
   expect(avatarStateFiles('mint')).toEqual([]);
   expect(avatarStateFiles(undefined)).toEqual([]);
 });

@@ -89,13 +89,13 @@ function run(command, args, options = {}) {
   return result.stdout ?? '';
 }
 
-/** Fichiers réellement référencés par le manifeste partagé. */
+/** Fichiers réellement référencés par le manifeste partagé (webp + mp4). */
 function referencedClips() {
   if (!existsSync(MANIFEST)) return null;
   const text = readFileSync(MANIFEST, 'utf8');
   const found = new Set();
   for (const match of text.matchAll(
-    /['"]((?:leo|sam|aline)\/[^'"]+\.webp)['"]/g,
+    /['"]((?:leo|sam|aline|raven-2026)\/[^'"]+\.(?:webp|mp4))['"]/g,
   ))
     found.add(match[1]);
   return found.size ? found : null;
@@ -253,8 +253,7 @@ function main() {
   if (referenced) {
     for (const file of walk(DOTS)) {
       const name = relative(DOTS, file);
-      if (!/^(leo|sam)\//.test(name)) continue;
-      if (basename(file) === 'poster.webp') continue;
+      if (!/^(?:leo|sam|aline)\//.test(name)) continue;
       const base = name.replace(/\.(12|15)\.webp$/, '.webp');
       if (referenced.has(base)) continue;
       rmSync(file, { force: true });
@@ -268,6 +267,8 @@ function main() {
   for (const file of files) {
     const stat = statSync(file);
     const name = relative(DOTS, file);
+    // Les MP4 Raven et leur poster sont servis tels quels : aucune conversion.
+    if (name.startsWith('raven-2026/')) continue;
     if (basename(file) === 'poster.webp') {
       if (stat.size <= POSTER_BUDGET) continue;
       const target = `${file}.opt`;

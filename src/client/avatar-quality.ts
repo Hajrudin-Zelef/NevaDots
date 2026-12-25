@@ -4,6 +4,7 @@ import {
   DEFAULT_AVATAR_QUALITY,
   DEFAULT_AVATAR_QUALITY_SETTING,
   avatarSrc,
+  isAvatarVideo,
   type AvatarQuality,
   type AvatarQualitySetting,
 } from '../shared/avatars';
@@ -79,6 +80,16 @@ function preloadIdle() {
   if (typeof Image === 'undefined') return;
   const src = avatarSrc(DEFAULT_AVATAR, resolved);
   if (!src) return;
+  if (isAvatarVideo(src)) {
+    if (typeof document === 'undefined') return;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = src;
+    video.load();
+    return;
+  }
   const img = new Image();
   img.decoding = 'async';
   img.src = src;

@@ -7,6 +7,7 @@ import {
   avatarStateCandidates,
   avatarStateFiles,
   hasValidateOverlay,
+  isAvatarVideo,
   isProtectedAvatar,
 } from '../shared/avatars';
 import { AVATAR_QUALITY_EVENT, getAvatarQuality } from './avatar-quality';
@@ -23,6 +24,57 @@ function avatarFile(avatar: string | null | undefined) {
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
+/** Précharge une image ou une vidéo MP4 ; renvoie une annulation idempotente. */
+function preloadMedia(src: string, onReady: () => void): () => void {
+  let settled = false;
+  let cleanup = () => {};
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    onReady();
+  };
+  if (isAvatarVideo(src)) {
+    if (
+      typeof document === 'undefined' ||
+      typeof document.createElement !== 'function'
+    )
+      return () => {};
+    const video = document.createElement('video');
+    cleanup = () => {
+      video.removeEventListener('loadeddata', finish);
+      video.removeEventListener('canplay', finish);
+      video.removeEventListener('error', finish);
+    };
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.addEventListener('loadeddata', finish);
+    video.addEventListener('canplay', finish);
+    video.addEventListener('error', finish);
+    video.src = src;
+    video.load();
+    return () => {
+      settled = true;
+      cleanup();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }
+  const img = new Image();
+  cleanup = () => {
+    img.onload = null;
+    img.onerror = null;
+  };
+  img.onload = finish;
+  img.onerror = finish;
+  img.src = src;
+  return () => {
+    settled = true;
+    cleanup();
+  };
+}
+
 interface Spring {
   x: number;
   v: number;
@@ -36,14 +88,24 @@ const step = (s: Spring, dt: number) => {
   s.x += s.v * dt;
 };
 
+/** Force le mode muet et démarre la lecture d'un clip MP4. */
+function startVideo(el: HTMLVideoElement | null) {
+  if (!el) return;
+  el.muted = true;
+  el.playsInline = true;
+  void el.play().catch(() => {
+    /* autoplay refusé : le poster reste affiché, le reste de l'app continue. */
+  });
+}
+
 /**
  * Animated Dot avatar. Body motion is driven by a single requestAnimationFrame
  * loop with damped springs (lean toward the pointer, idle bob, click hop). The
  * loop only runs while the element is visible and when motion is allowed.
  *
- * When an avatar ships per-state clips (an animated WebP per mascot state) the
- * live body crossfades between two stacked <img> layers on each state change,
- * so the switch is seamless (the outgoing clip keeps playing while it fades).
+ * When an avatar ships per-state clips (WebP or MP4) the live body crossfades
+ * between two stacked media layers on each state change, so the switch is
+ * seamless (the outgoing clip keeps playing while it fades).
  */
 export function Mascot({
   state = 'idle',
@@ -139,7 +201,6 @@ export function Mascot({
     window.clearTimeout(fadeTimer.current);
     if (!live || wanted === activeSrc.current) return;
     const next = wanted;
-    const img = new Image();
     const commit = () => {
       if (gen !== fadeGen.current || next === activeSrc.current) return;
       const hidden: 0 | 1 = activeRef.current === 0 ? 1 : 0;
@@ -156,13 +217,7 @@ export function Mascot({
         setActive(hidden);
       }, 120);
     };
-    img.onload = commit;
-    img.onerror = commit;
-    img.src = next;
-    return () => {
-      img.onload = null;
-      img.onerror = null;
-    };
+    return preloadMedia(next, commit);
   }, [wanted, live]);
 
   useEffect(() => () => window.clearTimeout(fadeTimer.current), []);
@@ -309,22 +364,42 @@ export function Mascot({
           data-active={active === 0 ? 'a' : 'b'}
           aria-hidden={decorative}
         >
-          <img
-            className="dot-body"
-            src={slots[0]}
-            alt={active === 0 ? alt : ''}
-            width={512}
-            height={512}
-            draggable={false}
-          />
-          <img
-            className="dot-body"
-            src={slots[1]}
-            alt={active === 1 ? alt : ''}
-            width={512}
-            height={512}
-            draggable={false}
-          />
+          {([0, 1] as const).map((layer) => {
+            const src = slots[layer];
+            const isActive = active === layer;
+            if (isAvatarVideo(src)) {
+              return (
+                <video
+                  key={`${layer}-${src}`}
+                  className="dot-body"
+                  ref={startVideo}
+                  src={src}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                  width={512}
+                  height={512}
+                  draggable={false}
+                  role={isActive && alt ? 'img' : undefined}
+                  aria-label={isActive && alt ? alt : undefined}
+                  aria-hidden={!isActive || decorative ? true : undefined}
+                />
+              );
+            }
+            return (
+              <img
+                key={`${layer}-${src}`}
+                className="dot-body"
+                src={src}
+                alt={isActive ? alt : ''}
+                width={512}
+                height={512}
+                draggable={false}
+              />
+            );
+          })}
         </span>
       ) : (
         <img

@@ -6,15 +6,15 @@
  * imports this file with a `.js` suffix (node16 build); client code may omit it.
  *
  * Assets are grouped by family under `public/dots/` (served at `/dots/<path>`):
- *   classic/  the remaining still PNG avatars (mint, orange, purple)
- *   sam/      NevaDots Dot "Sam" (animated)
- *   leo/      NevaDots Dot "Leo" (animated; two variants for some states)
- *   aline/    NevaDots Dot "Aline" (still base for now; clips to come)
+ *   classic/      the remaining still PNG avatars (mint, orange, purple)
+ *   raven-2026/   Raven 2026 art (bleu → leo, vert → sam, roseRose → aline):
+ *                 `avatar.webp` poster + 7 MP4 state clips, served as-is.
  *
  * Animated clips ship in three fps tiers (see `AvatarQuality`): the base
  * `<state>.webp` is "high", `<state>.15.webp` "standard" and `<state>.12.webp`
- * "low". Each animated avatar also has a tiny still `poster.webp` used as an
- * instant placeholder while the clip loads.
+ * "low". MP4 clips are not tiered (the same file is served for every tier).
+ * Each animated avatar also has a still poster used as an instant placeholder
+ * while the clip loads.
  */
 export const AVATAR_IDS = [
   'sam',
@@ -35,7 +35,7 @@ export const DEFAULT_AVATAR: AvatarId = 'leo';
  * as a query so the browser (which caches `/dots/` for a day) fetches the new
  * art instead of a stale copy.
  */
-export const AVATAR_ASSET_VERSION = '11';
+export const AVATAR_ASSET_VERSION = '12';
 
 /** Concrete animation tiers, cheapest first. */
 export type AvatarQuality = 'low' | 'standard' | 'high';
@@ -74,14 +74,26 @@ function dotUrl(file: string): string {
   return `/dots/${file}?v=${AVATAR_ASSET_VERSION}`;
 }
 
+/** Whether an avatar URL points at a video clip (MP4 served as-is). */
+export function isAvatarVideo(url: string | null | undefined): boolean {
+  return typeof url === 'string' && /\.mp4(?:$|[?#])/i.test(url);
+}
+
+/** Still poster (instant placeholder) for the animated avatars. */
+const AVATAR_POSTER_FILES: Partial<Record<AvatarId, string>> = {
+  sam: 'raven-2026/sam/avatar.webp',
+  leo: 'raven-2026/leo/avatar.webp',
+  aline: 'raven-2026/aline/avatar.webp',
+};
+
 /** id → file under `public/dots/` (served at `/dots/<file>`). */
 export const AVATAR_FILES: Record<AvatarId, string> = {
   mint: 'classic/mint.png',
   orange: 'classic/orange.png',
   purple: 'classic/purple.png',
-  sam: 'sam/idle.webp',
-  leo: 'leo/idle-6.webp',
-  aline: 'aline/idle.png',
+  sam: 'raven-2026/sam/idle.mp4',
+  leo: 'raven-2026/leo/idle.mp4',
+  aline: 'raven-2026/aline/idle.mp4',
 };
 
 /** Directory of an avatar's assets under `public/dots/`. */
@@ -107,9 +119,12 @@ export function avatarPoster(
   quality: AvatarQuality = DEFAULT_AVATAR_QUALITY,
 ): string | null {
   if (!id || !(id in AVATAR_FILES)) return null;
-  const animated = !!AVATAR_STATE_FILES[id as AvatarId];
+  const avatarId = id as AvatarId;
+  const animated = !!AVATAR_STATE_FILES[avatarId];
   if (!animated) return avatarSrc(id, quality);
-  return dotUrl(`${avatarDir(id as AvatarId)}/poster.webp`);
+  const poster =
+    AVATAR_POSTER_FILES[avatarId] ?? `${avatarDir(avatarId)}/poster.webp`;
+  return dotUrl(poster);
 }
 
 /**
@@ -118,52 +133,36 @@ export function avatarPoster(
  * at random on each state entry (see `Mascot.tsx`). Missing states fall back to
  * the base file (see `avatarStateCandidates`). Files live under `public/dots/`.
  */
+/**
+ * Raven 2026 state clips (7 MP4 per colour variant, served as-is; no tier
+ * suffixes, `tierFile` leaves `.mp4` untouched). The archive states map to
+ * the app's mascot states; aliases reuse the nearest clip. `paused`/`error`
+ * stay absent and fall back to the base idle video.
+ */
+function ravenStateFiles(dir: string): Record<string, string> {
+  return {
+    idle: `${dir}/idle.mp4`,
+    listening: `${dir}/waking.mp4`,
+    thinking: `${dir}/connecting.mp4`,
+    writing: `${dir}/making_something.mp4`,
+    analyzing: `${dir}/waiting_for_subagents.mp4`,
+    searching: `${dir}/working.mp4`,
+    working: `${dir}/working.mp4`,
+    complete: `${dir}/milestone_level_up.mp4`,
+  };
+}
+
 export const AVATAR_STATE_FILES: Partial<
   Record<AvatarId, Record<string, string | string[]>>
 > = {
-  // Sam ships four clips (idle/listening/thinking/writing); the remaining
-  // states alias the nearest one. `complete` reuses the idle pose, over which
-  // the client draws a green "Valider" badge (see AVATAR_VALIDATE_OVERLAY).
-  // `paused`/`error` are intentionally absent and fall back to the base.
-  sam: {
-    listening: 'sam/listening.webp',
-    thinking: 'sam/thinking.webp',
-    writing: 'sam/writing.webp',
-    analyzing: 'sam/thinking.webp',
-    searching: 'sam/thinking.webp',
-    working: 'sam/writing.webp',
-    complete: 'sam/idle.webp',
-  },
-  // Leo — génération MP4 (pastilles blanches, masque rond CSS) : les
-  // anciens clips (idle-1..5, etc.) restent sur disque, débranchés.
-  // `complete` reuse l'idle (badge "Valider" vert).
-  leo: {
-    idle: ['leo/idle-6.webp'],
-    listening: ['leo/listening-4.webp', 'leo/listening-5.webp'],
-    thinking: [
-      'leo/thinking-4.webp',
-      'leo/thinking-5.webp',
-      'leo/thinking-6.webp',
-    ],
-    writing: ['leo/writing-3.webp'],
-    analyzing: [
-      'leo/thinking-4.webp',
-      'leo/thinking-5.webp',
-      'leo/thinking-6.webp',
-    ],
-    searching: [
-      'leo/thinking-4.webp',
-      'leo/thinking-5.webp',
-      'leo/thinking-6.webp',
-    ],
-    working: ['leo/writing-3.webp'],
-    complete: 'leo/idle-6.webp',
-  },
+  sam: ravenStateFiles('raven-2026/sam'),
+  leo: ravenStateFiles('raven-2026/leo'),
+  aline: ravenStateFiles('raven-2026/aline'),
 };
 
 /**
  * Avatars that show a green "Valider" badge on top when the mascot state is
- * `complete` (they have no dedicated completion clip).
+ * `complete`.
  */
 export const AVATAR_VALIDATE_OVERLAY: readonly AvatarId[] = [
   'sam',
