@@ -933,14 +933,14 @@ export function App() {
   if (session.state === 'unknown')
     return (
       <main className="unlock">
-        <Mascot state="thinking" />
+        <Mascot state="waking" />
         <h1>Vérification de la session…</h1>
       </main>
     );
   if (!state || !workspace || !dot)
     return (
       <main className="unlock">
-        <Mascot state="working" />
+        <Mascot state="connecting" />
         <h1>Recherche de tes Dots…</h1>
         {error && (
           <>
@@ -1600,7 +1600,7 @@ export function App() {
                       <Mascot
                         avatar={dot.avatar}
                         name={dot.name}
-                        state={busy ? 'thinking' : 'idle'}
+                        state={busy ? 'connecting' : 'idle'}
                       />
                       <span className="welcome-halo" aria-hidden="true" />
                       <h1>Par où commencer ?</h1>

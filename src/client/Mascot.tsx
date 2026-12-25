@@ -274,15 +274,16 @@ export function Mascot({
       let bob = hasClips ? 0 : Math.sin(now / 1400) * 3;
       let tiltT = 0;
       if (!hasClips) {
-        if (mode === 'listening') bob = Math.sin(now / 700) * 2.2;
+        if (mode === 'listening' || mode === 'waking')
+          bob = Math.sin(now / 700) * 2.2;
         else if (
           mode === 'working' ||
-          mode === 'thinking' ||
-          mode === 'searching'
+          mode === 'connecting' ||
+          mode === 'making_something' ||
+          mode === 'waiting_for_subagents'
         )
           tiltT = 0.035 * Math.sin(now / 900);
-        else if (mode === 'writing') bob = -Math.abs(Math.sin(now / 320)) * 3.5;
-        else if (mode === 'complete') bob = Math.sin(now / 220) * 4;
+        else if (mode === 'milestone_level_up') bob = Math.sin(now / 220) * 4;
       }
       S.lookX.t = lx;
       S.lookY.t = ly;
@@ -411,25 +412,27 @@ export function Mascot({
           draggable={false}
         />
       )}
-      {live && state === 'complete' && hasValidateOverlay(character) && (
-        <span
-          className="dot-validate"
-          aria-hidden={decorative}
-          aria-label={decorative ? undefined : 'Tâche terminée — valider'}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path
-              d="M5 13l4 4L19 7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          Valider
-        </span>
-      )}
+      {live &&
+        state === 'milestone_level_up' &&
+        hasValidateOverlay(character) && (
+          <span
+            className="dot-validate"
+            aria-hidden={decorative}
+            aria-label={decorative ? undefined : 'Tâche terminée — valider'}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path
+                d="M5 13l4 4L19 7"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Valider
+          </span>
+        )}
     </span>
   );
 }

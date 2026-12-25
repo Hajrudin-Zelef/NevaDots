@@ -40,47 +40,47 @@ Fichiers racine notables : `package.json` (scripts et dépendances), `index.html
 
 ## `src/server/` — le cœur
 
-| Fichier | Rôle |
-| --- | --- |
-| `index.ts` | Point d'entrée : config, stores, `Platform`, `Runner`, `createApp`, `serve`, shutdown |
-| `app.ts` | Routes noyau : auth, `/api/state`, tâches, réglages, mémoires, usage, feedback, `/health` |
-| `workspace-routes.ts` | Routes `/api/workspace`, Dots, Espaces, conversations, voix, `/copilotkit/*` |
-| `platform.ts` | Possède le `CopilotRuntime`, le `SqliteAgentRunner`, les services métier |
-| `dot-agent.ts` | La seule classe agent : boucle, outils, prompt, compaction, bascule modèle |
-| `agent-prompt.ts` | Construction du prompt système stable (persona, règles, outils, code) et du contexte du tour |
-| `prompt-cache.ts` | Contexte du tour collé au dernier message utilisateur, `x-session-id` OpenRouter, copies sans mutation |
-| `aux-model.ts` | Modèle des appels annexes (notes de session, compaction, questions de suivi) : env `AGENT_AUX_*` ou réglage du Dot, repli sur le modèle du tour |
-| `platform-config.ts` | Résolution des variables d'environnement (`PlatformConfig`, `AGENT_AUX_*`, `FOLLOWUPS_ENABLED`, limites, voix, etc.) |
-| `follow-ups.ts` | Questions de suivi : prompt, parsing, filtre de sécurité, génération et `FollowUpScheduler` (concurrence 2, timeout 20 s, seuil 200 car.) |
-| `thread-context.ts` | Ancrage des requêtes RAG sur le fil + notes (`ragQueriesForTurn`) et indice de sujet (`topicHint`) |
-| `rag.ts` / `rag-prefetch.ts` | Client corpus fail-open (`quality`/BM25, cache 30 s, option `quiet`) et cache RAM de préchauffage des questions de suivi (TTL 10 min, 3/fil, 200 globales) |
-| `reasoning-effort.ts` | Choix automatique du niveau de réflexion par tour |
-| `screenshot-middleware.ts` | Captures d'écran dans la boucle du tour (2 gardées en image au plus) |
-| `generate-file.ts` | Outils `generate_file` et `generate_archive` (fichiers produits pour le chat) |
-| `tool-groups.ts` | Groupes d'outils paresseux + outil `load_tools` |
-| `sqlite-runner.ts` | Runner durable (miroir SQLite, `MESSAGES_SNAPSHOT`) |
-| `store.ts` | Tâches, mémoires, usage, feedback, pièces jointes |
-| `workspace.ts` | Espaces, Dots, conversations, activité, skills, `thread_followups` |
-| `pages.ts` / `page-service.ts` / `page-tools.ts` | Pages, éditeur, outils de page |
-| `computer-*.ts` | Service, routes, outils, store et flux du computer |
-| `connection-*.ts` / `connections.ts` | Connexions MCP et approbations (y compris les écritures des comptes externes) |
-| `external-accounts.ts` / `external-tools.ts` | Comptes externes OAuth/API, outil `external_service_call` (lectures directes, écritures approuvées) |
-| `net-security.ts` | Anti-SSRF : plages bloquées, validation des URLs MCP, redirections MCP revalidées |
-| `providers.ts` | Registre de providers et stockage chiffré des clés |
-| `context-compaction.ts` / `magic-compaction.ts` | Les deux stratégies de compaction |
-| `agent-steps.ts` | Dérivation des étapes depuis les appels d'outils |
-| `skills-library.ts` / `skill-tools.ts` / `skills-routing.ts` | Bibliothèque, outils et routeur de skills |
-| `session-brain*.ts` | Notes de session, résumé, outils |
-| `operator-brain.ts` / `brain-tools.ts` | Cerveau Operator, réservé au développement |
-| `secrets.ts` | Chiffrement au repos `enc2` |
-| `auth-store.ts` | Comptes, sessions, codes de reset, audit |
-| `research.ts` / `parallel.ts` | Recherche web (provider Parallel ou navigateur) |
-| `rag.ts` / `rag-prefetch.ts` | Pré-recherche du corpus documentaire et préchauffage RAM des questions de suivi |
-| `thread-context.ts` | Requêtes RAG ancrées fil + notes et `topicHint` |
-| `ttft.ts` / `model-failover.ts` / `model-errors.ts` | Robustesse des appels modèle (bascule TTFT, relances 429/5xx avec `Retry-After`, coupure des flux muets) |
-| `cron.ts` / `runner.ts` | Tâches planifiées (cron, bail renouvelé, timeout, exécution en parallèle) |
-| `headless.ts` | Tour sans navigateur (tâches, voix) : texte du tour, attente d'une conversation libre |
-| `shutdown.ts` | Arrêt ordonné idempotent |
+| Fichier                                                      | Rôle                                                                                                                                                       |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`                                                   | Point d'entrée : config, stores, `Platform`, `Runner`, `createApp`, `serve`, shutdown                                                                      |
+| `app.ts`                                                     | Routes noyau : auth, `/api/state`, tâches, réglages, mémoires, usage, feedback, `/health`                                                                  |
+| `workspace-routes.ts`                                        | Routes `/api/workspace`, Dots, Espaces, conversations, voix, `/copilotkit/*`                                                                               |
+| `platform.ts`                                                | Possède le `CopilotRuntime`, le `SqliteAgentRunner`, les services métier                                                                                   |
+| `dot-agent.ts`                                               | La seule classe agent : boucle, outils, prompt, compaction, bascule modèle                                                                                 |
+| `agent-prompt.ts`                                            | Construction du prompt système stable (persona, règles, outils, code) et du contexte du tour                                                               |
+| `prompt-cache.ts`                                            | Contexte du tour collé au dernier message utilisateur, `x-session-id` OpenRouter, copies sans mutation                                                     |
+| `aux-model.ts`                                               | Modèle des appels annexes (notes de session, compaction, questions de suivi) : env `AGENT_AUX_*` ou réglage du Dot, repli sur le modèle du tour            |
+| `platform-config.ts`                                         | Résolution des variables d'environnement (`PlatformConfig`, `AGENT_AUX_*`, `FOLLOWUPS_ENABLED`, limites, voix, etc.)                                       |
+| `follow-ups.ts`                                              | Questions de suivi : prompt, parsing, filtre de sécurité, génération et `FollowUpScheduler` (concurrence 2, timeout 20 s, seuil 200 car.)                  |
+| `thread-context.ts`                                          | Ancrage des requêtes RAG sur le fil + notes (`ragQueriesForTurn`) et indice de sujet (`topicHint`)                                                         |
+| `rag.ts` / `rag-prefetch.ts`                                 | Client corpus fail-open (`quality`/BM25, cache 30 s, option `quiet`) et cache RAM de préchauffage des questions de suivi (TTL 10 min, 3/fil, 200 globales) |
+| `reasoning-effort.ts`                                        | Choix automatique du niveau de réflexion par tour                                                                                                          |
+| `screenshot-middleware.ts`                                   | Captures d'écran dans la boucle du tour (2 gardées en image au plus)                                                                                       |
+| `generate-file.ts`                                           | Outils `generate_file` et `generate_archive` (fichiers produits pour le chat)                                                                              |
+| `tool-groups.ts`                                             | Groupes d'outils paresseux + outil `load_tools`                                                                                                            |
+| `sqlite-runner.ts`                                           | Runner durable (miroir SQLite, `MESSAGES_SNAPSHOT`)                                                                                                        |
+| `store.ts`                                                   | Tâches, mémoires, usage, feedback, pièces jointes                                                                                                          |
+| `workspace.ts`                                               | Espaces, Dots, conversations, activité, skills, `thread_followups`                                                                                         |
+| `pages.ts` / `page-service.ts` / `page-tools.ts`             | Pages, éditeur, outils de page                                                                                                                             |
+| `computer-*.ts`                                              | Service, routes, outils, store et flux du computer                                                                                                         |
+| `connection-*.ts` / `connections.ts`                         | Connexions MCP et approbations (y compris les écritures des comptes externes)                                                                              |
+| `external-accounts.ts` / `external-tools.ts`                 | Comptes externes OAuth/API, outil `external_service_call` (lectures directes, écritures approuvées)                                                        |
+| `net-security.ts`                                            | Anti-SSRF : plages bloquées, validation des URLs MCP, redirections MCP revalidées                                                                          |
+| `providers.ts`                                               | Registre de providers et stockage chiffré des clés                                                                                                         |
+| `context-compaction.ts` / `magic-compaction.ts`              | Les deux stratégies de compaction                                                                                                                          |
+| `agent-steps.ts`                                             | Dérivation des étapes depuis les appels d'outils                                                                                                           |
+| `skills-library.ts` / `skill-tools.ts` / `skills-routing.ts` | Bibliothèque, outils et routeur de skills                                                                                                                  |
+| `session-brain*.ts`                                          | Notes de session, résumé, outils                                                                                                                           |
+| `operator-brain.ts` / `brain-tools.ts`                       | Cerveau Operator, réservé au développement                                                                                                                 |
+| `secrets.ts`                                                 | Chiffrement au repos `enc2`                                                                                                                                |
+| `auth-store.ts`                                              | Comptes, sessions, codes de reset, audit                                                                                                                   |
+| `research.ts` / `parallel.ts`                                | Recherche web (provider Parallel ou navigateur)                                                                                                            |
+| `rag.ts` / `rag-prefetch.ts`                                 | Pré-recherche du corpus documentaire et préchauffage RAM des questions de suivi                                                                            |
+| `thread-context.ts`                                          | Requêtes RAG ancrées fil + notes et `topicHint`                                                                                                            |
+| `ttft.ts` / `model-failover.ts` / `model-errors.ts`          | Robustesse des appels modèle (bascule TTFT, relances 429/5xx avec `Retry-After`, coupure des flux muets)                                                   |
+| `cron.ts` / `runner.ts`                                      | Tâches planifiées (cron, bail renouvelé, timeout, exécution en parallèle)                                                                                  |
+| `headless.ts`                                                | Tour sans navigateur (tâches, voix) : texte du tour, attente d'une conversation libre                                                                      |
+| `shutdown.ts`                                                | Arrêt ordonné idempotent                                                                                                                                   |
 
 ## `src/client/` — l'interface
 
@@ -102,19 +102,19 @@ Modifier un fichier de `src/shared/` impacte **client et serveur** : il faut vé
 
 ## Où toucher quoi
 
-| Besoin | Fichier(s) | Remarque |
-| --- | --- | --- |
-| Ajouter une route REST métier | `src/server/workspace-routes.ts` | Montée sur `/api` dans `app.ts` ligne 856 |
-| Ajouter une route noyau | `src/server/app.ts` | Auth, état, tâches, réglages |
-| Ajouter un outil agent | un fichier `*-tools.ts`, puis `src/server/dot-agent.ts` | Déclarer avec `defineTool` + schéma zod |
-| Rendre un outil paresseux | `src/server/tool-groups.ts` | Ajouter le groupe dans `TOOL_GROUPS` et le prompt |
-| Changer le prompt système | `src/server/agent-prompt.ts` | Budgets : `MEMORY_BUDGET`, `PAGE_BUDGET`, `DOCUMENTS_BUDGET` |
-| Ajouter un provider | `src/server/providers.ts` (`PROVIDER_DEFS`) | `baseUrl`, `envKey`, modèles de repli |
-| Ajouter une migration | constructeur du store concerné | `workspace.ts`, `store.ts`, `pages.ts`, `auth-store.ts` |
-| Ajouter un champ de Dot | `src/shared/types.ts` + `workspace.ts` + route + client | Migration `ALTER TABLE dots` |
-| Ajouter un panneau client | `src/client/*.tsx`, câblage dans `App.tsx`/`Chat.tsx` | Réutiliser les classes `.p-*` |
-| Ajouter une variable d'env | `src/server/index.ts` (`config`) + `.env.example` + doc | Jamais de valeur par défaut secrète |
-| Ajouter un test | `tests/<module>.test.ts` | Un fichier par module testé |
+| Besoin                        | Fichier(s)                                              | Remarque                                                     |
+| ----------------------------- | ------------------------------------------------------- | ------------------------------------------------------------ |
+| Ajouter une route REST métier | `src/server/workspace-routes.ts`                        | Montée sur `/api` dans `app.ts` ligne 856                    |
+| Ajouter une route noyau       | `src/server/app.ts`                                     | Auth, état, tâches, réglages                                 |
+| Ajouter un outil agent        | un fichier `*-tools.ts`, puis `src/server/dot-agent.ts` | Déclarer avec `defineTool` + schéma zod                      |
+| Rendre un outil paresseux     | `src/server/tool-groups.ts`                             | Ajouter le groupe dans `TOOL_GROUPS` et le prompt            |
+| Changer le prompt système     | `src/server/agent-prompt.ts`                            | Budgets : `MEMORY_BUDGET`, `PAGE_BUDGET`, `DOCUMENTS_BUDGET` |
+| Ajouter un provider           | `src/server/providers.ts` (`PROVIDER_DEFS`)             | `baseUrl`, `envKey`, modèles de repli                        |
+| Ajouter une migration         | constructeur du store concerné                          | `workspace.ts`, `store.ts`, `pages.ts`, `auth-store.ts`      |
+| Ajouter un champ de Dot       | `src/shared/types.ts` + `workspace.ts` + route + client | Migration `ALTER TABLE dots`                                 |
+| Ajouter un panneau client     | `src/client/*.tsx`, câblage dans `App.tsx`/`Chat.tsx`   | Réutiliser les classes `.p-*`                                |
+| Ajouter une variable d'env    | `src/server/index.ts` (`config`) + `.env.example` + doc | Jamais de valeur par défaut secrète                          |
+| Ajouter un test               | `tests/<module>.test.ts`                                | Un fichier par module testé                                  |
 
 ## Conventions
 
@@ -160,7 +160,7 @@ Les tests portent le nom du module testé (`tests/dot-tools.test.ts`, `tests/con
 
 ## Ce qui est gitignoré
 
-`.env`, `data/` (base, pièces jointes, cerveaux, skills), `dist/`, `node_modules/`, `OffLineFork/` (bureau de planification du fork), `docs/FORKoffLine/` (artefacts historiques), `docs/Opendots/` (doc amont conservée localement, non suivie par git). Les avatars `public/dots/leo/**` sont présents localement mais ignorés/non publiés ; les autres dossiers `public/dots/**` suivis dans git restent soumis à la règle de confidentialité du fork.
+`.env`, `data/` (base, pièces jointes, cerveaux, skills), `dist/`, `node_modules/`, `OffLineFork/` (bureau de planification du fork), `docs/FORKoffLine/` (artefacts historiques), `docs/Opendots/` (doc amont conservée localement, non suivie par git). Les avatars **Raven 2026** (`public/dots/raven-2026/**`) sont suivis et poussés (décision 2026-12-25) ; les anciens dossiers `public/dots/leo/**` (ignoré), `sam/**` et `aline/**` restent locaux/déconnectés et ne sont plus servis.
 
 ## À retenir
 

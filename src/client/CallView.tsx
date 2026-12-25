@@ -42,6 +42,14 @@ export function CallView({
           : voice.phase === 'thinking'
             ? 'thinking'
             : 'listening';
+  const mascotState =
+    voice.reconnecting || voice.status === 'connecting'
+      ? 'connecting'
+      : voice.status === 'ending' ||
+          voice.phase === 'speaking' ||
+          voice.phase === 'thinking'
+        ? 'working'
+        : 'listening';
   const label = voice.reconnecting
     ? `Reconnexion… (${voice.reconnectAttempt}/5)`
     : voice.status === 'connecting'
@@ -73,7 +81,12 @@ export function CallView({
         </button>
       </div>
       <div className={`call-persona ${voice.phase}`}>
-        <Mascot identity={dot.id} name={dot.name} avatar={dot.avatar} />
+        <Mascot
+          identity={dot.id}
+          name={dot.name}
+          avatar={dot.avatar}
+          state={mascotState}
+        />
         <h2>{dot.name}</h2>
         <span className="call-timer" aria-label="Durée de l’appel">
           {duration}

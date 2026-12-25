@@ -17,13 +17,14 @@ import {
 
 export type RunMascotState =
   | 'idle'
-  | 'thinking'
-  | 'analyzing'
-  | 'writing'
-  | 'searching'
+  | 'waking'
+  | 'connecting'
+  | 'working'
+  | 'making_something'
+  | 'waiting_for_subagents'
+  | 'milestone_level_up'
   | 'listening'
   | 'paused'
-  | 'complete'
   | 'error';
 
 export interface RunFrameInput {
@@ -35,33 +36,37 @@ export interface RunFrameInput {
   reasoningLive: boolean;
 }
 
-const WRITE_TOOL_CALLS =
-  /files_write|computer_exec|computer_type|create_space_page|edit_space_page/;
-const SEARCH_TOOL_CALLS = /search_web|read_public_page|web_search|web_fetch/;
-const SEARCH_COMPUTER_CALLS =
-  /computer_(navigate|snapshot|screenshot|read|click|scroll|key)/;
+/** Outils qui créent un livrable (fichier, archive, image, page, PDF…). */
+const CREATE_TOOL_CALLS =
+  /generate_file|generate_archive|generate_image|files_write|computer_files_write|create_space_page|edit_space_page|pdf_edit|pdf_ocr/;
 
-/** Dérivation pure du statut brut (priorité : voix > flash > pause >
- *  recherche > écriture/streaming > raisonnement > attente > repos). */
+/** Dérivation pure du statut brut.
+ *  Priorité : voix > fin de tour (célébration/erreur) > pause > création >
+ *  travail > connexion > repos. `waiting_for_subagents` est réservé au volet
+ *  arrière-plan (aucun déclencheur pour l'instant) ; `waking` est utilisé au
+ *  démarrage de l'app (App.tsx), pas dérivé d'un run. */
 export function deriveRawRunStatus(input: RunFrameInput): RunMascotState {
   if (input.voiceActive) return 'listening';
-  if (input.flash) return input.flash;
+  if (input.flash === 'complete') return 'milestone_level_up';
+  if (input.flash === 'error') return 'error';
   if (input.paused) return 'paused';
   if (!input.running) return 'idle';
   const toolCalls = input.messages.flatMap((message) =>
     message.role === 'assistant' ? (message.toolCalls ?? []) : [],
   );
-  const activeName = toolCalls.at(-1)?.function.name ?? '';
-  if (
-    SEARCH_TOOL_CALLS.test(activeName) ||
-    SEARCH_COMPUTER_CALLS.test(activeName)
-  )
-    return 'searching';
-  const writingTool =
-    toolCalls.length > 0 &&
-    WRITE_TOOL_CALLS.test(toolCalls[toolCalls.length - 1].function.name);
+  const completed = new Set(
+    input.messages.flatMap((message) =>
+      message.role === 'tool' && message.toolCallId ? [message.toolCallId] : [],
+    ),
+  );
+  const pendingCall = [...toolCalls]
+    .reverse()
+    .find((call) => !completed.has(call.id));
+  const activeName = pendingCall?.function.name ?? '';
+  if (CREATE_TOOL_CALLS.test(activeName)) return 'making_something';
+  if (activeName) return 'working';
   // Texte généré après le dernier message utilisateur (sinon la réponse
-  // précédente ferait passer en `writing` dès le début du run suivant).
+  // précédente ferait passer en working dès le début du run suivant).
   const lastUserIndex = input.messages.findLastIndex(
     (message) => message.role === 'user',
   );
@@ -72,9 +77,8 @@ export function deriveRawRunStatus(input: RunFrameInput): RunMascotState {
   const streamingText =
     typeof runAssistant?.content === 'string' &&
     runAssistant.content.trim().length > 0;
-  if (writingTool || streamingText) return 'writing';
-  if (input.reasoningLive) return 'analyzing';
-  return 'thinking';
+  if (streamingText || input.reasoningLive) return 'working';
+  return 'connecting';
 }
 
 let hold: MascotHoldState = initialMascotHold('idle');

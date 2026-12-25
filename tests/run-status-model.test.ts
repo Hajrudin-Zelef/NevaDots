@@ -53,7 +53,7 @@ it('repos sans run : idle', () => {
   expect(deriveRawRunStatus(frame())).toBe('idle');
 });
 
-it('priorité voix > flash > pause', () => {
+it('priorité voix > fin de tour > pause', () => {
   expect(
     deriveRawRunStatus(
       frame({
@@ -64,24 +64,26 @@ it('priorité voix > flash > pause', () => {
       }),
     ),
   ).toBe('listening');
+  expect(deriveRawRunStatus(frame({ flash: 'complete' }))).toBe(
+    'milestone_level_up',
+  );
   expect(deriveRawRunStatus(frame({ flash: 'error' }))).toBe('error');
   expect(deriveRawRunStatus(frame({ paused: true }))).toBe('paused');
 });
 
-it('recherche > écriture > raisonnement > attente', () => {
-  expect(deriveRawRunStatus(frame({ running: true }))).toBe('thinking');
+it('connecte, travaille, puis célèbre la réussite', () => {
+  expect(deriveRawRunStatus(frame({ running: true }))).toBe('connecting');
   expect(
     deriveRawRunStatus(frame({ running: true, reasoningLive: true })),
-  ).toBe('analyzing');
+  ).toBe('working');
   expect(
     deriveRawRunStatus(
       frame({
         running: true,
-        reasoningLive: true,
         messages: [msg({ toolCalls: [toolCall('search_web')] })],
       }),
     ),
-  ).toBe('searching');
+  ).toBe('working');
   expect(
     deriveRawRunStatus(
       frame({
@@ -89,17 +91,59 @@ it('recherche > écriture > raisonnement > attente', () => {
         messages: [msg({ toolCalls: [toolCall('computer_exec')] })],
       }),
     ),
-  ).toBe('writing');
+  ).toBe('working');
+  // Le clip d'attente d'arrière-plan est réservé : aucun run ne l'émet ici.
+  const statuses = [
+    deriveRawRunStatus(frame({ running: true })),
+    deriveRawRunStatus(frame({ running: true, reasoningLive: true })),
+    deriveRawRunStatus(frame({ flash: 'complete' })),
+  ];
+  expect(statuses).not.toContain('waiting_for_subagents');
 });
 
-it('writing couvre le texte généré, borné au run courant', () => {
+it('making_something pour les outils de création, working sinon', () => {
+  for (const name of [
+    'generate_file',
+    'generate_archive',
+    'generate_image',
+    'computer_files_write',
+    'create_space_page',
+    'edit_space_page',
+    'pdf_edit',
+  ]) {
+    expect(
+      deriveRawRunStatus(
+        frame({
+          running: true,
+          messages: [msg({ toolCalls: [toolCall(name)] })],
+        }),
+      ),
+      name,
+    ).toBe('making_something');
+  }
+  // Une fois le résultat d'outil reçu, ce n'est plus « en cours ».
+  const done = [
+    msg({ toolCalls: [toolCall('generate_file', 'call-file')] }),
+    {
+      id: 'tool-file',
+      role: 'tool',
+      toolCallId: 'call-file',
+      content: JSON.stringify({ id: 'f1' }),
+    } as unknown as Message,
+  ];
+  expect(deriveRawRunStatus(frame({ running: true, messages: done }))).toBe(
+    'connecting',
+  );
+});
+
+it('working couvre le texte généré, borné au run courant', () => {
   const previous = msg({ content: 'ancienne réponse' });
   const user = msg({ role: 'user', content: 'suite ?' });
-  // Run sans texte courant : pas de writing hérité de la réponse précédente.
+  // Run sans texte courant : pas de working hérité de la réponse précédente.
   expect(
     deriveRawRunStatus(frame({ running: true, messages: [previous, user] })),
-  ).toBe('thinking');
-  // Texte en streaming après le dernier user : writing.
+  ).toBe('connecting');
+  // Texte en streaming après le dernier user : working.
   expect(
     deriveRawRunStatus(
       frame({
@@ -107,18 +151,18 @@ it('writing couvre le texte généré, borné au run courant', () => {
         messages: [previous, user, msg({ content: 'voici…' })],
       }),
     ),
-  ).toBe('writing');
+  ).toBe('working');
 });
 
-it('hold 800 ms : thinking reste visible avant writing', () => {
+it('hold 800 ms : connecting reste visible avant working', () => {
   pushRunFrame(frame({ running: true }));
-  expect(getRunMascotState()).toBe('thinking');
+  expect(getRunMascotState()).toBe('connecting');
   pushRunFrame(
     frame({ running: true, messages: [msg({ content: 'texte…' })] }),
   );
-  expect(getRunMascotState()).toBe('thinking');
+  expect(getRunMascotState()).toBe('connecting');
   vi.advanceTimersByTime(800);
-  expect(getRunMascotState()).toBe('writing');
+  expect(getRunMascotState()).toBe('working');
 });
 
 it('pas de notification quand rien ne change (anti-boucle de rendu)', () => {

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * Minimum time (ms) a held mascot state stays on screen. Reasoning models can
- * flip from "reflection" to "writing" in a few hundred milliseconds, so without
- * a floor the thinking clip barely appears and the transition is invisible.
+ * flip from "connecting" to "working" in a few hundred milliseconds, so without
+ * a floor the connecting clip barely appears and the transition is invisible.
  */
 export const MASCOT_HOLD_MS = 800;
 
@@ -12,17 +12,16 @@ export const MASCOT_HOLD_MS = 800;
  * every phase of a run stays perceivable even when the model is very fast.
  */
 export const MASCOT_HELD_STATES: ReadonlySet<string> = new Set([
-  'thinking',
-  'analyzing',
-  'searching',
-  'writing',
+  'connecting',
+  'working',
+  'making_something',
 ]);
 
 /**
  * States that take over instantly and drop any pending hold: voice (user
- * action) and pause. End-of-run flashes (`complete`/`error`) and `idle` are
- * deliberately NOT immediate — they queue behind the run's states so the user
- * still sees writing before the completion reaction.
+ * action) and pause. End-of-run flashes (`milestone_level_up`/`error`) and
+ * `idle` are deliberately NOT immediate — they queue behind the run's states
+ * so the user still sees work before the completion reaction.
  */
 export const MASCOT_IMMEDIATE_STATES: ReadonlySet<string> = new Set([
   'listening',

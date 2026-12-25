@@ -149,6 +149,23 @@ Les Dots historiques sans champ `toolsEnabled` sont considérés comme ON (`dot.
 
 Dans la boîte de dialogue, cliquer sur un avatar le choisit, recliquer dessus revient au défaut. Certains avatars sont marqués protégés (`isProtectedAvatar`) : le clic droit et le glisser sont neutralisés pour eux.
 
+### Animations Raven 2026
+
+Les avatars animés (`leo` bleu, `sam` vert, `aline` rose) utilisent les clips MP4 Raven 2026 servis tels quels (480×480, 24 fps, 5 s, lecture automatique en boucle, sans son) et l'image fixe `avatar.webp` comme poster/portrait :
+
+| Clip                        | Quand il s'affiche                                                   |
+| --------------------------- | -------------------------------------------------------------------- |
+| `avatar.webp`               | Image fixe : portrait, sélecteur, attente                            |
+| `idle.mp4`                  | Le Dot ne fait rien, il attend                                       |
+| `waking.mp4`                | Il se réveille / démarre (démarrage de l'app)                        |
+| `connecting.mp4`            | Il se connecte au modèle au début d'un tour                          |
+| `working.mp4`               | Il travaille sur la demande (réflexion, réponse, outils)             |
+| `making_something.mp4`      | Il crée quelque chose : fichier, image, archive, page, PDF           |
+| `waiting_for_subagents.mp4` | Il attend un travail lancé en arrière-plan (réservé : volet à venir) |
+| `milestone_level_up.mp4`    | Une tâche est réussie / terminée, petite célébration                 |
+
+Le clip `waiting_for_subagents.mp4` est déjà fourni et prévu, mais il n'est pas encore déclenché : le travail en arrière-plan/sous-agents sera développé plus tard. Un appel vocal actif reste sur `idle.mp4` (pas de clip `listening`).
+
 ## Les Espaces
 
 Un Espace porte un nom (60 caractères max) et une description (500 max). `GET /api/workspace` renvoie `pageCount` par Espace, ce qui alimente la liste des Réglages.

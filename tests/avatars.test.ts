@@ -97,63 +97,58 @@ it('offers the still poster avatar.webp for animated avatars, else the avatar', 
   expect(avatarPoster('nope')).toBeNull();
 });
 
-it('maps the Raven clips to the app mascot states (sam)', () => {
+it('maps the Raven clips to their real mascot states (sam)', () => {
   expect(avatarStateSrc('sam', 'idle')).toBe(u('raven-2026/sam/idle.mp4'));
-  expect(avatarStateSrc('sam', 'listening')).toBe(
-    u('raven-2026/sam/waking.mp4'),
-  );
-  expect(avatarStateSrc('sam', 'thinking')).toBe(
+  expect(avatarStateSrc('sam', 'waking')).toBe(u('raven-2026/sam/waking.mp4'));
+  expect(avatarStateSrc('sam', 'connecting')).toBe(
     u('raven-2026/sam/connecting.mp4'),
-  );
-  expect(avatarStateSrc('sam', 'writing')).toBe(
-    u('raven-2026/sam/making_something.mp4'),
-  );
-  expect(avatarStateSrc('sam', 'analyzing')).toBe(
-    u('raven-2026/sam/waiting_for_subagents.mp4'),
-  );
-  expect(avatarStateSrc('sam', 'searching')).toBe(
-    u('raven-2026/sam/working.mp4'),
   );
   expect(avatarStateSrc('sam', 'working')).toBe(
     u('raven-2026/sam/working.mp4'),
   );
-  expect(avatarStateSrc('sam', 'complete')).toBe(
+  expect(avatarStateSrc('sam', 'making_something')).toBe(
+    u('raven-2026/sam/making_something.mp4'),
+  );
+  expect(avatarStateSrc('sam', 'waiting_for_subagents')).toBe(
+    u('raven-2026/sam/waiting_for_subagents.mp4'),
+  );
+  expect(avatarStateSrc('sam', 'milestone_level_up')).toBe(
     u('raven-2026/sam/milestone_level_up.mp4'),
   );
   // MP4 clips ignore the tier suffix.
-  expect(avatarStateSrc('sam', 'listening', 'high')).toBe(
-    u('raven-2026/sam/waking.mp4'),
+  expect(avatarStateSrc('sam', 'connecting', 'high')).toBe(
+    u('raven-2026/sam/connecting.mp4'),
   );
+  // Pas de clip pour la voix / pause / erreur : repli sur le clip de base.
+  expect(avatarStateSrc('sam', 'listening')).toBeNull();
   expect(avatarStateSrc('sam', 'paused')).toBeNull();
   expect(avatarStateSrc('sam', 'error')).toBeNull();
 });
 
-it('gives "leo" its Raven state clips', () => {
+it('gives "leo" all seven Raven state clips', () => {
   expect(avatarStateCandidates('leo', 'idle')).toEqual([
     u('raven-2026/leo/idle.mp4'),
   ]);
-  expect(avatarStateCandidates('leo', 'listening')).toEqual([
+  expect(avatarStateCandidates('leo', 'waking')).toEqual([
     u('raven-2026/leo/waking.mp4'),
   ]);
-  expect(avatarStateCandidates('leo', 'listening', 'low')).toEqual([
-    u('raven-2026/leo/waking.mp4'),
-  ]);
-  expect(avatarStateCandidates('leo', 'analyzing')).toEqual([
-    u('raven-2026/leo/waiting_for_subagents.mp4'),
-  ]);
-  expect(avatarStateCandidates('leo', 'writing')).toEqual([
-    u('raven-2026/leo/making_something.mp4'),
+  expect(avatarStateCandidates('leo', 'connecting')).toEqual([
+    u('raven-2026/leo/connecting.mp4'),
   ]);
   expect(avatarStateCandidates('leo', 'working')).toEqual([
     u('raven-2026/leo/working.mp4'),
   ]);
-  expect(avatarStateCandidates('leo', 'complete')).toEqual([
+  expect(avatarStateCandidates('leo', 'making_something')).toEqual([
+    u('raven-2026/leo/making_something.mp4'),
+  ]);
+  expect(avatarStateCandidates('leo', 'waiting_for_subagents')).toEqual([
+    u('raven-2026/leo/waiting_for_subagents.mp4'),
+  ]);
+  expect(avatarStateCandidates('leo', 'milestone_level_up', 'low')).toEqual([
     u('raven-2026/leo/milestone_level_up.mp4'),
   ]);
   expect(avatarStateCandidates('leo', 'paused')).toEqual([]);
-  expect(avatarStateSrc('leo', 'listening')).toBe(
-    u('raven-2026/leo/waking.mp4'),
-  );
+  expect(avatarStateSrc('leo', 'listening')).toBeNull();
 });
 
 it('has no state clips for still avatars, and animates aline', () => {
@@ -164,12 +159,15 @@ it('has no state clips for still avatars, and animates aline', () => {
   expect(avatarStateSrc('aline', 'working')).toBe(
     u('raven-2026/aline/working.mp4'),
   );
+  expect(avatarStateSrc('aline', 'waiting_for_subagents')).toBe(
+    u('raven-2026/aline/waiting_for_subagents.mp4'),
+  );
 });
 
-it('flags which avatars draw the completion "Valider" badge', () => {
-  expect(hasValidateOverlay('sam')).toBe(true);
-  expect(hasValidateOverlay('leo')).toBe(true);
-  expect(hasValidateOverlay('aline')).toBe(true);
+it('n’a plus de badge « Valider » : le clip milestone fait la célébration', () => {
+  expect(hasValidateOverlay('sam')).toBe(false);
+  expect(hasValidateOverlay('leo')).toBe(false);
+  expect(hasValidateOverlay('aline')).toBe(false);
   expect(hasValidateOverlay('mint')).toBe(false);
   expect(hasValidateOverlay(null)).toBe(false);
 });

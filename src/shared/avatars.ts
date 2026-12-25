@@ -135,20 +135,28 @@ export function avatarPoster(
  */
 /**
  * Raven 2026 state clips (7 MP4 per colour variant, served as-is; no tier
- * suffixes, `tierFile` leaves `.mp4` untouched). The archive states map to
- * the app's mascot states; aliases reuse the nearest clip. `paused`/`error`
- * stay absent and fall back to the base idle video.
+ * suffixes, `tierFile` leaves `.mp4` untouched). Keys are the mascot's real
+ * states:
+ *   idle                 → ne fait rien, attend
+ *   waking               → se réveille / démarre
+ *   connecting           → début de tour, connexion au modèle
+ *   working              → travaille sur la demande
+ *   making_something     → crée un fichier, une image, une archive, une page…
+ *   waiting_for_subagents → attend un travail d'arrière-plan (RÉSERVÉ : aucun
+ *                           déclencheur tant que ce volet n'est pas développé)
+ *   milestone_level_up   → tâche réussie / terminée (célébration)
+ * Aucun clip `listening` : la voix retombe sur le clip de base (`idle.mp4`).
+ * `paused`/`error` restent absents et retombent aussi sur le clip de base.
  */
 function ravenStateFiles(dir: string): Record<string, string> {
   return {
     idle: `${dir}/idle.mp4`,
-    listening: `${dir}/waking.mp4`,
-    thinking: `${dir}/connecting.mp4`,
-    writing: `${dir}/making_something.mp4`,
-    analyzing: `${dir}/waiting_for_subagents.mp4`,
-    searching: `${dir}/working.mp4`,
+    waking: `${dir}/waking.mp4`,
+    connecting: `${dir}/connecting.mp4`,
     working: `${dir}/working.mp4`,
-    complete: `${dir}/milestone_level_up.mp4`,
+    making_something: `${dir}/making_something.mp4`,
+    waiting_for_subagents: `${dir}/waiting_for_subagents.mp4`,
+    milestone_level_up: `${dir}/milestone_level_up.mp4`,
   };
 }
 
@@ -161,14 +169,11 @@ export const AVATAR_STATE_FILES: Partial<
 };
 
 /**
- * Avatars that show a green "Valider" badge on top when the mascot state is
- * `complete`.
+ * Avatars that show a green "Valider" badge on top when the mascot finishes.
+ * Vide désormais : les clips Raven ont leur propre célébration
+ * (`milestone_level_up.mp4`).
  */
-export const AVATAR_VALIDATE_OVERLAY: readonly AvatarId[] = [
-  'sam',
-  'leo',
-  'aline',
-];
+export const AVATAR_VALIDATE_OVERLAY: readonly AvatarId[] = [];
 
 /** Whether an avatar draws the completion "Valider" badge. */
 export function hasValidateOverlay(id: string | null | undefined): boolean {

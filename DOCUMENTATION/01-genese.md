@@ -77,18 +77,18 @@ Le fork ne remplace pas l'interface ni le protocole. Il garde :
 
 ## NevaDots vs OpenDots
 
-| Brique | OpenDots amont | NevaDots |
-| --- | --- | --- |
-| Runtime agent | CopilotKit Intelligence hébergé (clé API) | `SqliteAgentRunner` local, SSE |
-| Transcrits | Côté service hébergé | SQLite local (`runner_threads`, `runner_runs`) |
-| Authentification | Jeton propriétaire (`OWNER_TOKEN`) | Comptes + sessions serveur (`nevadots-session`) |
-| Secrets au repos | Selon le service | AES-256-GCM local, clé `SECRETS_KEY`, format `enc2` |
-| Apprentissage auto | Intelligence | Non utilisé (le fork tourne sans) |
-| Slack | Module Channels | Dormant, non câblé |
-| Protocole UI | AG-UI | AG-UI (inchangé) |
-| Composants chat | CopilotKit React SDK | CopilotKit React SDK (inchangé) |
-| Streaming modèle | Intelligence | TanStack AI vers un endpoint compatible OpenAI |
-| Ordinateurs par Dot | OpenBot | OpenBot, épinglé et durci (`deployment/computers/`) |
+| Brique              | OpenDots amont                            | NevaDots                                            |
+| ------------------- | ----------------------------------------- | --------------------------------------------------- |
+| Runtime agent       | CopilotKit Intelligence hébergé (clé API) | `SqliteAgentRunner` local, SSE                      |
+| Transcrits          | Côté service hébergé                      | SQLite local (`runner_threads`, `runner_runs`)      |
+| Authentification    | Jeton propriétaire (`OWNER_TOKEN`)        | Comptes + sessions serveur (`nevadots-session`)     |
+| Secrets au repos    | Selon le service                          | AES-256-GCM local, clé `SECRETS_KEY`, format `enc2` |
+| Apprentissage auto  | Intelligence                              | Non utilisé (le fork tourne sans)                   |
+| Slack               | Module Channels                           | Dormant, non câblé                                  |
+| Protocole UI        | AG-UI                                     | AG-UI (inchangé)                                    |
+| Composants chat     | CopilotKit React SDK                      | CopilotKit React SDK (inchangé)                     |
+| Streaming modèle    | Intelligence                              | TanStack AI vers un endpoint compatible OpenAI      |
+| Ordinateurs par Dot | OpenBot                                   | OpenBot, épinglé et durci (`deployment/computers/`) |
 
 ## Philosophie
 
@@ -102,26 +102,26 @@ Le fork ne remplace pas l'interface ni le protocole. Il garde :
 
 ## Décisions structurantes
 
-| Décision | Pourquoi | Où c'est visible |
-| --- | --- | --- |
-| Pas d'ORM, `node:sqlite` direct | une seule dépendance runtime, un fichier inspectable, pas de couche de mapping | `new DatabaseSync(...)` dans `store.ts`, `workspace.ts`, `sqlite-runner.ts` |
-| Node ≥ 24 imposé | `node:sqlite` n'existe pas avant | `package.json` (`engines.node`) |
-| Runner en miroir, pas réécrit | garder la compatibilité AG-UI/CopilotKit sans héberger de runtime | `SqliteAgentRunner extends InMemoryAgentRunner` |
-| Persistance append-only | la mémoire est bornée (100 runs/thread, LRU) : ne jamais réécrire la base depuis elle | `SqliteAgentRunner.persist()`, `ensureLoaded()` |
-| `MESSAGES_SNAPSHOT` à la connexion | le replay d'événements est coûteux et non idempotent | `sqlite-runner.ts` lignes 296-320 |
-| Isolation par `user_id` en SQL | multi-comptes sans multi-base ni schéma par tenant | stores « portés » par `forUser` |
-| Sessions serveur plutôt que jeton | révocation immédiate, pas de secret longue durée dans le navigateur | `auth-store.ts`, cookie `HttpOnly` |
-| Secrets scellés `enc2` | un secret ne doit jamais être stocké à côté de sa clé | `secrets.ts` |
-| Fail-closed au démarrage | une instance sans mot de passe maître ne doit pas servir l'API | `index.ts` ligne 36 |
-| Compaction avant l'appel modèle | borner le prompt sans perdre les échanges récents | `context-compaction.ts` |
-| Outils paresseux | un catalogue complet par tour coûte cher en tokens et en erreurs | `tool-groups.ts` |
+| Décision                           | Pourquoi                                                                              | Où c'est visible                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Pas d'ORM, `node:sqlite` direct    | une seule dépendance runtime, un fichier inspectable, pas de couche de mapping        | `new DatabaseSync(...)` dans `store.ts`, `workspace.ts`, `sqlite-runner.ts` |
+| Node ≥ 24 imposé                   | `node:sqlite` n'existe pas avant                                                      | `package.json` (`engines.node`)                                             |
+| Runner en miroir, pas réécrit      | garder la compatibilité AG-UI/CopilotKit sans héberger de runtime                     | `SqliteAgentRunner extends InMemoryAgentRunner`                             |
+| Persistance append-only            | la mémoire est bornée (100 runs/thread, LRU) : ne jamais réécrire la base depuis elle | `SqliteAgentRunner.persist()`, `ensureLoaded()`                             |
+| `MESSAGES_SNAPSHOT` à la connexion | le replay d'événements est coûteux et non idempotent                                  | `sqlite-runner.ts` lignes 296-320                                           |
+| Isolation par `user_id` en SQL     | multi-comptes sans multi-base ni schéma par tenant                                    | stores « portés » par `forUser`                                             |
+| Sessions serveur plutôt que jeton  | révocation immédiate, pas de secret longue durée dans le navigateur                   | `auth-store.ts`, cookie `HttpOnly`                                          |
+| Secrets scellés `enc2`             | un secret ne doit jamais être stocké à côté de sa clé                                 | `secrets.ts`                                                                |
+| Fail-closed au démarrage           | une instance sans mot de passe maître ne doit pas servir l'API                        | `index.ts` ligne 36                                                         |
+| Compaction avant l'appel modèle    | borner le prompt sans perdre les échanges récents                                     | `context-compaction.ts`                                                     |
+| Outils paresseux                   | un catalogue complet par tour coûte cher en tokens et en erreurs                      | `tool-groups.ts`                                                            |
 
 Ces choix se tiennent entre eux : SQLite direct rend le miroir du runner trivial ; les sessions serveur rendent la révocation possible sans table de jetons ; le scellement `enc2` rend une fuite de fichier inexploitable sans `SECRETS_KEY`.
 
 ## Conséquences visibles
 
 - **Aucune page de connexion par jeton.** Le serveur sert `/login`, `/reset` et `/bootstrap` ; le reste du statique est derrière une session (`createStaticGate`, `app.ts` lignes 151-185).
-- **Les avatars sont privés.** `/dots/*` exige une session, refuse le cross-site et interdit le hotlink (`index.ts` lignes 233-245).
+- **Les avatars sont protégés.** `/dots/*` exige une session, refuse le cross-site et interdit le hotlink (`index.ts` lignes 233-245), y compris pour les Raven 2026 suivis dans Git.
 - **Le premier compte récupère l'existant.** Au bootstrap, les données orphelines (monde, conversations, pièces jointes, ordinateurs) sont rattachées au premier Admin (`claimOrphans`).
 - **Un service optionnel en panne ne casse pas le chat.** Recherche web, RAG, voix et ordinateurs se dégradent ; seul le provider de modèle est indispensable.
 - **Le coût est visible.** Chaque appel écrit une ligne `usage` avec tokens et coût estimé, et un tour peut être arrêté au plafond (`AGENT_MAX_TURN_COST_USD`).
