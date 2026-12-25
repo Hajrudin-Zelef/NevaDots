@@ -19,6 +19,10 @@ it('sert le manifest, les icônes d’app et assetlinks sans session', async () 
     '/app-icon-maskable-512.png',
     '/.well-known/assetlinks.json',
     '/logo.webp',
+    '/favicon.svg',
+    '/favicon-16.png',
+    '/favicon-32.png',
+    '/apple-touch-icon.png',
     '/health',
   ]) {
     const response = await app.request(path);

@@ -457,6 +457,9 @@ describe('Phase B — pages /login et /reset', () => {
     const html = await res.text();
     expect(html).toContain('<form action="/api/auth/login" method="post">');
     expect(html).toContain('Mot de passe oublié');
+    expect(html).toContain('<img src="/logo.webp"');
+    expect(html).toContain('rel="icon"');
+    expect(html).toContain('Assistant IA auto-hébergé');
     expect(html).not.toContain('/assets/');
     expect(html).not.toContain('<script');
   });

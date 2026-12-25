@@ -1406,6 +1406,13 @@ export function WorkspaceDialog({
                 )}
                 {dialog.type === 'settings' && settingsTab === 'about' && (
                   <div className="config-note">
+                    <img
+                      className="about-logo"
+                      src="/logo.webp"
+                      alt="Logo NevaDots"
+                      width={88}
+                      height={88}
+                    />
                     <strong>NevaDots v0.1.0</strong>
                     <p>
                       Assistant personnel auto-hébergé (Dots, Spaces, Computers,

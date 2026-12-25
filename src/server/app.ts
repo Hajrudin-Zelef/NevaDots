@@ -153,9 +153,13 @@ function authPage(
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>NevaDots — ${esc(title)}</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e8eaed;font-family:system-ui,-apple-system,sans-serif}main{width:min(92vw,380px)}img{display:block;width:72px;height:72px;margin:0 auto 16px}h1{text-align:center;font-size:22px;margin:0 0 8px}p.sub{text-align:center;color:#9aa0a6;margin:0 0 24px}p.msg{text-align:center;color:#f28b82;min-height:20px}p.msg.ok{color:#81c995}form{display:grid;gap:14px}label{display:grid;gap:6px;font-size:14px}input{padding:11px 12px;border:1px solid #3c4043;border-radius:8px;background:#1f2126;color:#e8eaed;font-size:16px}button{padding:12px;border:0;border-radius:8px;background:#8ab4f8;color:#0f1115;font-size:16px;font-weight:600;cursor:pointer}p.links{text-align:center;margin:16px 0 0}a{color:#8ab4f8}</style>
-</head><body><main><img src="/logo.webp" alt="" /><h1>${esc(title)}</h1>
-<p class="sub">NevaDots</p>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e8eaed;font-family:system-ui,-apple-system,sans-serif}main{width:min(92vw,380px)}img{display:block;width:116px;height:116px;margin:0 auto 18px;border-radius:24px;box-shadow:0 14px 34px rgba(0,0,0,.35)}h1{text-align:center;font-size:22px;margin:0 0 8px}p.sub{text-align:center;color:#9aa0a6;margin:0 0 24px}p.msg{text-align:center;color:#f28b82;min-height:20px}p.msg.ok{color:#81c995}form{display:grid;gap:14px}label{display:grid;gap:6px;font-size:14px}input{padding:11px 12px;border:1px solid #3c4043;border-radius:8px;background:#1f2126;color:#e8eaed;font-size:16px}button{padding:12px;border:0;border-radius:8px;background:#8ab4f8;color:#0f1115;font-size:16px;font-weight:600;cursor:pointer}p.links{text-align:center;margin:16px 0 0}a{color:#8ab4f8}</style>
+</head><body><main><img src="/logo.webp" alt="Logo NevaDots" /><h1>${esc(title)}</h1>
+<p class="sub">Assistant IA auto-hébergé</p>
 <p class="msg${reset === '1' ? ' ok' : ''}" role="alert">${esc(message)}</p>
 ${form}</main></body></html>`;
 }
@@ -180,6 +184,10 @@ export function createStaticGate(auth: AuthStore | undefined) {
       // vérifie le domaine hors session).
       path === '/manifest.webmanifest' ||
       path.startsWith('/app-icon-') ||
+      path === '/favicon.svg' ||
+      path === '/favicon-16.png' ||
+      path === '/favicon-32.png' ||
+      path === '/apple-touch-icon.png' ||
       path.startsWith('/.well-known/') ||
       path.startsWith('/fonts/') ||
       path.startsWith('/api/')

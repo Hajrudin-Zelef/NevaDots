@@ -7,8 +7,8 @@ dans le projet (manifest, `assetlinks.json`, workflow) doit être remplacé par 
 
 - Package : `pro.neva_ci.nevadots`
 - Nom : NevaDots
-- Icône : `public/app-icon-512.png` (le « N »), variante maskable pour les
-  lanceurs qui rognent.
+- Icône : `public/app-icon-maskable-512.png` (le « N » et ses trois points),
+  variante maskable pour les lanceurs qui rognent.
 - `minSdkVersion` : 24 (androidbrowserhelper 2.7.4 refuse en dessous).
 - Build : GitHub Actions (`.github/workflows/android.yml`) → APK signé + AAB.
   Un build local est possible (`bubblewrap build`, JDK 17 + SDK Android) ;
@@ -84,5 +84,5 @@ persiste.
 ## Mise à jour des icônes
 
 Les sources sont générées depuis un dossier local de travail non versionné (script local) :
-`app-icon-512.png` (84 % de la surface), `app-icon-maskable-512.png` (68 %,
-zone de sécurité), `app-icon-192.png`. Fond `#000016`.
+`app-icon-512.png` (84 % de la surface), `app-icon-maskable-512.png` (66 %,
+zone de sécurité), `app-icon-192.png`. Fond `#0E121B` (fond du logo 2026).

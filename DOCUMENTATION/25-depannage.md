@@ -212,7 +212,7 @@ Correctifs, par ordre d'efficacité : passer le Dot à `contextBudget` 32 768 (l
 
 ## 7. Page blanche, assets 401, boucle de connexion
 
-Sans session valide, le serveur ne sert **que** `/login`, `/reset`, `/bootstrap`, `/health`, le logo, les polices et l'API (`createStaticGate`, `app.ts:155-185`). Une navigation sans session est redirigée vers `/login` ; une sous-ressource reçoit 401.
+Sans session valide, le serveur ne sert **que** `/login`, `/reset`, `/bootstrap`, `/health`, le logo, les favicons, le manifeste, les polices et l'API (`createStaticGate`, `app.ts:155-190`). Une navigation sans session est redirigée vers `/login` ; une sous-ressource reçoit 401.
 
 | Symptôme | Cause | Correctif |
 | --- | --- | --- |

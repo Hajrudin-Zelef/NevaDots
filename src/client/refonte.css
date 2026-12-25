@@ -5060,6 +5060,14 @@ button.tool-run-line:hover {
   background: var(--nd-bg);
 }
 
+.settings-body .config-note .about-logo {
+  display: block;
+  width: 88px;
+  height: 88px;
+  margin-bottom: 14px;
+  border-radius: 18px;
+}
+
 .settings-body .config-note > strong {
   display: block;
   margin-bottom: 12px;
